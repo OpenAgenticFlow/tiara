@@ -68,13 +68,73 @@ Real-world workflows never stay inside a single browser tab. Your work lives acr
 
 Real-time local copilots and open-source Computer Use engines have matured rapidly—yet the **away-from-desk control plane** remains fragmented or closed:
 
-| Dimension | OpenAI Skydive | Anthropic Cowork *(ex-Dispatch)* | Open-Source Engines (`OpenClaw`, `browser-use`, Chrome MCP, `UI-TARS`, `Cua`) | **OpenTiara** |
-| --- | --- | --- | --- | --- |
-| **Primary Role** | Local Mac real-time voice & video copilot (`ChatGPT macOS`) | Cloud & desktop unified workspace (`Dispatch` QR bridge retired) | Local browser/OS execution engines & messaging bot runners | **Remote control plane, blind auth & HITL hub over local engines** |
-| **Phone → PC Remote Control** | None built-in *(only local Mac → iPhone via Apple iPhone Mirroring)* | Dedicated `Dispatch` QR phone-to-Mac bridge retired in favor of Cowork | Text commands & static screenshots via Telegram/WhatsApp bots | **Live MacBook & Chrome screen mirror + 1-tap Touch Takeover anywhere** |
-| **Live Chrome, Files & Native Apps** | Yes *(real-time Mac desktop control via voice/text)* | Desktop Cowork + cloud browser | Yes *(CDP `--autoConnect`, Playwright MCP, VLM desktop, Docker/VM)* | **Unifies all of them behind one auditable `opentiara/v0.1` contract** |
-| **SMS / Push OTP & Blind Auth** | None | None | Manual entry or risky plaintext chat prompt relay | **Deterministic Blind OTP Bridge *(LLM/logs never see codes or secrets)*** |
-| **Privacy, Cost & Lock-In** | Live desktop video streamed to OpenAI cloud · `Pro $100–500/mo` | Closed Anthropic ecosystem · vendor lock-in | Local-first & BYOK, but fragmented security & UX | **100% open-source · E2E Tailscale / CF Access · hardcoded `PAUSED_FOR_HUMAN`** |
+<table width="100%">
+  <thead>
+    <tr>
+      <th width="15%" align="left" valign="bottom">Dimension</th>
+      <th width="18%" align="center" valign="top">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logos/openai-dark.svg">
+          <img src="docs/assets/logos/openai-light.svg" width="36" height="36" alt="OpenAI">
+        </picture><br>
+        <strong>OpenAI Skydive</strong><br>
+        <sub><em>ChatGPT macOS</em></sub>
+      </th>
+      <th width="18%" align="center" valign="top">
+        <img src="docs/assets/logos/claude-color.svg" width="36" height="36" alt="Anthropic Claude"><br>
+        <strong>Anthropic Cowork</strong><br>
+        <sub><em>(ex-Dispatch)</em></sub>
+      </th>
+      <th width="24%" align="center" valign="top">
+        <img src="docs/assets/logos/openclaw.png" width="22" height="22" alt="OpenClaw">&nbsp;<img src="docs/assets/logos/browser-use.png" width="22" height="22" alt="browser-use">&nbsp;<img src="docs/assets/logos/chrome.svg" width="22" height="22" alt="Chrome MCP">&nbsp;<img src="docs/assets/logos/ui-tars.png" width="22" height="22" alt="UI-TARS">&nbsp;<img src="docs/assets/logos/cua.png" width="22" height="22" alt="Cua"><br>
+        <strong>Open-Source Engines</strong><br>
+        <sub><code>OpenClaw</code> · <code>browser-use</code> · <code>Chrome MCP</code> · <code>UI-TARS</code> · <code>Cua</code></sub>
+      </th>
+      <th width="25%" align="center" valign="top">
+        <img src="docs/assets/opentiara-icon.png" width="36" height="36" alt="OpenTiara"><br>
+        <strong>OpenTiara</strong><br>
+        <sub><em>Local-First Control Plane</em></sub>
+      </th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="left" valign="top">🎯 <strong>Primary Role</strong></td>
+      <td align="left" valign="top">Local Mac real-time voice &amp; live video copilot</td>
+      <td align="left" valign="top">Cloud &amp; desktop workspace (<code>Dispatch</code> retired)</td>
+      <td align="left" valign="top">Local browser / OS execution &amp; chat bot runners</td>
+      <td align="left" valign="top">✅ <strong>Remote control plane, blind auth &amp; HITL hub</strong> over local engines</td>
+    </tr>
+    <tr>
+      <td align="left" valign="top">📱 <strong>Phone → PC<br>Remote Control</strong></td>
+      <td align="left" valign="top">❌ None built-in<br><sub><em>(Mac → iPhone only via iPhone Mirroring)</em></sub></td>
+      <td align="left" valign="top">⚠️ QR <code>Dispatch</code> bridge retired in favor of Cowork</td>
+      <td align="left" valign="top">⚠️ Text commands &amp; static screenshots via messaging bots</td>
+      <td align="left" valign="top">✅ <strong>Live MacBook &amp; Chrome mirror</strong> + 1-tap Touch Takeover anywhere</td>
+    </tr>
+    <tr>
+      <td align="left" valign="top">💻 <strong>Live Chrome,<br>Files &amp; Apps</strong></td>
+      <td align="left" valign="top">✅ Real-time local Mac desktop voice/text control</td>
+      <td align="left" valign="top">✅ Desktop Cowork + cloud browser</td>
+      <td align="left" valign="top">✅ CDP <code>--autoConnect</code>, Playwright MCP, VLM, Docker/VM</td>
+      <td align="left" valign="top">✅ <strong>Unifies all of them</strong> behind one auditable <code>opentiara/v0.1</code> spec</td>
+    </tr>
+    <tr>
+      <td align="left" valign="top">🔐 <strong>SMS OTP &amp;<br>Blind Auth</strong></td>
+      <td align="left" valign="top">❌ None</td>
+      <td align="left" valign="top">❌ None</td>
+      <td align="left" valign="top">⚠️ Manual entry or risky plaintext chat prompt relay</td>
+      <td align="left" valign="top">✅ <strong>Deterministic Blind OTP Bridge</strong><br><sub><em>LLM &amp; logs never see codes or secrets</em></sub></td>
+    </tr>
+    <tr>
+      <td align="left" valign="top">🛡️ <strong>Privacy, Cost<br>&amp; Safety Brake</strong></td>
+      <td align="left" valign="top">Live screen streamed to OpenAI cloud · <code>Pro $100–500/mo</code></td>
+      <td align="left" valign="top">Closed Anthropic cloud · vendor lock-in</td>
+      <td align="left" valign="top">Local-first &amp; BYOK, but fragmented security &amp; UX</td>
+      <td align="left" valign="top">✅ <strong>100% open-source · E2E Tailscale / CF Access</strong> · hardcoded <code>PAUSED_FOR_HUMAN</code></td>
+    </tr>
+  </tbody>
+</table>
 
 ### Core Value: The Missing Control Plane, Not Another Model
 
@@ -280,4 +340,4 @@ OpenTiara is in active early design (`v0.1`). Contributions that preserve the fi
 
 - **License**: All source code, specifications, tooling, and documentation in this repository are licensed under the **Apache License 2.0** ([`LICENSE`](LICENSE)).
 - **Vulnerability Disclosure**: Do **not** file public issues for security bugs—report privately via [GitHub Security Advisories](https://github.com/opencrown/opentiara/security/advisories/new) ([`SECURITY.md`](SECURITY.md)).
-- **Trademarks & Non-Affiliation**: Independent community open-source project; not affiliated with Anthropic, OpenAI, Google, Apple, Meta, Tailscale, Cloudflare, ByteDance, Simular, Bytebot, Cua, DroidRun, or Minitap. All product names and trademarks belong to their respective owners.
+- **Trademarks & Non-Affiliation**: Independent community open-source project; not affiliated with Anthropic, OpenAI, Google, Apple, Meta, Tailscale, Cloudflare, ByteDance, OpenClaw, Browser Use, Simular, Bytebot, Cua, DroidRun, or Minitap. All product names and trademarks belong to their respective owners.
