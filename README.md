@@ -46,8 +46,8 @@ Real-world workflows never stay inside a single browser tab. Your work lives acr
 </p>
 
 <p align="center">
-  <em>28-second cross-device concept demo showing a real <strong>MacBook Pro</strong> (light-mode macOS Finder, Spreadsheet, Calendar &amp; Chrome) securely controlled from your <strong>iPhone</strong> across 4 everyday tasks: <strong>01 Hotel Rebooking + Blind SMS OTP</strong> · <strong>02 Home MacBook PDFs → Portal Upload</strong> · <strong>03 Budget Sheet + Gmail Draft</strong> · <strong>04 Live MacBook Touch Takeover</strong>.<br>
-  Click the preview for full <strong>1080p 30 fps H.264</strong> (<a href="docs/assets/opentiara-demo.mp4"><code>16:9 widescreen</code></a>) or watch the <a href="docs/assets/opentiara-demo-9x16.mp4"><code>9:16 vertical</code></a> mobile cut.</em>
+  <em>28-second cross-device concept demo (<strong>1080p 24 fps TrueColor</strong> inline preview) showing a real <strong>MacBook Pro</strong> (light-mode macOS Finder, Spreadsheet, Calendar &amp; Chrome) securely controlled from your <strong>iPhone</strong> across 4 everyday tasks: <strong>01 Hotel Rebooking + Blind SMS OTP</strong> · <strong>02 Home MacBook PDFs → Portal Upload</strong> · <strong>03 Budget Sheet + Gmail Draft</strong> · <strong>04 Live MacBook Touch Takeover</strong>.<br>
+  Click the preview for full <strong>1440p QHD 30 fps H.264</strong> (<a href="docs/assets/opentiara-demo.mp4"><code>16:9 widescreen</code></a>) or watch the <a href="docs/assets/opentiara-demo-9x16.mp4"><code>9:16 vertical</code></a> QHD cut.</em>
 </p>
 
 ---
