@@ -41,12 +41,12 @@ Real-world workflows never stay inside a single browser tab. Your work lives acr
 
 <p align="center">
   <a href="docs/assets/opentiara-demo.mp4">
-    <img src="docs/assets/opentiara-demo.webp" alt="OpenTiara Concept Demo — Ask from Phone, Live Chrome + Blind SMS OTP, Local Desktop Sync, and One-Tap Approval" width="100%">
+    <img src="docs/assets/opentiara-demo.webp" alt="OpenTiara Concept Demo — Secure Mobile Remote Control over PC & Chrome: 01 Travel & Blind SMS OTP, 02 PC Files + Corporate Chrome, 03 Terminal + Staging + Live Takeover" width="100%">
   </a>
 </p>
 
 <p align="center">
-  <em>18-second cross-device concept walkthrough: <strong>01 Ask from Anywhere</strong> (encrypted phone-to-desk dispatch) · <strong>02 Live Chrome &amp; Blind SMS OTP</strong> (6-digit code bridged outside AI prompts) · <strong>03 Real Desktop Work</strong> (invoices synced to <code>Q1_Expenses.xlsx</code>) · <strong>04 One-Tap Approval</strong> (hold before final submit) · <strong>05 Local-First &amp; Open Source</strong>.<br>
+  <em>24-second cross-device concept demo showing separate <strong>PC Desktop</strong> &amp; <strong>Chrome</strong> windows remote-controlled securely from your phone: <strong>01 Travel &amp; Blind SMS OTP</strong> (fills 6-digit SMS 2FA privately on Delta) · <strong>02 PC Files + Corporate Chrome</strong> (exports local Keynote deck to Notion) · <strong>03 Terminal + Staging + Live Takeover</strong> (runs release tests &amp; pauses for tap/takeover).<br>
   Click the preview for full <strong>1080p 30 fps H.264</strong> (<a href="docs/assets/opentiara-demo.mp4"><code>16:9 widescreen</code></a>) or watch the <a href="docs/assets/opentiara-demo-9x16.mp4"><code>9:16 vertical</code></a> mobile cut.</em>
 </p>
 
@@ -78,7 +78,7 @@ Real-world workflows never stay inside a single browser tab. Your work lives acr
 ## How It Works
 
 <p align="center">
-  <img src="docs/assets/opentiara-ux-flow.png" alt="OpenTiara 3-step cross-device UX: 01 Ask from Anywhere, 02 Seamless Login & Blind OTP, 03 One-Tap Approval" width="100%">
+  <img src="docs/assets/opentiara-ux-flow.png" alt="OpenTiara 3 real-world cross-device use cases: 01 Flight & Booking Changes with Blind SMS OTP, 02 Desktop Files While Commuting (Finder + Corporate Chrome), 03 Dev & Ops Terminal + Live Mouse Takeover" width="100%">
 </p>
 
 OpenTiara separates **planning**, **blind credential/OTP injection**, **cross-device execution**, and **human approval** so your devices collaborate cleanly even while you are away from your desk:
