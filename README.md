@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="#roadmap"><img src="https://img.shields.io/badge/status-design%20%26%20spec%20v0.1-0EA5E9?style=flat-square" alt="Status: Design & Spec v0.1"></a>
+  <a href="#quickstart"><img src="https://img.shields.io/badge/status-v0.1%20MVP%20%C2%B7%20runnable-0EA5E9?style=flat-square" alt="Status: v0.1 MVP runnable"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2563EB?style=flat-square" alt="License: Apache-2.0"></a>
   <a href="#declarative-workflow-spec"><img src="https://img.shields.io/badge/spec-opentiara%2Fv0.1-8B5CF6?style=flat-square" alt="Spec opentiara/v0.1"></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/security-local--first%20%7C%20blind%20auth%20%7C%20zero%20telemetry-059669?style=flat-square" alt="Local-First | Blind Auth | Zero Telemetry"></a>
@@ -16,6 +16,7 @@
   <a href="#highlights">Highlights</a> ·
   <a href="#why-opentiara">Why OpenTiara</a> ·
   <a href="#how-it-works">How It Works</a> ·
+  <a href="#quickstart">Quickstart</a> ·
   <a href="#supported-nodes-and-engines">Supported Nodes and Engines</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#declarative-workflow-spec">Workflow Spec</a> ·
@@ -58,20 +59,28 @@ Real-world workflows never stay inside a single browser tab. Your work lives acr
 - 🔐 **Blind Auth & Scoped OTP Bridge** — Reuse local Chrome profiles and OS Keychain credentials, and automatically route single-use SMS or push OTP codes from your phone straight into the waiting login form without the LLM ever seeing the secret.
 - 📱 **Pocket Command Deck from anywhere** — Inspect live step timelines, screenshots, console logs, and a one-tap kill switch from your phone over **Tailscale / WireGuard** or **Cloudflare Zero Trust**—with zero open public ports.
 - ✋ **Hardcoded `PAUSED_FOR_HUMAN` & instant Takeover** — Any checkout, bank transfer, outbound email/DM, deletion, OAuth grant, or Face ID / passkey prompt freezes and pushes an approval or interactive takeover card to your phone.
-- 🔌 **Pluggable agent engines, zero lock-in** — Bring **`browser-use`**, **Chrome DevTools MCP**, **`Agent-S`**, **`UI-TARS`**, **`Bytebot`**, **`DroidRun`**, **`Mobile-Use`**, **Claude / OpenAI CUA**, or 100% local **`Ollama`** behind one declarative contract.
+- 🔌 **Pluggable agent engines, zero lock-in** — Bring **`OpenClaw`**, **`browser-use`**, **Chrome DevTools MCP (`--autoConnect`)**, **Playwright MCP**, **`Agent-S`**, **`UI-TARS`**, **`Bytebot`**, **`Cua`/`Lume`**, **`DroidRun`**, or 100% local **`Ollama`** behind one declarative contract.
 - 🛡️ **Local-first, sandboxable & BYOK** — Run desktop agents inside isolated Chrome profiles, Docker/VNC (`Bytebot`), or macOS VMs (`Cua` / `Lume`) with your own model keys and zero OpenTiara backend.
 
 ---
 
 ## Why OpenTiara
 
-| Dimension | Cloud Browser Agents (e.g. Operator) | Local Chrome Extensions (e.g. Claude in Chrome) | **OpenTiara** |
-| --- | --- | --- | --- |
-| **Execution Scope** | Remote cloud browser tabs only | Local browser DOM only | **Desktop Computer Use + Live Chrome + Android / iOS** |
-| **Auth, SSO, 2FA & OTP** | Blocked by local SSO, intranet & SMS 2FA | Has cookies, stuck on phone OTP & desktop apps | **Local session reuse + Blind SMS/Push OTP Bridge** |
-| **Control From Anywhere** | Cloud web UI, no access to local machine | Must sit at your PC watching a side panel | **Pocket Command Deck over Tailscale / Zero-Trust tunnel** |
-| **Privacy & Secret Handling** | Cloud VM sees rendered sessions & inputs | Local cookies shared inside active browser | **Zero central vault · Secrets never enter LLM prompts** |
-| **Safety & Human Brake** | Cloud safety classifiers | Prompt-level permission dialogs | **Hardcoded `PAUSED_FOR_HUMAN` + `<untrusted_screen_output>` + Sandboxes** |
+Real-time local copilots and open-source Computer Use engines have matured rapidly—yet the **away-from-desk control plane** remains fragmented or closed:
+
+| Dimension | OpenAI Skydive | Anthropic Cowork *(ex-Dispatch)* | Open-Source Engines (`OpenClaw`, `browser-use`, Chrome MCP, `UI-TARS`, `Cua`) | **OpenTiara** |
+| --- | --- | --- | --- | --- |
+| **Primary Role** | Local Mac real-time voice & video copilot (`ChatGPT macOS`) | Cloud & desktop unified workspace (`Dispatch` QR bridge retired) | Local browser/OS execution engines & messaging bot runners | **Remote control plane, blind auth & HITL hub over local engines** |
+| **Phone → PC Remote Control** | None built-in *(only local Mac → iPhone via Apple iPhone Mirroring)* | Dedicated `Dispatch` QR phone-to-Mac bridge retired in favor of Cowork | Text commands & static screenshots via Telegram/WhatsApp bots | **Live MacBook & Chrome screen mirror + 1-tap Touch Takeover anywhere** |
+| **Live Chrome, Files & Native Apps** | Yes *(real-time Mac desktop control via voice/text)* | Desktop Cowork + cloud browser | Yes *(CDP `--autoConnect`, Playwright MCP, VLM desktop, Docker/VM)* | **Unifies all of them behind one auditable `opentiara/v0.1` contract** |
+| **SMS / Push OTP & Blind Auth** | None | None | Manual entry or risky plaintext chat prompt relay | **Deterministic Blind OTP Bridge *(LLM/logs never see codes or secrets)*** |
+| **Privacy, Cost & Lock-In** | Live desktop video streamed to OpenAI cloud · `Pro $100–500/mo` | Closed Anthropic ecosystem · vendor lock-in | Local-first & BYOK, but fragmented security & UX | **100% open-source · E2E Tailscale / CF Access · hardcoded `PAUSED_FOR_HUMAN`** |
+
+### Core Value: The Missing Control Plane, Not Another Model
+
+- **Local execution engines already exist — remote trust and control do not.** Tools like `OpenClaw`, `browser-use`, Chrome DevTools MCP (`--autoConnect`), `UI-TARS`, `Agent-S`, and `Cua`/`Bytebot` already drive local tabs and OS windows well. OpenTiara wraps these engines cleanly instead of rebuilding yet another VLM.
+- **Bridging the away-from-desk gap.** Copilot products like OpenAI `Skydive` optimize for sitting at your Mac talking at high speed (with live screen video sent to OpenAI cloud), while Anthropic recently retired `Claude Dispatch` (its dedicated phone-to-Mac QR remote bridge). OpenTiara restores true pocket-to-PC remote control in the open—pairing real-time viewport streaming with instant touch takeover over your own Tailscale or Cloudflare Zero Trust tunnel.
+- **Zero-knowledge Auth & OTP + Non-overridable Human Brake.** Piping verification codes or unvalidated DOM text through general messaging bots mixes secrets with untrusted prompt input. OpenTiara isolates every read inside `<untrusted_screen_output>`, injects SMS/push OTPs directly via `tiara-vault` without exposing them to LLMs or SSE streams, and freezes irreversible actions in hardcoded `PAUSED_FOR_HUMAN`.
 
 ---
 
@@ -90,6 +99,66 @@ OpenTiara separates **planning**, **blind credential/OTP injection**, **cross-de
 
 ---
 
+## Quickstart
+
+Run the **zero-dependency OpenTiara `v0.1` local MVP** (Node.js 22+ only — zero `node_modules`, zero central server, zero telemetry):
+
+```bash
+git clone https://github.com/opencrown/opentiara.git
+cd opentiara
+
+# 1. Run security invariant, blind OTP vault, and E2E tunnel tests
+npm test
+
+# 2. Validate workflows/*.yaml against SECURITY.md invariants
+npm run validate
+
+# 3. Start the local Hub + Pocket Command Deck (bound strictly to 127.0.0.1:7742)
+npm start
+```
+
+### Open the Pocket Command Deck From Your Phone (Zero Public Ports)
+
+- **Via Tailscale / WireGuard mesh**: pass your `100.x.y.z` Tailscale IP cleanly (`tiara-tunnel` refuses public `0.0.0.0` binds):
+  ```bash
+  npm start -- --host 100.x.y.z --port 7742
+  ```
+- **Via Cloudflare Zero Trust Tunnel**: keep OpenTiara on loopback and expose an authenticated outbound tunnel:
+  ```bash
+  cloudflared tunnel --url http://127.0.0.1:7742
+  ```
+
+Open the printed `?pair=<token>` URL on your phone to pair immediately, watch the live MacBook / Chrome mirror over SSE, trigger any of the 4 workflows in [`workflows/`](workflows/), tap directly during `TAKEOVER`, and approve/reject `PAUSED_FOR_HUMAN` gates.
+
+### Attach Live Local Chrome (Optional — Simulator Works Out of the Box)
+
+If Chrome is not launched with remote debugging, OpenTiara runs cleanly in deterministic simulator mode. To drive live logged-in tabs over loopback Chrome DevTools Protocol (CDP):
+
+```bash
+# macOS: launch Chrome with an isolated automation profile (loopback CDP only)
+/Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome \
+  --remote-debugging-port=9222 \
+  --user-data-dir="$HOME/.opentiara-chrome-profile"
+
+# Inspect discoverable Chrome tabs from OpenTiara
+npm run cdp-tabs
+```
+
+### Test the Blind SMS OTP Webhook
+
+While a run is paused in `AWAITING_OTP` (for example, Workflow `01 · Hotel Rebooking + Blind SMS OTP`), inject an origin-scoped SMS code without the plaintext OTP ever entering timeline state, LLM prompts, or SSE logs:
+
+```bash
+curl -X POST http://127.0.0.1:7742/api/otp/webhook \
+  -H "Authorization: Bearer <YOUR_PAIR_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{"origin":"https://booking.example.com","message":"Your Kyoto Grand Hotel verification code is 492817","source":"ios_shortcut"}'
+```
+
+*(Sending a mismatched origin such as `https://evil.example.com` is blocked immediately with `403 OTP_ORIGIN_MISMATCH`.)*
+
+---
+
 ## Supported Nodes and Engines
 
 OpenTiara acts as the **orchestration, tunnel, and auth layer** over existing open-source and BYOK Computer Use / Phone Use runtimes:
@@ -98,8 +167,8 @@ OpenTiara acts as the **orchestration, tunnel, and auth layer** over existing op
 
 | Node | Target Surface | Compatible Engines & Transports | Primary Role |
 | --- | --- | --- | --- |
-| **Live Browser Node** | Chrome, Brave, Edge | CDP (`--autoConnect`), MV3 Extension Relay, `browser-use`, Chrome DevTools MCP | Authenticated web portals, multi-tab flows, DOM/AX-tree extraction |
-| **Desktop Node** | macOS, Windows, Linux | Accessibility APIs + Vision — `Agent-S`, `UI-TARS`, Qwen `open-computer-use`, `Bytebot` (Docker/VNC), `Cua` / `Lume` (macOS VM) | Local files, spreadsheets, native desktop apps, isolated sandbox runs |
+| **Live Browser Node** | Chrome, Brave, Edge | CDP (`--autoConnect`), Chrome DevTools MCP, Playwright MCP, `browser-use` | Authenticated web portals, multi-tab flows, DOM/AX-tree extraction |
+| **Desktop Node** | macOS, Windows, Linux | `OpenClaw`, `Agent-S`, `UI-TARS`, Qwen `open-computer-use`, `Bytebot` (Docker/VNC), `Cua` / `Lume` (macOS VM) | Local files, spreadsheets, native desktop apps, isolated sandbox runs |
 | **Android Node** | Physical phone / Emulator | `AccessibilityService`, Wireless ADB, `DroidRun` / `Mobile-Use`, Scoped `NotificationListener` | Mobile-only app workflows & deterministic SMS/push OTP bridging |
 | **iOS Node** | iPhone / iPad | Pocket Command Deck (live timeline & HITL tap), iOS Shortcuts webhook OTP relay, App Intents, optional Mac `WebDriverAgent` bridge | Remote approvals anywhere, OTP forwarding & bridged mobile flows |
 
@@ -178,8 +247,8 @@ hitl_guard:
 
 | Milestone | Scope & Deliverables | Status |
 | --- | --- | --- |
-| **`v0.1` · Architecture & Spec** | Threat model (`SECURITY.md`), 5-layer architecture, and `opentiara/v0.1` declarative workflow specification | **In Progress** |
-| **`v0.2` · Browser + Tailscale + Android OTP** | Local Chrome CDP bridge (`work-automation-isolated`), Tailscale pocket timeline UI, `PAUSED_FOR_HUMAN` push approvals, and scoped Android OTP relay | Planned |
+| **`v0.1` · Local MVP & Spec** | Threat model (`SECURITY.md`), zero-dependency 5-layer runtime (`src/`), `opentiara/v0.1` workflows (`workflows/`), Blind OTP Vault, Chrome CDP + Simulator, `PAUSED_FOR_HUMAN` firewall, and Pocket Command Deck UI | **Shipped (Local MVP)** |
+| **`v0.2` · OpenClaw / `browser-use` Drivers + Android OTP** | Native `OpenClaw` / `browser-use` / Chrome MCP `--autoConnect` external node adapters, Tailscale native ACL discovery, and Android `NotificationListener` companion | **Next** |
 | **`v0.3` · Desktop Sandboxes + iOS Bridge** | `Bytebot` Docker & `Cua`/`Lume` macOS VM desktop runners (`Agent-S` / `UI-TARS`), Cloudflare Zero Trust mode, and iOS Shortcuts OTP + Takeover handoff | Planned |
 | **`v0.4` · Full Phone Use & Recipe Hub** | End-to-end `DroidRun` / `Mobile-Use` / optional `WebDriverAgent` mobile execution and shareable community workflow recipes | Planned |
 
