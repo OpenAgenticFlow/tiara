@@ -33,6 +33,8 @@ xcuserdata/
 !.env.example
 *.pem
 *.key
+vertexai.json
+*vertexai*.json
 credentials.json
 *.credentials.json
 *service-account*.json

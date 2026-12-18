@@ -1,6 +1,10 @@
 # OpenTiara — Securely automate your PC, Chrome & Phone from anywhere
 
 <p align="center">
+  <img src="docs/assets/opentiara-hero-banner.png" alt="OpenTiara — Control your PC, Chrome & Phone securely from anywhere" width="100%">
+</p>
+
+<p align="center">
   <a href="#roadmap"><img src="https://img.shields.io/badge/status-design%20%26%20spec%20v0.1-0EA5E9?style=flat-square" alt="Status: Design & Spec v0.1"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2563EB?style=flat-square" alt="License: Apache-2.0"></a>
   <a href="#declarative-workflow-spec"><img src="https://img.shields.io/badge/spec-opentiara%2Fv0.1-8B5CF6?style=flat-square" alt="Spec opentiara/v0.1"></a>
@@ -8,6 +12,7 @@
 </p>
 
 <p align="center">
+  <a href="#concept-demo">Concept Demo</a> ·
   <a href="#highlights">Highlights</a> ·
   <a href="#why-opentiara">Why OpenTiara</a> ·
   <a href="#how-it-works">How It Works</a> ·
@@ -29,6 +34,21 @@ Real-world workflows never stay inside a single browser tab. Your work lives acr
 > **Zero-Trust Auth & Human-in-the-Loop Boundary**
 >
 > OpenTiara never stores passwords in a central cloud and never streams raw credentials or SMS messages into LLM prompts. Credentials and single-use OTPs are injected locally by a deterministic broker (`tiara-vault`), remote control runs strictly over E2E-encrypted tunnels (`tiara-tunnel`), and every payment, transfer, account change, external send, or biometric check halts in hardcoded **`PAUSED_FOR_HUMAN`** for an explicit phone tap or live takeover (see [`SECURITY.md`](SECURITY.md)).
+
+---
+
+## Concept Demo
+
+<p align="center">
+  <a href="docs/assets/opentiara-demo.mp4">
+    <img src="docs/assets/opentiara-demo.webp" alt="OpenTiara Concept Demo — Ask from Phone, Live Chrome + Blind SMS OTP, Local Desktop Sync, and One-Tap Approval" width="100%">
+  </a>
+</p>
+
+<p align="center">
+  <em>18-second cross-device concept walkthrough: <strong>01 Ask from Anywhere</strong> (encrypted phone-to-desk dispatch) · <strong>02 Live Chrome &amp; Blind SMS OTP</strong> (6-digit code bridged outside AI prompts) · <strong>03 Real Desktop Work</strong> (invoices synced to <code>Q1_Expenses.xlsx</code>) · <strong>04 One-Tap Approval</strong> (hold before final submit) · <strong>05 Local-First &amp; Open Source</strong>.<br>
+  Click the preview for full <strong>1080p 30 fps H.264</strong> (<a href="docs/assets/opentiara-demo.mp4"><code>16:9 widescreen</code></a>) or watch the <a href="docs/assets/opentiara-demo-9x16.mp4"><code>9:16 vertical</code></a> mobile cut.</em>
+</p>
 
 ---
 
@@ -56,6 +76,10 @@ Real-world workflows never stay inside a single browser tab. Your work lives acr
 ---
 
 ## How It Works
+
+<p align="center">
+  <img src="docs/assets/opentiara-ux-flow.png" alt="OpenTiara 3-step cross-device UX: 01 Ask from Anywhere, 02 Seamless Login & Blind OTP, 03 One-Tap Approval" width="100%">
+</p>
 
 OpenTiara separates **planning**, **blind credential/OTP injection**, **cross-device execution**, and **human approval** so your devices collaborate cleanly even while you are away from your desk:
 
