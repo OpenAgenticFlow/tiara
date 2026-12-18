@@ -1,0 +1,44 @@
+api_version: "opentiara/v0.1"
+kind: "CrossDeviceWorkflow"
+metadata:
+  id: "home-macbook-pdf-upload"
+  name: "02 · Home MacBook PDFs → Resident Portal Upload"
+  scene: "pdf_upload"
+  summary: "Locate Signed_Lease_2026.pdf and Paystub_March.pdf in MacBook Finder, attach to Chrome Resident Portal, and hold at submit_final."
+remote_control:
+  transport: "tailscale"
+  stream_screenshots: true
+  pocket_notifications: true
+nodes:
+  browser:
+    engine: "chrome_cdp"
+    profile: "work-automation-isolated"
+  desktop:
+    engine: "agent_s"
+    sandbox: "workspace_scoped"
+auth_bridge:
+  credential_store: "os_keychain"
+  blind_otp: true
+  expose_secrets_to_llm: false
+  otp_origin_allowlist:
+    - "https://portal.resident.example"
+hitl_guard:
+  enforce_core_hitl: true
+  pause_state: "PAUSED_FOR_HUMAN"
+  blocked_action_patterns:
+    - "(?i)\\b(pay|wire|transfer|checkout|delete|submit_final|grant_oauth)\\b"
+steps:
+  - id: "gather-finder-pdfs"
+    type: "desktop"
+    title: "Locate Signed_Lease_2026.pdf and Paystub_March.pdf on MacBook Desktop"
+    observation: "MacBook Finder verified files: Signed_Lease_2026.pdf (1.4 MB), Paystub_March.pdf (420 KB)."
+  - id: "upload-to-portal"
+    type: "browser"
+    title: "Attach both PDFs to Chrome Resident Portal form"
+    origin: "https://portal.resident.example"
+    observation: "Upload complete (2/2 files attached). Awaiting final portal submission."
+  - id: "submit-resident-portal"
+    type: "hitl_action"
+    action: "submit_final"
+    title: "Approve & Submit Resident Renewal Package"
+    origin: "https://portal.resident.example"

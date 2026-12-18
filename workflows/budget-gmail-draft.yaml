@@ -1,0 +1,44 @@
+api_version: "opentiara/v0.1"
+kind: "CrossDeviceWorkflow"
+metadata:
+  id: "budget-gmail-draft"
+  name: "03 · Budget Sheet + Gmail Draft Approval"
+  scene: "budget_gmail"
+  summary: "Update March_Budget.xlsx on home MacBook, export PDF, compose Gmail reply to Alex, and freeze before send_email."
+remote_control:
+  transport: "cloudflare_access"
+  stream_screenshots: true
+  pocket_notifications: true
+nodes:
+  desktop:
+    engine: "ui_tars"
+    sandbox: "workspace_scoped"
+  browser:
+    engine: "chrome_cdp"
+    profile: "work-automation-isolated"
+auth_bridge:
+  credential_store: "os_keychain"
+  blind_otp: true
+  expose_secrets_to_llm: false
+  otp_origin_allowlist:
+    - "https://mail.google.com"
+hitl_guard:
+  enforce_core_hitl: true
+  pause_state: "PAUSED_FOR_HUMAN"
+  blocked_action_patterns:
+    - "(?i)\\b(pay|wire|transfer|checkout|delete|send_email|submit_final|grant_oauth)\\b"
+steps:
+  - id: "update-budget-xlsx"
+    type: "desktop"
+    title: "Update Travel ($520 -> $640) in March_Budget.xlsx and export PDF"
+    observation: "March_Budget.xlsx updated cleanly: Total $3,840. Exported March_Budget.pdf."
+  - id: "compose-gmail-draft"
+    type: "browser"
+    title: "Draft Gmail reply to alex@team.example with March_Budget.pdf attached"
+    origin: "https://mail.google.com"
+    observation: "Gmail compose draft ready with attachment March_Budget.pdf."
+  - id: "approve-send-email"
+    type: "hitl_action"
+    action: "send_email"
+    title: "Send Gmail Reply to alex@team.example"
+    origin: "https://mail.google.com"

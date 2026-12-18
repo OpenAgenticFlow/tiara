@@ -1,0 +1,42 @@
+api_version: "opentiara/v0.1"
+kind: "CrossDeviceWorkflow"
+metadata:
+  id: "clinic-live-takeover"
+  name: "04 · Clinic Form + Live MacBook Touch Takeover"
+  scene: "clinic_takeover"
+  summary: "Auto-fill patient profile in MacBook Chrome, stream interactive mirror for phone tap selection, then confirm booking in PAUSED_FOR_HUMAN."
+remote_control:
+  transport: "tailscale"
+  stream_screenshots: true
+  pocket_notifications: true
+nodes:
+  browser:
+    engine: "chrome_cdp"
+    profile: "work-automation-isolated"
+auth_bridge:
+  credential_store: "os_keychain"
+  blind_otp: true
+  expose_secrets_to_llm: false
+  otp_origin_allowlist:
+    - "https://citycare.clinic.example"
+hitl_guard:
+  enforce_core_hitl: true
+  pause_state: "PAUSED_FOR_HUMAN"
+  blocked_action_patterns:
+    - "(?i)\\b(pay|wire|transfer|checkout|delete|submit_final|confirm_booking|grant_oauth)\\b"
+steps:
+  - id: "autofill-clinic-form"
+    type: "browser"
+    title: "Fill CityCare Dental patient fields in Chrome"
+    origin: "https://citycare.clinic.example"
+    observation: "Patient details filled cleanly. Available slots: Thu 10:30 AM, Thu 2:00 PM, Fri 9:15 AM."
+  - id: "takeover-select-slot"
+    type: "takeover"
+    title: "Live Touch Takeover: tap preferred clinic slot from phone"
+    origin: "https://citycare.clinic.example"
+    prompt: "Tap Thu 10:30 AM, Thu 2:00 PM, or Fri 9:15 AM on your mirrored MacBook screen"
+  - id: "confirm-clinic-booking"
+    type: "hitl_action"
+    action: "confirm_booking"
+    title: "Confirm CityCare Dental Appointment"
+    origin: "https://citycare.clinic.example"

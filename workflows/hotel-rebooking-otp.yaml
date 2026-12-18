@@ -1,0 +1,45 @@
+api_version: "opentiara/v0.1"
+kind: "CrossDeviceWorkflow"
+metadata:
+  id: "hotel-rebooking-otp"
+  name: "01 · Hotel Rebooking + Blind SMS OTP"
+  scene: "hotel"
+  summary: "Modify Kyoto stay dates in logged-in MacBook Chrome, bridge 2FA SMS blindly without LLM exposure, and freeze before confirm_booking."
+remote_control:
+  transport: "tailscale"
+  stream_screenshots: true
+  pocket_notifications: true
+nodes:
+  browser:
+    engine: "chrome_cdp"
+    profile: "work-automation-isolated"
+  mobile_otp:
+    source: "ios_shortcut_webhook"
+auth_bridge:
+  credential_store: "os_keychain"
+  blind_otp: true
+  expose_secrets_to_llm: false
+  otp_origin_allowlist:
+    - "https://booking.example.com"
+hitl_guard:
+  enforce_core_hitl: true
+  pause_state: "PAUSED_FOR_HUMAN"
+  blocked_action_patterns:
+    - "(?i)\\b(pay|wire|transfer|checkout|delete|submit_final|confirm_booking|grant_oauth)\\b"
+steps:
+  - id: "open-booking"
+    type: "browser"
+    title: "Open Kyoto Grand Hotel booking in logged-in Chrome"
+    origin: "https://booking.example.com"
+    observation: "Reservation #KG-88412 loaded. Original Oct 18-21, Eligible for Oct 20-23 ($0 fare diff). 2FA code requested."
+  - id: "await-hotel-otp"
+    type: "await_otp"
+    title: "Bridge 6-digit SMS verification code via tiara-vault"
+    origin: "https://booking.example.com"
+    selector: 'input[name="otp"]'
+    sample_sms: "Kyoto Grand Hotel: your one-time verification code is 492817"
+  - id: "confirm-hotel-rebook"
+    type: "hitl_action"
+    action: "confirm_booking"
+    title: "Confirm Kyoto rebooking (Oct 20 - Oct 23)"
+    origin: "https://booking.example.com"

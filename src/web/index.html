@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+  <title>OpenTiara · Pocket Command Deck</title>
+  <style>
+    :root {
+      --bg: #F6F8FB;
+      --surface: #FFFFFF;
+      --border: #E2E8F0;
+      --text: #0F172A;
+      --muted: #64748B;
+      --indigo: #4F46E5;
+      --cyan: #0891B2;
+      --amber: #D97706;
+      --emerald: #059669;
+      --crimson: #DC2626;
+      --violet: #7C3AED;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(255,255,255,0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand img { width: 34px; height: 34px; border-radius: 10px; }
+    .brand h1 { margin: 0; font-size: 16px; font-weight: 700; }
+    .brand span { display: block; font-size: 11.5px; color: var(--muted); }
+    .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: #F1F5F9; color: #334155; border: 1px solid var(--border);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 999px; background: var(--emerald); }
+    .dot.warn { background: var(--amber); }
+    .btn {
+      border: none; border-radius: 10px; padding: 9px 14px; font-size: 13px;
+      font-weight: 600; cursor: pointer; transition: transform 0.1s ease, opacity 0.15s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary { background: var(--indigo); color: #fff; }
+    .btn-emerald { background: var(--emerald); color: #fff; }
+    .btn-danger { background: var(--crimson); color: #fff; }
+    .btn-ghost { background: #F1F5F9; color: var(--text); border: 1px solid var(--border); }
+    .btn-cyan { background: var(--cyan); color: #fff; }
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 18px;
+      display: grid;
+      grid-template-columns: 350px 1fr;
+      gap: 18px;
+    }
+    @media (max-width: 920px) {
+      .container { grid-template-columns: 1fr; padding: 12px; }
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 6px 20px rgba(15,23,42,0.04);
+    }
+    .card h2 { margin: 0 0 10px; font-size: 14px; font-weight: 700; color: #334155; text-transform: uppercase; letter-spacing: 0.04em; }
+    .wf-list { display: flex; flex-direction: column; gap: 10px; }
+    .wf-btn {
+      text-align: left;
+      background: #F8FAFC;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .wf-btn:hover { border-color: var(--indigo); background: #EEF2FF; }
+    .wf-title { font-size: 13.5px; font-weight: 700; color: var(--text); margin-bottom: 4px; }
+    .wf-desc { font-size: 12px; color: var(--muted); line-height: 1.4; }
+    .node-select {
+      width: 100%; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border);
+      background: #fff; font-size: 12.5px; margin-bottom: 12px;
+    }
+    .run-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .run-chip {
+      padding: 6px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      border: 1px solid var(--border); background: #fff; cursor: pointer;
+    }
+    .run-chip.active { background: var(--indigo); color: #fff; border-color: var(--indigo); }
+    .banner {
+      border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; border: 1.5px solid;
+    }
+    .banner.otp { background: #ECFEFF; border-color: #06B6D4; }
+    .banner.hitl { background: #FFFBEB; border-color: #F59E0B; }
+    .banner.takeover { background: #F5F3FF; border-color: #8B5CF6; }
+    .banner h3 { margin: 0 0 6px; font-size: 14.5px; }
+    .banner p { margin: 0 0 10px; font-size: 12.5px; line-height: 1.45; }
+    .sms-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .sms-input {
+      flex: 1; min-width: 220px; padding: 9px 11px; border-radius: 9px;
+      border: 1px solid #A5F3FC; font-size: 12.5px;
+    }
+    .viewport-wrap {
+      position: relative;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 2px solid var(--border);
+      background: #E2E8F0;
+    }
+    .viewport-wrap.takeover-active {
+      border-color: var(--violet);
+      box-shadow: 0 0 0 4px rgba(124, 58, 237, 0.16);
+      cursor: crosshair;
+    }
+    .viewport-wrap img { display: block; width: 100%; height: auto; user-select: none; }
+    .steps-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
+    .step-pill {
+      font-size: 11.5px; font-weight: 600; padding: 5px 10px; border-radius: 8px;
+      border: 1px solid var(--border); background: #F8FAFC; color: #475569;
+    }
+    .step-pill.running { background: #EEF2FF; border-color: var(--indigo); color: var(--indigo); }
+    .step-pill.completed { background: #ECFDF5; border-color: #6EE7B7; color: #047857; }
+    .step-pill.rejected, .step-pill.killed { background: #FEF2F2; border-color: #FCA5A5; color: #B91C1C; }
+    .timeline {
+      display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto;
+      padding-right: 4px;
+    }
+    .log-item {
+      font-size: 12px; line-height: 1.45; padding: 8px 10px; border-radius: 10px;
+      background: #F8FAFC; border: 1px solid var(--border); white-space: pre-wrap; word-break: break-word;
+    }
+    .log-item.hitl { background: #FFFBEB; border-color: #FCD34D; }
+    .log-item.otp { background: #ECFEFF; border-color: #67E8F9; }
+    .log-item.success { background: #ECFDF5; border-color: #A7F3D0; }
+    .log-item.danger { background: #FEF2F2; border-color: #FCA5A5; }
+    .log-item.sanitized { background: #F1F5F9; border-style: dashed; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; }
+    code.inline {
+      display: block; margin-top: 8px; padding: 8px 10px; border-radius: 8px;
+      background: #0F172A; color: #E2E8F0; font-size: 11px; overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="/assets/opentiara-icon.png" alt="OpenTiara" />
+      <div>
+        <h1>OpenTiara · Pocket Command Deck</h1>
+        <span>Local-First · Zero-Knowledge Blind OTP · Hardcoded PAUSED_FOR_HUMAN</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="pill" id="cdpPill"><span class="dot warn" id="cdpDot"></span><span id="cdpText">Probing Chrome CDP...</span></span>
+      <button class="btn btn-ghost" id="refreshBtn" type="button">Refresh</button>
+      <button class="btn btn-danger" id="killAllBtn" type="button">Kill Switch</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section style="display:flex;flex-direction:column;gap:16px;">
+      <div class="card">
+        <h2>Target Execution Node</h2>
+        <select class="node-select" id="nodeSelect">
+          <option value="simulator">Built-in MacBook Simulator (No setup needed)</option>
+        </select>
+        <h2>Launch Everyday Workflow</h2>
+        <div class="wf-list" id="workflowList"></div>
+      </div>
+    </section>
+
+    <section class="card" id="stageCard">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+        <h2 style="margin:0;">Live MacBook &amp; Chrome Mirror</h2>
+        <span class="pill" id="runStatusBadge">Idle — Select a workflow</span>
+      </div>
+
+      <div class="run-tabs" id="runTabs"></div>
+      <div id="actionBanner"></div>
+
+      <div class="viewport-wrap" id="viewportWrap">
+        <img id="viewportImg" alt="Live MacBook / Chrome Viewport" />
+      </div>
+
+      <div class="steps-row" id="stepsRow"></div>
+      <h2 style="margin-top:6px;">Security Audit &amp; Timeline Stream</h2>
+      <div class="timeline" id="timeline"></div>
+    </section>
+  </main>
+
+  <script>
+    const state = {
+      workflows: [],
+      runs: new Map(),
+      activeRunId: null,
+      cdp: { connected: false, tabs: [] },
+    };
+
+    const workflowListEl = document.getElementById("workflowList");
+    const nodeSelectEl = document.getElementById("nodeSelect");
+    const runTabsEl = document.getElementById("runTabs");
+    const actionBannerEl = document.getElementById("actionBanner");
+    const viewportWrapEl = document.getElementById("viewportWrap");
+    const viewportImgEl = document.getElementById("viewportImg");
+    const stepsRowEl = document.getElementById("stepsRow");
+    const timelineEl = document.getElementById("timeline");
+    const runStatusBadgeEl = document.getElementById("runStatusBadge");
+    const cdpDotEl = document.getElementById("cdpDot");
+    const cdpTextEl = document.getElementById("cdpText");
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, {
+        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+        ...opts,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    }
+
+    async function loadStatus() {
+      const data = await api("/api/status");
+      state.workflows = data.workflows || [];
+      state.cdp = data.cdp || { connected: false, tabs: [] };
+      for (const run of data.runs || []) {
+        state.runs.set(run.id, run);
+      }
+      if (!state.activeRunId && data.runs?.length) {
+        state.activeRunId = data.runs[0].id;
+      }
+      renderNodeOptions();
+      renderWorkflows();
+      renderRun();
+    }
+
+    function renderNodeOptions() {
+      const prev = nodeSelectEl.value;
+      nodeSelectEl.innerHTML = `<option value="simulator">Built-in MacBook Simulator (Zero Setup)</option>`;
+      if (state.cdp.connected && state.cdp.tabs.length > 0) {
+        cdpDotEl.className = "dot";
+        cdpTextEl.textContent = `Chrome CDP Connected (${state.cdp.tabs.length} tabs)`;
+        for (const tab of state.cdp.tabs) {
+          const opt = document.createElement("option");
+          opt.value = `cdp:${tab.wsUrl}`;
+          opt.textContent = `Live Chrome · ${tab.title.slice(0, 38)}`;
+          nodeSelectEl.appendChild(opt);
+        }
+      } else {
+        cdpDotEl.className = "dot warn";
+        cdpTextEl.textContent = "Simulator Mode (Chrome CDP optional)";
+      }
+      if ([...nodeSelectEl.options].some((o) => o.value === prev)) {
+        nodeSelectEl.value = prev;
+      }
+    }
+
+    function renderWorkflows() {
+      workflowListEl.innerHTML = "";
+      for (const wf of state.workflows) {
+        const btn = document.createElement("button");
+        btn.className = "wf-btn";
+        btn.innerHTML = `<div class="wf-title">${escapeHtml(wf.name)}</div><div class="wf-desc">${escapeHtml(wf.summary)}</div>`;
+        btn.onclick = async () => {
+          const sel = nodeSelectEl.value;
+          const mode = sel.startsWith("cdp:") ? "chrome_cdp" : "simulator";
+          const tabWsUrl = sel.startsWith("cdp:") ? sel.slice(4) : null;
+          const { run } = await api("/api/runs", {
+            method: "POST",
+            body: JSON.stringify({ workflowId: wf.id, mode, tabWsUrl }),
+          });
+          state.runs.set(run.id, run);
+          state.activeRunId = run.id;
+          renderRun();
+        };
+        workflowListEl.appendChild(btn);
+      }
+    }
+
+    function renderRun() {
+      runTabsEl.innerHTML = "";
+      const runsArr = Array.from(state.runs.values()).sort((a, b) =>
+        b.createdAt.localeCompare(a.createdAt),
+      );
+      for (const run of runsArr.slice(0, 6)) {
+        const chip = document.createElement("button");
+        chip.className = `run-chip ${run.id === state.activeRunId ? "active" : ""}`;
+        chip.textContent = `${run.workflowName.split("·")[0].trim()} · ${run.status}`;
+        chip.onclick = () => {
+          state.activeRunId = run.id;
+          renderRun();
+        };
+        runTabsEl.appendChild(chip);
+      }
+
+      const run = state.runs.get(state.activeRunId);
+      if (!run) {
+        actionBannerEl.innerHTML = "";
+        stepsRowEl.innerHTML = "";
+        timelineEl.innerHTML = `<div class="log-item">Launch any workflow on the left to watch live MacBook/Chrome mirroring, scoped Blind OTP relay, and PAUSED_FOR_HUMAN approvals.</div>`;
+        return;
+      }
+
+      runStatusBadgeEl.textContent = `${run.workflowName} · ${run.status}`;
+      if (run.viewport) viewportImgEl.src = run.viewport;
+      viewportWrapEl.classList.toggle("takeover-active", run.status === "TAKEOVER");
+
+      // Contextual banner
+      if (run.status === "AWAITING_OTP" && run.pendingOtp) {
+        actionBannerEl.innerHTML = `
+          <div class="banner otp">
+            <h3>Zero-Knowledge Blind SMS OTP Requested</h3>
+            <p>Scoped exclusively to <strong>${escapeHtml(run.pendingOtp.origin)}</strong> (<code>${escapeHtml(run.pendingOtp.selector)}</code>). Plaintext codes are never stored or sent to any LLM.</p>
+            <div class="sms-row">
+              <input class="sms-input" id="smsInput" value="${escapeHtml(run.pendingOtp.sampleSms)}" />
+              <button class="btn btn-cyan" id="sendOtpBtn" type="button">Deliver Blind OTP</button>
+              <button class="btn btn-ghost" id="wrongOriginBtn" type="button">Test Wrong Origin (403)</button>
+            </div>
+            <div id="otpFeedback" style="font-size:12px;margin-top:8px;font-weight:600;"></div>
+            <code class="inline">curl -X POST ${location.origin}/api/otp/webhook -H "Content-Type: application/json" --cookie "..." -d '{"runId":"${run.id}","origin":"${run.pendingOtp.origin}","message":"Your code is 492817","source":"ios_shortcut"}'</code>
+          </div>`;
+        document.getElementById("sendOtpBtn").onclick = async () => {
+          const msg = document.getElementById("smsInput").value;
+          try {
+            const receipt = await api("/api/otp/webhook", {
+              method: "POST",
+              body: JSON.stringify({
+                runId: run.id,
+                origin: run.pendingOtp.origin,
+                message: msg,
+                source: "pocket_simulator",
+              }),
+            });
+            document.getElementById("otpFeedback").textContent =
+              `Injected ${receipt.masked} into ${receipt.origin} cleanly.`;
+          } catch (err) {
+            document.getElementById("otpFeedback").textContent = `Blocked: ${err.message}`;
+          }
+        };
+        document.getElementById("wrongOriginBtn").onclick = async () => {
+          const msg = document.getElementById("smsInput").value;
+          try {
+            await api("/api/otp/webhook", {
+              method: "POST",
+              body: JSON.stringify({
+                runId: run.id,
+                origin: "https://evil.example.com",
+                message: msg,
+                source: "attack_test",
+              }),
+            });
+          } catch (err) {
+            const el = document.getElementById("otpFeedback");
+            el.style.color = "#DC2626";
+            el.textContent = `Security Gate Triggered (403): ${err.message}`;
+          }
+        };
+      } else if (run.status === "TAKEOVER" && run.pendingTakeover) {
+        actionBannerEl.innerHTML = `
+          <div class="banner takeover">
+            <h3>Live MacBook Touch Takeover</h3>
+            <p>${escapeHtml(run.pendingTakeover.prompt)} — tap directly on the mirrored MacBook screen below.</p>
+          </div>`;
+      } else if (run.status === "PAUSED_FOR_HUMAN" && run.pendingHitl) {
+        actionBannerEl.innerHTML = `
+          <div class="banner hitl">
+            <h3>PAUSED_FOR_HUMAN — Explicit Tap Required</h3>
+            <p><strong>${escapeHtml(run.pendingHitl.title)}</strong> (action: <code>${escapeHtml(run.pendingHitl.action)}</code> · rule: ${escapeHtml(run.pendingHitl.reason)})</p>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <button class="btn btn-emerald" id="approveBtn" type="button">Approve &amp; Execute</button>
+              <button class="btn btn-danger" id="rejectBtn" type="button">Reject &amp; Halt</button>
+            </div>
+          </div>`;
+        document.getElementById("approveBtn").onclick = () =>
+          api(`/api/runs/${run.id}/approve`, { method: "POST" });
+        document.getElementById("rejectBtn").onclick = () =>
+          api(`/api/runs/${run.id}/reject`, { method: "POST" });
+      } else {
+        actionBannerEl.innerHTML = "";
+      }
+
+      stepsRowEl.innerHTML = "";
+      for (const step of run.steps || []) {
+        const pill = document.createElement("span");
+        pill.className = `step-pill ${step.status}`;
+        pill.textContent = `${step.status === "completed" ? "✓" : "•"} ${step.title}`;
+        stepsRowEl.appendChild(pill);
+      }
+
+      timelineEl.innerHTML = "";
+      for (const item of [...(run.timeline || [])].reverse()) {
+        const div = document.createElement("div");
+        div.className = `log-item ${item.level || "info"}`;
+        div.textContent = `[${new Date(item.at).toLocaleTimeString()}] ${item.message}`;
+        timelineEl.appendChild(div);
+      }
+    }
+
+    viewportImgEl.addEventListener("click", async (event) => {
+      const run = state.runs.get(state.activeRunId);
+      if (!run || run.status !== "TAKEOVER") return;
+      const rect = viewportImgEl.getBoundingClientRect();
+      const x = (event.clientX - rect.left) / rect.width;
+      const y = (event.clientY - rect.top) / rect.height;
+      await api(`/api/runs/${run.id}/takeover/click`, {
+        method: "POST",
+        body: JSON.stringify({ x, y }),
+      });
+    });
+
+    document.getElementById("refreshBtn").onclick = loadStatus;
+    document.getElementById("killAllBtn").onclick = async () => {
+      await api("/api/kill-all", { method: "POST" });
+    };
+
+    function escapeHtml(text) {
+      return String(text ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function connectEvents() {
+      const es = new EventSource("/api/events");
+      es.addEventListener("snapshot", (e) => {
+        const data = JSON.parse(e.data);
+        state.workflows = data.workflows || [];
+        for (const run of data.runs || []) state.runs.set(run.id, run);
+        if (!state.activeRunId && data.runs?.length) state.activeRunId = data.runs[0].id;
+        renderWorkflows();
+        renderRun();
+      });
+      es.addEventListener("update", (e) => {
+        const run = JSON.parse(e.data);
+        state.runs.set(run.id, run);
+        if (!state.activeRunId) state.activeRunId = run.id;
+        renderRun();
+      });
+    }
+
+    loadStatus().then(connectEvents);
+  </script>
+</body>
+</html>
