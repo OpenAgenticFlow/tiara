@@ -41,12 +41,12 @@ Real-world workflows never stay inside a single browser tab. Your work lives acr
 
 <p align="center">
   <a href="docs/assets/opentiara-demo.mp4">
-    <img src="docs/assets/opentiara-demo.webp" alt="OpenTiara Concept Demo — Secure Mobile Remote Control over PC & Chrome: 01 Travel & Blind SMS OTP, 02 PC Files + Corporate Chrome, 03 Terminal + Staging + Live Takeover" width="100%">
+    <img src="docs/assets/opentiara-demo.webp" alt="OpenTiara Concept Demo — Real MacBook Pro + iPhone Remote Control across 4 everyday tasks: 01 Hotel Rebooking + Blind SMS OTP, 02 Home MacBook PDFs → Portal Upload, 03 Budget Sheet + Gmail Draft, 04 Live MacBook Touch Takeover" width="100%">
   </a>
 </p>
 
 <p align="center">
-  <em>24-second cross-device concept demo showing separate <strong>PC Desktop</strong> &amp; <strong>Chrome</strong> windows remote-controlled securely from your phone: <strong>01 Travel &amp; Blind SMS OTP</strong> (fills 6-digit SMS 2FA privately on Delta) · <strong>02 PC Files + Corporate Chrome</strong> (exports local Keynote deck to Notion) · <strong>03 Terminal + Staging + Live Takeover</strong> (runs release tests &amp; pauses for tap/takeover).<br>
+  <em>28-second cross-device concept demo showing a real <strong>MacBook Pro</strong> (light-mode macOS Finder, Spreadsheet, Calendar &amp; Chrome) securely controlled from your <strong>iPhone</strong> across 4 everyday tasks: <strong>01 Hotel Rebooking + Blind SMS OTP</strong> · <strong>02 Home MacBook PDFs → Portal Upload</strong> · <strong>03 Budget Sheet + Gmail Draft</strong> · <strong>04 Live MacBook Touch Takeover</strong>.<br>
   Click the preview for full <strong>1080p 30 fps H.264</strong> (<a href="docs/assets/opentiara-demo.mp4"><code>16:9 widescreen</code></a>) or watch the <a href="docs/assets/opentiara-demo-9x16.mp4"><code>9:16 vertical</code></a> mobile cut.</em>
 </p>
 
@@ -78,14 +78,15 @@ Real-world workflows never stay inside a single browser tab. Your work lives acr
 ## How It Works
 
 <p align="center">
-  <img src="docs/assets/opentiara-ux-flow.png" alt="OpenTiara 3 real-world cross-device use cases: 01 Flight & Booking Changes with Blind SMS OTP, 02 Desktop Files While Commuting (Finder + Corporate Chrome), 03 Dev & Ops Terminal + Live Mouse Takeover" width="100%">
+  <img src="docs/assets/opentiara-ux-flow.png" alt="OpenTiara 4 real-life everyday tasks: 01 Hotel Rebooking & 2FA Verification, 02 Upload Desktop Documents While Out, 03 Update Budget & Draft Gmail Reply, 04 Clinic Form & Live Time-Slot Pick" width="100%">
 </p>
 
-OpenTiara separates **planning**, **blind credential/OTP injection**, **cross-device execution**, and **human approval** so your devices collaborate cleanly even while you are away from your desk:
+OpenTiara separates **planning**, **blind credential/OTP injection**, **cross-device execution**, and **human approval** so your MacBook, Chrome, and phone collaborate cleanly even while you are away from your desk:
 
-1. **`CHROME + SMS OTP + LOCAL FILE`** — *Portal invoice & expense close*: Triggered from your phone while commuting → attaches to your isolated local Chrome profile → hits bank/vendor 2FA → Android `NotificationListener` / macOS Messages bridge extracts only the 6-digit OTP and injects it blindly via `tiara-vault` → downloads PDF & updates your local spreadsheet → freezes in **`PAUSED_FOR_HUMAN`** before final submission until you tap **Approve** on your phone.
-2. **`PHONE → COMPUTER USE → TAKEOVER`** — *Urgent vendor booking & desktop handoff*: A push alert on your phone kicks off a Desktop Computer Use node (`Agent-S` / `UI-TARS`) across a spreadsheet and desktop app → prepares the order and screenshots each hop → surfaces a **`PAUSED_FOR_HUMAN`** / **`TAKEOVER_REQUIRED`** card on your phone so you complete Face ID or payment confirmation directly.
-3. **`SANDBOXED CRON + POCKET AUDIT`** — *Overnight back-office sync*: A scheduled workflow runs inside a **`Bytebot`** Docker/VNC container or **`Cua` / `Lume`** macOS VM with zero write access to your primary host disk → streams a verifiable step-by-step screenshot receipt over Tailscale straight to your phone.
+1. **`TRAVEL + BLIND SMS OTP`** — *Hotel rebooking on the move*: From your phone, ask OpenTiara to move your Kyoto reservation in your logged-in MacBook Chrome → when the site asks for 2FA, Android `NotificationListener` / iOS Shortcuts intercepts the 6-digit SMS code (`492817`), hides it from the AI prompt, and fills it directly into Chrome via `tiara-vault` → freezes in **`PAUSED_FOR_HUMAN`** until you tap **Approve** on your phone.
+2. **`HOME MACBOOK PDFs → PORTAL UPLOAD`** — *Grabbing local documents while out*: At a clinic, bank, or café, OpenTiara pulls `Signed_Lease_2026.pdf` and `Paystub_March.pdf` from your home MacBook Desktop (`Finder`) and uploads them into the Chrome Resident Portal → holds before final submission until you tap **Approve & Submit**.
+3. **`SPREADSHEET + GMAIL ON THE GO`** — *Editing a MacBook file and drafting email*: Updates `March_Budget.xlsx` on your MacBook (`Travel: $520 → $640`, total `$3,840`), exports `March_Budget.pdf`, and drafts the Gmail reply to Alex in Chrome with the PDF attached → freezes on the **Send** button for your one-tap approval.
+4. **`LIVE MACBOOK TOUCH TAKEOVER`** — *Clinic forms & interactive picks*: Auto-fills routine fields on a bright clinic appointment form in Chrome, then expands a live interactive MacBook screen mirror on your phone when human judgment is needed—tap **Thu 10:30 AM** directly from your pocket while the MacBook cursor clicks in sync.
 
 ---
 
