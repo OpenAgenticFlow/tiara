@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Node / Web
+node_modules/
+dist/
+build/
+.next/
+
+# Rust
+target/
+
+# Mobile
+*.apk
+*.aab
+*.ipa
+*.jks
+*.keystore
+DerivedData/
+xcuserdata/
+
+# Secrets & Credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+*.credentials.json
+*service-account*.json
+
+# OS & Editors
+.DS_Store
+.idea/
+*.swp
+*.swo
+*~
+tmp/
