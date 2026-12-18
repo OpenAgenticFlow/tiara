@@ -73,10 +73,7 @@ Real-time local copilots and open-source Computer Use engines have matured rapid
     <tr>
       <th width="15%" align="left" valign="bottom">Dimension</th>
       <th width="18%" align="center" valign="top">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logos/openai-dark.svg">
-          <img src="docs/assets/logos/openai-light.svg" width="36" height="36" alt="OpenAI">
-        </picture><br>
+        <img src="docs/assets/logos/openai-skydive.png" width="38" height="38" alt="OpenAI Skydive"><br>
         <strong>OpenAI Skydive</strong><br>
         <sub><em>ChatGPT macOS</em></sub>
       </th>
@@ -91,7 +88,7 @@ Real-time local copilots and open-source Computer Use engines have matured rapid
         <sub><code>OpenClaw</code> · <code>browser-use</code> · <code>Chrome MCP</code> · <code>UI-TARS</code> · <code>Cua</code></sub>
       </th>
       <th width="25%" align="center" valign="top">
-        <img src="docs/assets/opentiara-icon.png" width="36" height="36" alt="OpenTiara"><br>
+        <img src="docs/assets/opentiara-icon.png" width="38" height="38" alt="OpenTiara"><br>
         <strong>OpenTiara</strong><br>
         <sub><em>Local-First Control Plane</em></sub>
       </th>
