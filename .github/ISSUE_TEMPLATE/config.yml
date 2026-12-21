@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a Security Vulnerability (Private Advisory Only)
-    url: https://github.com/opencrown/opentiara/security/advisories/new
+    url: https://github.com/openkeep/opentiara/security/advisories/new
     about: Do NOT open public issues for security bugs. Report privately via GitHub Security Advisories.
   - name: Roadmap & Milestones
-    url: https://github.com/opencrown/opentiara/milestones
+    url: https://github.com/openkeep/opentiara/milestones
     about: Browse active v0.4 and v0.5 milestones and claim open contributor issues.

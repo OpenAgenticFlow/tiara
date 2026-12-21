@@ -8,7 +8,7 @@ OpenTiara orchestrates cross-device **Computer Use**, **live browser sessions**,
 
 Please report suspected security issues privately through **GitHub Private Security Advisories**:
 
-- Report URL: https://github.com/opencrown/opentiara/security/advisories/new
+- Report URL: https://github.com/openkeep/opentiara/security/advisories/new
 
 ### Response Targets
 
@@ -52,3 +52,14 @@ Every architecture specification, driver, bridge, and pull request MUST preserve
 3. **Zero Public Port Exposure (Encrypted Tunnel Only)**: Remote phone-to-PC viewing, steering, and approvals operate strictly over WireGuard/Tailscale mesh VPN or authenticated E2E-encrypted zero-trust tunnels (`tiara-tunnel`). Raw local control ports are never exposed to the public internet.
 4. **Hardcoded Non-Overridable `PAUSED_FOR_HUMAN` Firewall**: No prompt, workflow YAML, or upstream screen observation may disable `enforce_core_hitl: true`. Irreversible actions always pause in `PAUSED_FOR_HUMAN` for an explicit human tap or interactive takeover from the user's phone.
 5. **`<untrusted_screen_output>` Isolation & Sandbox-First Execution**: All DOM, accessibility, OCR, and notification observations from third-party apps and pages are sanitized against tag-breakout sequences before reaching any planner, and autonomous desktop runs default to dedicated browser profiles or Docker/VM sandboxes.
+
+---
+
+## Shipped Defense-in-Depth Controls (`HHP v1.0`)
+
+- **Application-Layer E2E Encryption (`tiara-e2e-v1`)**: Ephemeral ECDH P-256 + HKDF-SHA256 + AES-256-GCM with method/path/timestamp/keyId AAD binding and bounded 120s anti-replay cache across Node.js (`src/crypto/e2e.mjs`), Rust (`tiara-rs/src/crypto.rs`), and Android (`TiaraE2eCrypto.kt`). Guarantees 0 plaintext OTP/approval bytes even across TLS-terminating Cloudflare Quick Tunnels.
+- **Zero-Trust Blind CDP Firewall Proxy (`tiara-cdp-proxy`)**: Loopback HTTP + RFC 6455 WebSocket reverse proxy (`src/nodes/cdp-proxy.mjs`, `--cdp-proxy-port`) blocking agent credential/cookie/DOM exfiltration (`-32003 TIARA_BLIND_CDP_BLOCKED`) while allowing benign navigation.
+- **Hardware-Bound Approval Signing (`HHP-APPROVE-V1`)**: Android Keystore StrongBox/TEE ECDSA P-256 device keys sign canonical `PAUSED_FOR_HUMAN` challenges with single-use 128-bit `approvalNonce` replay protection, verified by both Node.js (`src/crypto/device-signing.mjs`) and Rust (`tiara-rs/src/crypto.rs`).
+- **Adversarial Guard Hardening & Fuzzing**: Unicode NFKC, zero-width/bidi stripping, and Cyrillic/Greek confusable folding in both JS and `< 100 LOC` Rust `tiara-guard`, verified by `tests/adversarial-guard.test.mjs`, a 10,000-iteration Rust property test (`invariant_proptest.rs`), and `tiara-rs/fuzz/` (`cargo-fuzz`).
+- **OS Sandboxing & SLSA Supply-Chain CI**: Ready-to-use macOS Seatbelt profile (`security/sandbox/opentiara-macos.sb`), hardened Linux `systemd` unit (`security/sandbox/opentiara.service`), `tiara-rs/deny.toml`, and `.github/workflows/security.yml` (`cargo-deny`, `cargo-audit`, SHA-256 checksums, and SLSA build provenance).
+- **Cross-Runtime Conformance**: Verified in CI against both Node.js and Rust `tiara-rs` via `npm run conformance` (`spec/HHP-1.0.md`, `spec/hhp-1.0.schema.json`).

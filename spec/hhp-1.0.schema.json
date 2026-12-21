@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/openkeep/opentiara/blob/main/spec/hhp-1.0.schema.json",
+  "title": "Human Handoff Protocol (HHP v1.0) Schema",
+  "type": "object",
+  "$defs": {
+    "HandoffTicket": {
+      "type": "object",
+      "required": ["id", "kind", "agent", "status", "createdAt", "updatedAt", "expiresAt", "origin", "action", "summary", "riskLevel", "timeline"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "kind": { "type": "string", "enum": ["blind_otp", "blind_fill", "approval", "takeover"] },
+        "agent": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["AWAITING_OTP", "PAUSED_FOR_HUMAN", "LIVE_TAKEOVER", "COMPLETED", "APPROVED", "REJECTED", "HANDED_BACK", "EXPIRED", "KILLED", "FAILED"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "finishedAt": { "type": ["string", "null"] },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "origin": { "type": "string" },
+        "action": { "type": "string" },
+        "summary": { "type": "string" },
+        "riskLevel": { "type": "string", "enum": ["medium", "high", "critical"] },
+        "masked": { "type": ["string", "null"] },
+        "approvalNonce": { "type": ["string", "null"] },
+        "approvalAttestation": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/ApprovalAttestation" }]
+        },
+        "timeline": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["kind", "message", "timestamp"],
+            "properties": {
+              "kind": { "type": "string" },
+              "message": { "type": "string" },
+              "timestamp": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "E2eEnvelope": {
+      "type": "object",
+      "required": ["v", "kid", "epk", "salt", "iv", "ts", "ct", "tag"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "const": "tiara-e2e-v1" },
+        "kid": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "epk": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+        "salt": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+        "iv": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+        "ts": { "type": "integer", "minimum": 0 },
+        "ct": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+        "tag": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" }
+      }
+    },
+    "DeviceRegistration": {
+      "type": "object",
+      "required": ["publicKeySpki"],
+      "properties": {
+        "publicKeySpki": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+        "deviceLabel": { "type": "string", "maxLength": 80 },
+        "hardwareBacked": { "type": "boolean" },
+        "algorithm": { "const": "ECDSA-P256-SHA256" }
+      }
+    },
+    "ApprovalRequest": {
+      "type": "object",
+      "properties": {
+        "note": { "type": "string" },
+        "deviceKeyId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "deviceSignature": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+        "signedNonce": { "type": "string" }
+      }
+    },
+    "ApprovalAttestation": {
+      "type": "object",
+      "required": ["verified", "protocol", "algorithm", "keyId", "hardwareBacked"],
+      "properties": {
+        "verified": { "const": true },
+        "protocol": { "const": "HHP-APPROVE-V1" },
+        "algorithm": { "const": "ECDSA-P256-SHA256" },
+        "keyId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "deviceLabel": { "type": "string" },
+        "hardwareBacked": { "type": "boolean" }
+      }
+    }
+  }
+}
