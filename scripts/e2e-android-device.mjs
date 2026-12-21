@@ -749,20 +749,31 @@ async function main() {
       await new Promise((r) => setTimeout(r, 50));
     }
     assert.ok(approvalId);
-    // Try tapping the real "Approve & Continue" button directly on the physical phone screen!
-    await new Promise((r) => setTimeout(r, 1200));
+    // Return cleanly to MainActivity (clearing PocketInboxActivity from task top) so we tap the native PAUSED_FOR_HUMAN card and test real Android Keystore ECDSA P-256 signing!
+    await tryAdbCommand(adb, adbArgs, [
+      "shell",
+      "am",
+      "start",
+      "-n",
+      "dev.opentiara.companion/.MainActivity",
+      "-f",
+      "0x04000000",
+    ]);
+    await new Promise((r) => setTimeout(r, 2700));
     const approvalUiXml = await dumpUiHierarchy(adb, adbArgs);
     const approveBtnPos = findBoundsCenterByText(approvalUiXml, "Approve & Continue");
     let approvedViaPhoneTap = false;
+    let hardwareSignedAttestation = null;
     if (approveBtnPos) {
       await execFileAsync(adb, [...adbArgs, "shell", "input", "tap", String(approveBtnPos.x), String(approveBtnPos.y)]);
       const raceRes = await Promise.race([
         approvalPromise.then((r) => ({ done: true, res: r })),
-        new Promise((r) => setTimeout(() => r({ done: false }), 4000)),
+        new Promise((r) => setTimeout(() => r({ done: false }), 5000)),
       ]);
       if (raceRes.done) {
         assert.equal(raceRes.res.decision, "approved");
         approvedViaPhoneTap = true;
+        hardwareSignedAttestation = raceRes.res.approvalAttestation || null;
       }
     }
     if (!approvedViaPhoneTap) {
@@ -775,8 +786,20 @@ async function main() {
       const approvalResult = await approvalPromise;
       assert.equal(approvalResult.decision, "approved");
     }
+    const devicesRes = await (await fetch(`${hubBase}/api/devices`, { headers: authHeaders })).json();
+    assert.ok(
+      Array.isArray(devicesRes.devices) && devicesRes.devices.length >= 1,
+      "Expected physical Android device to register its ECDSA P-256 Keystore public key",
+    );
+    if (approvedViaPhoneTap) {
+      assert.equal(
+        hardwareSignedAttestation?.verified,
+        true,
+        "Expected physical phone approval tap to be cryptographically signed (HHP-APPROVE-V1 ECDSA P-256)!",
+      );
+    }
     console.log(
-      `  ✓ Test 3 PASSED: Real MCP PAUSED_FOR_HUMAN approval verified (${approvedViaPhoneTap ? "REAL PHYSICAL PHONE UI TAP!" : "authenticated session cookie"})`,
+      `  ✓ Test 3 PASSED: Real MCP PAUSED_FOR_HUMAN approval verified (${approvedViaPhoneTap ? `REAL PHYSICAL PHONE TAP + ECDSA P-256 SIGNED (hw=${hardwareSignedAttestation?.hardwareBacked}, key=${hardwareSignedAttestation?.keyId})` : "authenticated session cookie"})`,
     );
 
     // === TEST 4: Real HTTPS Cloudflare Quick Tunnel Smoke Check ===

@@ -5,13 +5,16 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use hkdf::Hkdf;
 use p256::ecdh::diffie_hellman;
+use p256::ecdsa::signature::Verifier;
+use p256::ecdsa::{DerSignature, VerifyingKey};
 use p256::elliptic_curve::sec1::ToEncodedPoint;
+use p256::pkcs8::DecodePublicKey;
 use p256::{PublicKey, SecretKey};
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use zeroize::Zeroizing;
@@ -21,6 +24,8 @@ use crate::vault::VaultError;
 pub const E2E_PROTOCOL: &str = "tiara-e2e-v1";
 pub const E2E_CURVE: &str = "P-256";
 pub const E2E_CONTENT_TYPE: &str = "application/vnd.opentiara.e2e+json";
+pub const APPROVE_SIGNING_PROTOCOL: &str = "HHP-APPROVE-V1";
+pub const APPROVE_SIGNING_ALGORITHM: &str = "ECDSA-P256-SHA256";
 
 const MAX_CLOCK_SKEW_MS: u64 = 60_000;
 const REPLAY_TTL_MS: u64 = 120_000;
@@ -307,6 +312,171 @@ pub fn encrypt_envelope_for_hub(
         ct: URL_SAFE_NO_PAD.encode(&ct_with_tag[..split]),
         tag: URL_SAFE_NO_PAD.encode(&ct_with_tag[split..]),
     })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceKeyPublic {
+    pub key_id: String,
+    pub device_label: String,
+    pub hardware_backed: bool,
+    pub algorithm: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalAttestation {
+    pub verified: bool,
+    pub protocol: String,
+    pub algorithm: String,
+    pub key_id: String,
+    pub device_label: String,
+    pub hardware_backed: bool,
+}
+
+#[derive(Clone)]
+struct RegisteredDevice {
+    meta: DeviceKeyPublic,
+    verifying_key: VerifyingKey,
+}
+
+#[derive(Clone, Default)]
+pub struct DeviceKeyRegistry {
+    devices: Arc<Mutex<HashMap<String, RegisteredDevice>>>,
+    consumed_nonces: Arc<Mutex<HashSet<String>>>,
+}
+
+pub fn build_approval_signing_payload(
+    ticket_id: &str,
+    origin: &str,
+    action: &str,
+    risk_level: &str,
+    approval_nonce: &str,
+) -> Vec<u8> {
+    format!("{APPROVE_SIGNING_PROTOCOL}\n{ticket_id}\n{origin}\n{action}\n{risk_level}\n{approval_nonce}")
+        .into_bytes()
+}
+
+impl DeviceKeyRegistry {
+    pub fn register(
+        &self,
+        public_key_spki_b64u: &str,
+        device_label: &str,
+        hardware_backed: bool,
+    ) -> Result<DeviceKeyPublic, VaultError> {
+        let spki_der = URL_SAFE_NO_PAD.decode(public_key_spki_b64u).map_err(|_| {
+            VaultError::new("INVALID_DEVICE_KEY", 400, "Invalid base64url SPKI public key")
+        })?;
+        let verifying_key = VerifyingKey::from_public_key_der(&spki_der).map_err(|_| {
+            VaultError::new("INVALID_DEVICE_KEY", 400, "Malformed ECDSA P-256 SPKI public key")
+        })?;
+        let key_id = compute_key_id(&spki_der);
+        let meta = DeviceKeyPublic {
+            key_id: key_id.clone(),
+            device_label: if device_label.trim().is_empty() {
+                "Paired Companion".to_string()
+            } else {
+                device_label.trim().chars().take(80).collect()
+            },
+            hardware_backed,
+            algorithm: APPROVE_SIGNING_ALGORITHM.to_string(),
+        };
+        self.devices.lock().unwrap().insert(
+            key_id,
+            RegisteredDevice {
+                meta: meta.clone(),
+                verifying_key,
+            },
+        );
+        Ok(meta)
+    }
+
+    pub fn list(&self) -> Vec<DeviceKeyPublic> {
+        self.devices
+            .lock()
+            .unwrap()
+            .values()
+            .map(|d| d.meta.clone())
+            .collect()
+    }
+
+    pub fn count(&self) -> usize {
+        self.devices.lock().unwrap().len()
+    }
+
+    pub fn verify_approval(
+        &self,
+        ticket_id: &str,
+        origin: &str,
+        action: &str,
+        risk_level: &str,
+        expected_nonce: &str,
+        device_key_id: &str,
+        device_signature_b64u: &str,
+        signed_nonce: &str,
+    ) -> Result<ApprovalAttestation, VaultError> {
+        let reg = self
+            .devices
+            .lock()
+            .unwrap()
+            .get(device_key_id.trim())
+            .cloned()
+            .ok_or_else(|| {
+                VaultError::new("UNKNOWN_DEVICE_KEY", 403, "Unknown device signing keyId")
+            })?;
+
+        if expected_nonce.is_empty() || signed_nonce != expected_nonce {
+            return Err(VaultError::new(
+                "INVALID_APPROVAL_NONCE",
+                403,
+                "Approval nonce mismatch",
+            ));
+        }
+
+        {
+            let nonces = self.consumed_nonces.lock().unwrap();
+            if nonces.contains(expected_nonce) {
+                return Err(VaultError::new(
+                    "NONCE_REPLAYED",
+                    409,
+                    "Approval nonce already consumed",
+                ));
+            }
+        }
+
+        let sig_der = URL_SAFE_NO_PAD.decode(device_signature_b64u).map_err(|_| {
+            VaultError::new("INVALID_DEVICE_SIGNATURE", 400, "Invalid base64url signature")
+        })?;
+        let der_sig = DerSignature::from_bytes(&sig_der).map_err(|_| {
+            VaultError::new("INVALID_DEVICE_SIGNATURE", 403, "Malformed DER ECDSA signature")
+        })?;
+        let payload =
+            build_approval_signing_payload(ticket_id, origin, action, risk_level, expected_nonce);
+        reg.verifying_key.verify(&payload, &der_sig).map_err(|_| {
+            VaultError::new(
+                "INVALID_DEVICE_SIGNATURE",
+                403,
+                "ECDSA P-256 device approval signature verification failed",
+            )
+        })?;
+
+        {
+            let mut nonces = self.consumed_nonces.lock().unwrap();
+            if nonces.len() >= 4096 {
+                nonces.clear();
+            }
+            nonces.insert(expected_nonce.to_string());
+        }
+
+        Ok(ApprovalAttestation {
+            verified: true,
+            protocol: APPROVE_SIGNING_PROTOCOL.to_string(),
+            algorithm: APPROVE_SIGNING_ALGORITHM.to_string(),
+            key_id: reg.meta.key_id,
+            device_label: reg.meta.device_label,
+            hardware_backed: reg.meta.hardware_backed,
+        })
+    }
 }
 
 #[cfg(test)]
