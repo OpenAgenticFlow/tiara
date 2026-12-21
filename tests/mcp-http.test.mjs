@@ -137,7 +137,10 @@ test("Authenticated Streamable HTTP /mcp enforces Bearer auth, issues Mcp-Sessio
     assert.equal((sseRes.headers.get("content-type") || "").includes("text/event-stream"), true);
     const sseText = await sseRes.text();
     assert.equal(sseText.includes("event: message"), true);
-    assert.equal(sseText.includes('"ok":true'), true);
+    const dataLine = sseText.split(/\r?\n/).find((l) => l.startsWith("data: "));
+    assert.ok(dataLine, "Expected SSE data line");
+    const sseRpc = JSON.parse(dataLine.slice(6));
+    assert.equal(JSON.parse(sseRpc.result.content[0].text).ok, true);
 
     // 7. DELETE /mcp terminates session cleanly
     const delRes = await fetch(`${base}/mcp`, {
