@@ -128,19 +128,17 @@ test("Real Headless Chrome + BlindCdpProxy blocks adversarial password/OTP/cooki
 
   const cdpPort = await getFreePort();
   const userDir = fs.mkdtempSync(path.join(os.tmpdir(), "opentiara-cdp-proxy-test-"));
-  const chromeProc = spawn(
-    chromeBin,
-    [
-      "--headless=new",
-      "--disable-gpu",
-      "--no-first-run",
-      "--no-default-browser-check",
-      `--remote-debugging-port=${cdpPort}`,
-      `--user-data-dir=${userDir}`,
-      harnessOrigin,
-    ],
-    { stdio: "ignore" },
-  );
+  const chromeArgs = [
+    "--headless=new",
+    "--disable-gpu",
+    "--no-first-run",
+    "--no-default-browser-check",
+    ...(process.platform === "linux" ? ["--no-sandbox", "--disable-dev-shm-usage"] : []),
+    `--remote-debugging-port=${cdpPort}`,
+    `--user-data-dir=${userDir}`,
+    harnessOrigin,
+  ];
+  const chromeProc = spawn(chromeBin, chromeArgs, { stdio: "ignore" });
 
   const chromeNode = new ChromeCdpNode({ cdpUrl: `http://127.0.0.1:${cdpPort}` });
   const proxy = new BlindCdpProxy({ upstreamCdpUrl: `http://127.0.0.1:${cdpPort}`, port: 0 });
