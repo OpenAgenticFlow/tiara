@@ -29,12 +29,31 @@ data class DeliveryResult(
     val errorCode: String? = null,
 )
 
+data class HandoffTicketItem(
+    val id: String,
+    val kind: String,
+    val agent: String,
+    val status: String,
+    val origin: String,
+    val action: String,
+    val summary: String,
+    val riskLevel: String,
+    val masked: String? = null,
+    val vaultRef: String? = null,
+    val actionsPerformed: Int = 0,
+    val createdAt: String = "",
+)
+
 data class HubStatusResult(
     val connected: Boolean,
     val statusCode: Int,
     val waitingCount: Int = 0,
     val pendingSummary: String? = null,
     val errorCode: String? = null,
+    val tickets: List<HandoffTicketItem> = emptyList(),
+    val cdpConnected: Boolean = false,
+    val cdpTabCount: Int = 0,
+    val latencyMs: Long = 0L,
 )
 
 /**
@@ -234,6 +253,7 @@ object BlindOtpClient {
         }
 
         var conn: HttpURLConnection? = null
+        val startMs = System.currentTimeMillis()
         return try {
             val url = URL("$safeHub/api/status")
             conn = (url.openConnection() as HttpURLConnection).apply {
@@ -244,6 +264,7 @@ object BlindOtpClient {
             }
 
             val code = conn.responseCode
+            val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.use { s ->
                 BufferedReader(InputStreamReader(s, Charsets.UTF_8)).readText()
@@ -256,12 +277,21 @@ object BlindOtpClient {
             }
 
             if (code in 200..299) {
-                val (waitingCount, summary) = summarizeWaitingHandoffs(json.optJSONArray("handoffs"))
+                val handoffsArr = json.optJSONArray("handoffs")
+                val (waitingCount, summary) = summarizeWaitingHandoffs(handoffsArr)
+                val parsedTickets = parseTickets(handoffsArr)
+                val cdpObj = json.optJSONObject("cdp")
+                val cdpConnected = cdpObj?.optBoolean("connected", false) ?: false
+                val cdpTabs = cdpObj?.optJSONArray("tabs")?.length() ?: 0
                 HubStatusResult(
                     connected = true,
                     statusCode = code,
                     waitingCount = waitingCount,
                     pendingSummary = summary,
+                    tickets = parsedTickets,
+                    cdpConnected = cdpConnected,
+                    cdpTabCount = cdpTabs,
+                    latencyMs = elapsedMs,
                 )
             } else {
                 val mappedError = when (code) {
@@ -304,5 +334,96 @@ object BlindOtpClient {
         if (takeovers > 0) parts.add("$takeovers takeover${if (takeovers > 1) "s" else ""}")
         if (otps > 0) parts.add("$otps OTP")
         return total to parts.joinToString(", ")
+    }
+
+    private fun parseTickets(handoffs: JSONArray?): List<HandoffTicketItem> {
+        if (handoffs == null || handoffs.length() == 0) return emptyList()
+        val out = mutableListOf<HandoffTicketItem>()
+        for (i in 0 until handoffs.length()) {
+            val obj = handoffs.optJSONObject(i) ?: continue
+            val id = obj.optString("id", "").trim()
+            if (id.isEmpty()) continue
+            out.add(
+                HandoffTicketItem(
+                    id = id,
+                    kind = obj.optString("kind", ""),
+                    agent = obj.optString("agent", "agent"),
+                    status = obj.optString("status", ""),
+                    origin = obj.optString("origin", ""),
+                    action = obj.optString("action", ""),
+                    summary = obj.optString("summary", ""),
+                    riskLevel = obj.optString("riskLevel", "high"),
+                    masked = obj.optString("masked", "").ifBlank { null },
+                    vaultRef = obj.optString("vaultRef", "").ifBlank { null },
+                    actionsPerformed = obj.optInt("actionsPerformed", 0),
+                    createdAt = obj.optString("createdAt", ""),
+                ),
+            )
+        }
+        return out
+    }
+
+    fun approveTicket(
+        hubUrl: String,
+        pairToken: String,
+        ticketId: String,
+        note: String = "Approved from OpenTiara Companion",
+    ): Boolean = postAuthenticatedJson(
+        hubUrl = hubUrl,
+        pairToken = pairToken,
+        path = "/api/handoffs/${ticketId.trim()}/approve",
+        body = JSONObject().put("note", note),
+    )
+
+    fun rejectTicket(
+        hubUrl: String,
+        pairToken: String,
+        ticketId: String,
+        note: String = "Rejected from OpenTiara Companion",
+    ): Boolean = postAuthenticatedJson(
+        hubUrl = hubUrl,
+        pairToken = pairToken,
+        path = "/api/handoffs/${ticketId.trim()}/reject",
+        body = JSONObject().put("note", note),
+    )
+
+    fun killAll(hubUrl: String, pairToken: String): Boolean = postAuthenticatedJson(
+        hubUrl = hubUrl,
+        pairToken = pairToken,
+        path = "/api/kill-all",
+        body = JSONObject(),
+    )
+
+    private fun postAuthenticatedJson(
+        hubUrl: String,
+        pairToken: String,
+        path: String,
+        body: JSONObject,
+    ): Boolean {
+        val safeHub = try {
+            OtpExtractor.validateHubUrl(hubUrl)
+        } catch (_: Exception) {
+            return false
+        }
+        if (pairToken.isBlank()) return false
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL("$safeHub$path").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 5000
+                readTimeout = 5000
+                doOutput = true
+                setRequestProperty("Authorization", "Bearer $pairToken")
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            }
+            conn.outputStream.use { os ->
+                os.write(body.toString().toByteArray(Charsets.UTF_8))
+            }
+            conn.responseCode in 200..299
+        } catch (_: Exception) {
+            false
+        } finally {
+            conn?.disconnect()
+        }
     }
 }

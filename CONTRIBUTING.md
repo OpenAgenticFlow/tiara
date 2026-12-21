@@ -31,7 +31,7 @@ OpenTiara keeps its Node.js core **compact and zero-dependency (`dependencies: {
    - `Verify Node.js & Hygiene (Node 24)`
    - `Verify Rust Daemon (tiara-rs static build & tests)`
    - `Verify Android Companion (Unit Tests, Lint & APKs)`
-6. **Review & Merge**: Resolve all review conversations and obtain at least **1 CODEOWNER approval** (`@JinJis` or `@junggill`). Merged feature branches are deleted automatically.
+6. **Review & Merge**: Resolve all review conversations and ensure all 4 required CI checks are green (CODEOWNER approval gates are configured in `.github/CODEOWNERS` and enforced as the maintainer team scales). Merged feature branches are deleted automatically.
 
 ---
 
