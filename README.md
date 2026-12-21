@@ -29,7 +29,7 @@
 
 **Your AI agents handle 90% of the work, then die at OTP, CAPTCHA, Passkey, or Checkout.**
 
-**OpenTiara** is the zero-dependency, open-source **Human Sidecar & MCP server (`opentiara mcp`)** for every Computer-Use, Browser, and Coding Agent (`Claude Code`, `Freefall`, `DeskDive`, `OpenClaw`, `browser-use`, `Playwright MCP`, `Kern`, `OpenAI Skydive`)—and the cross-device companion to [**OpenCrown**](https://github.com/opencrown/opencrown). Instead of replacing your favorite agent, OpenTiara plugs in via the **Human Handoff Protocol ([`HHP v0.1`](docs/HHP-v0.1.md))** and wakes your **iPhone or Android** *only* for the last 10%: **Zero-Knowledge Blind SMS OTP**, **5-Second Live Chrome Touch Takeover**, and **hardcoded `PAUSED_FOR_HUMAN`** approvals over **Cloudflare Tunnel (`cloudflared`)** or **Tailscale**.
+**OpenTiara** is the zero-dependency, open-source **Human Sidecar & MCP server (`opentiara mcp`)** for every Computer-Use, Browser, and Coding Agent (`Claude Code`, `Freefall`, `DeskDive`, `OpenClaw`, `browser-use`, `Playwright MCP`, `Kern`, `OpenAI Skydive`)—and the cross-device companion to [**OpenCrown**](https://github.com/openkeep/opencrown). Instead of replacing your favorite agent, OpenTiara plugs in via the **Human Handoff Protocol ([`HHP v0.1`](docs/HHP-v0.1.md))** and wakes your **iPhone or Android** *only* for the last 10%: **Zero-Knowledge Blind SMS OTP**, **5-Second Live Chrome Touch Takeover**, and **hardcoded `PAUSED_FOR_HUMAN`** approvals over **Cloudflare Tunnel (`cloudflared`)** or **Tailscale**.
 
 > [!IMPORTANT]
 > **Zero-Trust Auth & Human-in-the-Loop Boundary**
@@ -47,8 +47,8 @@
 </p>
 
 <p align="center">
-  <em>28-second cross-device concept demo (<strong>1080p 24 fps TrueColor</strong> inline preview) showing a real <strong>MacBook Pro</strong> (light-mode macOS Finder, Spreadsheet, Calendar &amp; Chrome) securely controlled from your <strong>iPhone</strong> across 4 everyday tasks: <strong>01 Hotel Rebooking + Blind SMS OTP</strong> · <strong>02 Home MacBook PDFs → Portal Upload</strong> · <strong>03 Budget Sheet + Gmail Draft</strong> · <strong>04 Live MacBook Touch Takeover</strong>.<br>
-  Click the preview for full <strong>1440p QHD 30 fps H.264</strong> (<a href="docs/assets/opentiara-demo.mp4"><code>16:9 widescreen</code></a>) or watch the <a href="docs/assets/opentiara-demo-9x16.mp4"><code>9:16 vertical</code></a> QHD cut.</em>
+  <em>16-second cross-device concept demo (<strong>720p animated WebP</strong> inline preview) showing <strong>MacBook Chrome &amp; <code>opentiara mcp</code></strong> paired with <strong>Pocket Inbox</strong> across 4 everyday handoffs: <strong>01 Hotel Rebooking + Blind SMS OTP</strong> · <strong>02 Home MacBook PDFs → Portal Upload</strong> · <strong>03 Budget Sheet + Gmail Draft</strong> · <strong>04 Live Chrome Touch Takeover</strong>.<br>
+  Click the preview for crisp <strong>1080p 30 fps H.264</strong> (<a href="docs/assets/opentiara-demo.mp4"><code>16:9 widescreen</code></a>) or watch the <a href="docs/assets/opentiara-demo-9x16.mp4"><code>9:16 vertical</code></a> mobile cut.</em>
 </p>
 
 ---
@@ -161,7 +161,7 @@ OpenTiara separates **planning**, **blind credential/OTP injection**, **cross-de
 Run the **zero-dependency OpenTiara `v0.3` Human Sidecar & Pocket Inbox** (Node.js 22+ only — zero `node_modules`, zero central server, zero telemetry), or build the companion **pure-Rust `tiara-rs` daemon**:
 
 ```bash
-git clone https://github.com/opencrown/opentiara.git
+git clone https://github.com/openkeep/opentiara.git
 cd opentiara
 
 # 1. Verify security invariants, providers, channels, MCP zero-leak proofs & workflows
@@ -365,37 +365,37 @@ hitl_guard:
 
 OpenTiara manages active milestones, feature proposals, and contributor tasks directly on **GitHub** so external developers can track progress and claim work cleanly:
 
-- **Milestones**: [View all GitHub Milestones](https://github.com/opencrown/opentiara/milestones)
+- **Milestones**: [View all GitHub Milestones](https://github.com/openkeep/opentiara/milestones)
   - **`v0.1` · Local MVP & Spec** — *Shipped*
   - **`v0.2` · Human Sidecar MCP + 5G Pocket Inbox** — *Shipped*
   - **`v0.3` · Real Providers, Alert Channels, `tiara-rs` & Android Companion** — *Shipped*
-  - **`v0.4` · Portability, Cross-Platform Vaults, Drop-in Integrations & Distribution** — [Active Milestone](https://github.com/opencrown/opentiara/milestones)
-  - **`v0.5` · Native OS Capture, iOS Companion & Multi-Device Mesh** — [Planned Milestone](https://github.com/opencrown/opentiara/milestones)
+  - **`v0.4` · Portability, Cross-Platform Vaults, Drop-in Integrations & Distribution** — [Active Milestone](https://github.com/openkeep/opentiara/milestones)
+  - **`v0.5` · Native OS Capture, iOS Companion & Multi-Device Mesh** — [Planned Milestone](https://github.com/openkeep/opentiara/milestones)
 - **Jump In by Track**:
-  - [`good first issue`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) · [`help wanted`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)
-  - [`track:provider`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Aprovider%22) · [`track:channel`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Achannel%22) · [`track:integration`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Aintegration%22) · [`track:distribution`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Adistribution%22) · [`track:core-rust`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Acore-rust%22) · [`track:mobile-android`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Amobile-android%22) · [`track:mobile-ios`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Amobile-ios%22) · [`security`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22security%22)
+  - [`good first issue`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) · [`help wanted`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)
+  - [`track:provider`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Aprovider%22) · [`track:channel`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Achannel%22) · [`track:integration`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Aintegration%22) · [`track:distribution`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Adistribution%22) · [`track:core-rust`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Acore-rust%22) · [`track:mobile-android`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Amobile-android%22) · [`track:mobile-ios`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Amobile-ios%22) · [`security`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22security%22)
 
 ---
 
 ## Ecosystem
 
-OpenTiara lives alongside its sibling project in [`github.com/opencrown`](https://github.com/opencrown):
+OpenTiara lives alongside its sibling project in [`github.com/openkeep`](https://github.com/openkeep):
 
 | Project | Focus | Relationship |
 | --- | --- | --- |
-| [**OpenCrown**](https://github.com/opencrown/opencrown) | On-device mobile council orchestrating Personal AI Agents already on your phone (`DELEGATE` / `RACE` / `CHAIN`) | **Brain / Council** for Personal AI Agents |
+| [**OpenCrown**](https://github.com/openkeep/opencrown) | On-device mobile council orchestrating Personal AI Agents already on your phone (`DELEGATE` / `RACE` / `CHAIN`) | **Brain / Council** for Personal AI Agents |
 | **OpenTiara** | Cross-device PC, Chrome & Phone automation hub with blind Auth/OTP bridging and secure remote control | **Hands / Command Hub** across your PC, Browser & Phone |
 
 ---
 
 ## Contributing
 
-OpenTiara is built so external developers can ship focused PRs in under an hour across 3 extension tracks (`providers/`, `channels/`, `integrations/`, plus `mobile/android/`). Read [`CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/HHP-v0.1.md`](docs/HHP-v0.1.md), and [`docs/WHAT_LEAVES_YOUR_MACHINE.md`](docs/WHAT_LEAVES_YOUR_MACHINE.md), then pick any [`good first issue`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) that preserves [`SECURITY.md`](SECURITY.md).
+OpenTiara is built so external developers can ship focused PRs in under an hour across 3 extension tracks (`providers/`, `channels/`, `integrations/`, plus `mobile/android/`). Read [`CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/HHP-v0.1.md`](docs/HHP-v0.1.md), and [`docs/WHAT_LEAVES_YOUR_MACHINE.md`](docs/WHAT_LEAVES_YOUR_MACHINE.md), then pick any [`good first issue`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) that preserves [`SECURITY.md`](SECURITY.md).
 
 ---
 
 ## Security and Licensing
 
 - **License**: All source code, specifications, tooling, and documentation in this repository are licensed under the **Apache License 2.0** ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)).
-- **Vulnerability Disclosure**: Do **not** file public issues for security bugs—report privately via [GitHub Security Advisories](https://github.com/opencrown/opentiara/security/advisories/new) ([`SECURITY.md`](SECURITY.md)).
+- **Vulnerability Disclosure**: Do **not** file public issues for security bugs—report privately via [GitHub Security Advisories](https://github.com/openkeep/opentiara/security/advisories/new) ([`SECURITY.md`](SECURITY.md)).
 - **Trademarks & Non-Affiliation**: Independent community open-source project; not affiliated with Anthropic, OpenAI, Google, Apple, Meta, Tailscale, Cloudflare, ByteDance, OpenClaw, Browser Use, Simular, Bytebot, Cua, DroidRun, or Minitap. All product names and trademarks belong to their respective owners.
