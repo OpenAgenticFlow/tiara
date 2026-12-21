@@ -1,0 +1,217 @@
+"""Zero-dependency Python 3 client & browser-use middleware for OpenTiara (HHP v1.0).
+
+Calls the local OpenTiara Hub (`POST /api/handoffs` with `wait=True`) using only
+Python's standard library (`urllib.request`, `json`, `os`), ensuring plaintext
+OTPs and vault passwords never enter LLM context.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.request
+from typing import Any, Dict, Optional
+
+
+class OpenTiaraError(RuntimeError):
+    """Raised when OpenTiara Hub rejects or cannot complete a handoff."""
+
+    def __init__(self, message: str, status_code: int = 0, code: str = "TIARA_ERROR"):
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+
+
+class OpenTiaraClient:
+    """Thin HHP v1.0 HTTP client for browser-use, CrewAI, LangGraph, and custom Python agents."""
+
+    def __init__(
+        self,
+        hub_url: Optional[str] = None,
+        token: Optional[str] = None,
+        agent: str = "browser-use",
+        runtime_path: Optional[str] = None,
+        timeout_sec: int = 180,
+    ) -> None:
+        resolved_url = hub_url or os.environ.get("OPENTIARA_HUB_URL")
+        resolved_token = token or os.environ.get("OPENTIARA_TOKEN")
+
+        if not resolved_url or not resolved_token:
+            rt_path = runtime_path or os.environ.get(
+                "OPENTIARA_RUNTIME_PATH",
+                os.path.join(os.path.expanduser("~"), ".opentiara", "runtime.json"),
+            )
+            if os.path.isfile(rt_path):
+                with open(rt_path, "r", encoding="utf-8") as fh:
+                    info = json.load(fh)
+                resolved_url = resolved_url or info.get("baseUrl")
+                resolved_token = resolved_token or info.get("token")
+
+        if not resolved_url or not resolved_token:
+            raise OpenTiaraError(
+                "OpenTiara Hub URL and token not configured. Start `opentiara start` or set OPENTIARA_HUB_URL & OPENTIARA_TOKEN.",
+                code="HUB_UNCONFIGURED",
+            )
+
+        self.hub_url = resolved_url.rstrip("/")
+        self.token = resolved_token
+        self.agent = agent
+        self.timeout_sec = timeout_sec
+
+    def _request(self, method: str, path: str, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        url = f"{self.hub_url}{path}"
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        headers = {
+            "Authorization": f"Bearer {self.token}",
+            "Accept": "application/json",
+        }
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout_sec) as resp:
+                raw = resp.read().decode("utf-8")
+                return json.loads(raw) if raw else {}
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace")
+            try:
+                parsed = json.loads(body)
+            except Exception:
+                parsed = {"error": body}
+            raise OpenTiaraError(
+                parsed.get("error", f"HTTP {exc.code}"),
+                status_code=exc.code,
+                code=parsed.get("code", f"HTTP_{exc.code}"),
+            ) from exc
+        except urllib.error.URLError as exc:
+            raise OpenTiaraError(f"Failed to reach OpenTiara Hub: {exc.reason}", code="HUB_UNREACHABLE") from exc
+
+    def status(self) -> Dict[str, Any]:
+        return self._request("GET", "/api/status")
+
+    def request_blind_otp(
+        self,
+        origin: str,
+        selector: str,
+        *,
+        tab_url: Optional[str] = None,
+        service_hint: str = "",
+        timeout_sec: int = 120,
+        wait: bool = True,
+    ) -> Dict[str, Any]:
+        res = self._request(
+            "POST",
+            "/api/handoffs",
+            {
+                "kind": "blind_otp",
+                "agent": self.agent,
+                "origin": origin,
+                "selector": selector,
+                "tab_url": tab_url,
+                "service_hint": service_hint,
+                "timeout_sec": timeout_sec,
+                "wait": wait,
+            },
+        )
+        return res.get("result", res)
+
+    def request_blind_fill(
+        self,
+        origin: str,
+        vault_ref: str,
+        selector: str,
+        *,
+        tab_url: Optional[str] = None,
+        timeout_sec: int = 120,
+        wait: bool = True,
+    ) -> Dict[str, Any]:
+        res = self._request(
+            "POST",
+            "/api/handoffs",
+            {
+                "kind": "blind_fill",
+                "agent": self.agent,
+                "origin": origin,
+                "vault_ref": vault_ref,
+                "selector": selector,
+                "tab_url": tab_url,
+                "timeout_sec": timeout_sec,
+                "wait": wait,
+            },
+        )
+        return res.get("result", res)
+
+    def request_approval(
+        self,
+        action: str,
+        summary: str,
+        *,
+        origin: str = "",
+        risk_level: str = "high",
+        tab_url: Optional[str] = None,
+        timeout_sec: int = 300,
+        wait: bool = True,
+    ) -> Dict[str, Any]:
+        res = self._request(
+            "POST",
+            "/api/handoffs",
+            {
+                "kind": "approval",
+                "agent": self.agent,
+                "action": action,
+                "summary": summary,
+                "origin": origin,
+                "risk_level": risk_level,
+                "tab_url": tab_url,
+                "timeout_sec": timeout_sec,
+                "wait": wait,
+            },
+        )
+        return res.get("result", res)
+
+    def request_takeover(
+        self,
+        reason: str,
+        *,
+        tab_url: Optional[str] = None,
+        max_duration_sec: int = 180,
+        wait: bool = True,
+    ) -> Dict[str, Any]:
+        res = self._request(
+            "POST",
+            "/api/handoffs",
+            {
+                "kind": "takeover",
+                "agent": self.agent,
+                "reason": reason,
+                "tab_url": tab_url,
+                "max_duration_sec": max_duration_sec,
+                "wait": wait,
+            },
+        )
+        return res.get("result", res)
+
+
+def register_browser_use_tools(controller: Any, client: Optional[OpenTiaraClient] = None) -> OpenTiaraClient:
+    """Registers OpenTiara Blind OTP, Blind Fill, Approval & Takeover actions on a browser-use Controller."""
+    tiara = client or OpenTiaraClient(agent="browser-use")
+
+    @controller.action("Request a zero-knowledge SMS/Push OTP directly into the browser without seeing the code")
+    def tiara_request_blind_otp(origin: str, selector: str, service_hint: str = "") -> str:
+        return json.dumps(tiara.request_blind_otp(origin, selector, service_hint=service_hint))
+
+    @controller.action("Request a PAUSED_FOR_HUMAN local vault blind-fill without seeing the password")
+    def tiara_request_blind_fill(origin: str, vault_ref: str, selector: str) -> str:
+        return json.dumps(tiara.request_blind_fill(origin, vault_ref, selector))
+
+    @controller.action("Pause in PAUSED_FOR_HUMAN and ask the human on their phone before irreversible actions")
+    def tiara_request_approval(action: str, summary: str, origin: str = "", risk_level: str = "high") -> str:
+        return json.dumps(tiara.request_approval(action, summary, origin=origin, risk_level=risk_level))
+
+    @controller.action("Open a 5-second Live Touch Takeover mirror on the human's phone for CAPTCHA/Passkey/UI picks")
+    def tiara_request_takeover(reason: str, tab_url: str = "") -> str:
+        return json.dumps(tiara.request_takeover(reason, tab_url=tab_url or None))
+
+    return tiara
