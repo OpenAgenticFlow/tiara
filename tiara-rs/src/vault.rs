@@ -1,3 +1,4 @@
+use crate::crypto::ApprovalAttestation;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt;
@@ -649,6 +650,8 @@ pub struct HandoffTicket {
     pub masked: Option<String>,
     pub decision: Option<String>,
     pub note: String,
+    pub approval_nonce: Option<String>,
+    pub approval_attestation: Option<ApprovalAttestation>,
     pub actions_performed: u32,
     pub duration_ms: Option<u64>,
     pub sanitized_summary: Option<String>,
@@ -776,6 +779,8 @@ impl HandoffStore {
             masked: None,
             decision: None,
             note: String::new(),
+            approval_nonce: None,
+            approval_attestation: None,
             actions_performed: 0,
             duration_ms: None,
             sanitized_summary: None,
@@ -882,6 +887,8 @@ impl HandoffStore {
             masked: None,
             decision: None,
             note: String::new(),
+            approval_nonce: Some(generate_token()),
+            approval_attestation: None,
             actions_performed: 0,
             duration_ms: None,
             sanitized_summary: None,
@@ -953,6 +960,8 @@ impl HandoffStore {
             masked: None,
             decision: None,
             note: String::new(),
+            approval_nonce: Some(generate_token()),
+            approval_attestation: None,
             actions_performed: 0,
             duration_ms: None,
             sanitized_summary: None,
@@ -1008,6 +1017,8 @@ impl HandoffStore {
             masked: None,
             decision: None,
             note: String::new(),
+            approval_nonce: None,
+            approval_attestation: None,
             actions_performed: 0,
             duration_ms: None,
             sanitized_summary: None,
@@ -1023,6 +1034,15 @@ impl HandoffStore {
     }
 
     pub fn approve(&self, ticket_id: &str, note: &str) -> Result<HandoffTicket, VaultError> {
+        self.approve_with_attestation(ticket_id, note, None)
+    }
+
+    pub fn approve_with_attestation(
+        &self,
+        ticket_id: &str,
+        note: &str,
+        attestation: Option<ApprovalAttestation>,
+    ) -> Result<HandoffTicket, VaultError> {
         let (kind, vault_ref, origin, selector) = {
             let guard = self.tickets.lock().unwrap();
             let t = guard.get(ticket_id).ok_or_else(|| {
@@ -1083,6 +1103,7 @@ impl HandoffStore {
         };
         t.decision = Some("approved".to_string());
         t.note = note.to_string();
+        t.approval_attestation = attestation;
         if masked_out.is_some() {
             t.masked = masked_out;
         }

@@ -1,4 +1,4 @@
-use crate::crypto::{is_e2e_content_type, E2eEnvelope, TiaraE2eHub};
+use crate::crypto::{is_e2e_content_type, DeviceKeyRegistry, E2eEnvelope, TiaraE2eHub};
 use crate::vault::{generate_token, HandoffStore, HandoffTicket, VaultError};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -153,6 +153,7 @@ pub fn start_server(
     let rate_limiter = Arc::new(Mutex::new(RateLimiter::default()));
     let session_tokens: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let e2e_hub = TiaraE2eHub::generate();
+    let device_registry = DeviceKeyRegistry::default();
     let token = config.token.clone();
     let host_clone = safe_host.clone();
     let store_clone = store.clone();
@@ -173,8 +174,9 @@ pub fn start_server(
             let rl = Arc::clone(&rate_limiter);
             let sess = Arc::clone(&session_tokens);
             let e2e = e2e_hub.clone();
+            let dev = device_registry.clone();
             thread::spawn(move || {
-                let _ = handle_connection(stream, &tok, &hst, &st, &rl, &sess, &e2e);
+                let _ = handle_connection(stream, &tok, &hst, &st, &rl, &sess, &e2e, &dev);
             });
         }
     });
@@ -214,6 +216,7 @@ fn handle_connection(
     rate_limiter: &Mutex<RateLimiter>,
     session_tokens: &Mutex<Vec<String>>,
     e2e_hub: &TiaraE2eHub,
+    device_registry: &DeviceKeyRegistry,
 ) -> std::io::Result<()> {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
@@ -399,7 +402,45 @@ fn handle_connection(
         }
 
         if method == "GET" && pathname == "/api/crypto/pubkey" {
-            return send_json(&mut stream, 200, &e2e_hub.public_json(), None);
+            let mut info = e2e_hub.public_json();
+            if let Some(obj) = info.as_object_mut() {
+                obj.insert("registeredDevices".to_string(), json!(device_registry.count()));
+            }
+            return send_json(&mut stream, 200, &info, None);
+        }
+
+        if method == "POST" && pathname == "/api/devices/register" {
+            let body = match parse_api_body(&method, pathname, &headers, &body_bytes, e2e_hub) {
+                Ok(v) => v,
+                Err(err) => return send_vault_error(&mut stream, &err),
+            };
+            let spki = body.get("publicKeySpki").and_then(|v| v.as_str()).unwrap_or("");
+            let label = body.get("deviceLabel").and_then(|v| v.as_str()).unwrap_or("Paired Companion");
+            let hw = body.get("hardwareBacked").and_then(|v| v.as_bool()).unwrap_or(false);
+            return match device_registry.register(spki, label, hw) {
+                Ok(meta) => send_json(
+                    &mut stream,
+                    200,
+                    &json!({
+                        "ok": true,
+                        "keyId": meta.key_id,
+                        "deviceLabel": meta.device_label,
+                        "hardwareBacked": meta.hardware_backed,
+                        "algorithm": meta.algorithm,
+                    }),
+                    None,
+                ),
+                Err(err) => send_vault_error(&mut stream, &err),
+            };
+        }
+
+        if method == "GET" && pathname == "/api/devices" {
+            return send_json(
+                &mut stream,
+                200,
+                &json!({ "devices": device_registry.list() }),
+                None,
+            );
         }
 
         if method == "GET" && pathname == "/api/otp/challenges" {
@@ -544,7 +585,41 @@ fn handle_connection(
                         Err(err) => return send_vault_error(&mut stream, &err),
                     };
                     let note = body.get("note").and_then(|v| v.as_str()).unwrap_or("");
-                    return match store.approve(ticket_id, note) {
+                    let key_id = body
+                        .get("deviceKeyId")
+                        .and_then(|v| v.as_str())
+                        .or_else(|| headers.get("x-tiara-key-id").map(|s| s.as_str()))
+                        .unwrap_or("");
+                    let sig = body
+                        .get("deviceSignature")
+                        .and_then(|v| v.as_str())
+                        .or_else(|| headers.get("x-tiara-device-sig").map(|s| s.as_str()))
+                        .unwrap_or("");
+                    let signed_nonce = body.get("signedNonce").and_then(|v| v.as_str()).unwrap_or("");
+
+                    let attestation = if !key_id.is_empty() || !sig.is_empty() {
+                        let Some(existing) = store.get_ticket(ticket_id) else {
+                            return send_json(&mut stream, 404, &json!({ "error": "Handoff ticket not found" }), None);
+                        };
+                        let expected_nonce = existing.approval_nonce.as_deref().unwrap_or("");
+                        match device_registry.verify_approval(
+                            &existing.id,
+                            &existing.origin,
+                            &existing.action,
+                            &existing.risk_level,
+                            expected_nonce,
+                            key_id,
+                            sig,
+                            signed_nonce,
+                        ) {
+                            Ok(att) => Some(att),
+                            Err(err) => return send_vault_error(&mut stream, &err),
+                        }
+                    } else {
+                        None
+                    };
+
+                    return match store.approve_with_attestation(ticket_id, note, attestation) {
                         Ok(t) => send_json(&mut stream, 200, &json!({ "ticket": t }), None),
                         Err(err) => send_vault_error(&mut stream, &err),
                     };
