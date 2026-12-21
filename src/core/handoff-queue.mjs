@@ -29,12 +29,14 @@ export class HandoffQueue extends EventTarget {
   #chromeCdpNode;
   #secretResolver;
   #frameIntervalMs;
+  #cdpProxy;
 
   constructor({
     vault,
     simulatorNode,
     chromeCdpNode,
     secretResolver = null,
+    cdpProxy = null,
     frameIntervalMs = 400,
   }) {
     super();
@@ -42,6 +44,7 @@ export class HandoffQueue extends EventTarget {
     this.#simulatorNode = simulatorNode;
     this.#chromeCdpNode = chromeCdpNode;
     this.#secretResolver = secretResolver;
+    this.#cdpProxy = cdpProxy;
     this.#frameIntervalMs = frameIntervalMs;
   }
 
@@ -124,6 +127,7 @@ export class HandoffQueue extends EventTarget {
 
     this.#tickets.set(ticketId, ticket);
     this.#controllers.set(ticketId, ctrl);
+    this.#cdpProxy?.shieldOrigin(normalizedOrigin);
 
     this.#vault.registerChallenge({
       runId: ticketId,
@@ -132,6 +136,7 @@ export class HandoffQueue extends EventTarget {
       serviceHint: ticket.serviceHint,
       ttlMs,
       onInject: async ({ selector: sel, origin: orig, code }) => {
+        this.#cdpProxy?.registerEphemeralSecret(code, ttlMs);
         if (ticket.tabWsUrl) {
           const res = await this.#chromeCdpNode.injectBlindSecret(
             ticket.tabWsUrl,
@@ -354,6 +359,8 @@ export class HandoffQueue extends EventTarget {
         if (rawResult && typeof rawResult === "object") {
           rawResult = null;
         }
+        this.#cdpProxy?.shieldOrigin(normalizedOrigin);
+        this.#cdpProxy?.registerEphemeralSecret(secret, ttlMs);
 
         try {
           if (ticket.tabWsUrl) {

@@ -8,7 +8,7 @@ import { HandoffQueue } from "./core/handoff-queue.mjs";
 import { TiaraOrchestrator } from "./core/orchestrator.mjs";
 import { loadWorkflowsFromDir } from "./core/yaml.mjs";
 import { createMcpBridge } from "./mcp/stdio.mjs";
-import { ChromeCdpNode, SimulatorNode } from "./nodes/index.mjs";
+import { BlindCdpProxy, ChromeCdpNode, SimulatorNode } from "./nodes/index.mjs";
 import { startCloudflareTunnel } from "./tunnel/cloudflare.mjs";
 import { renderTerminalQr } from "./tunnel/qr.mjs";
 import { createTiaraServer } from "./tunnel/server.mjs";
@@ -50,8 +50,8 @@ function printHelp() {
   console.log(`OpenTiara v0.3 CLI — Open-Source Human Sidecar (MCP) & Pocket Inbox
 
 Usage:
-  opentiara start   [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--tunnel cloudflare] [--imessage-otp] [--require-e2e] [--no-qr]
-  opentiara mcp     [--port 7742] [--cdp-url http://127.0.0.1:9222] [--tunnel cloudflare] [--imessage-otp] [--require-e2e] [--no-qr]
+  opentiara start   [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel cloudflare] [--imessage-otp] [--require-e2e] [--no-qr]
+  opentiara mcp     [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel cloudflare] [--imessage-otp] [--require-e2e] [--no-qr]
   opentiara harness [--port 7743]
   opentiara validate
   opentiara cdp-tabs [--cdp-url http://127.0.0.1:9222]
@@ -95,6 +95,7 @@ export async function bootHub({
   host = "127.0.0.1",
   port = 7742,
   cdpUrl = "http://127.0.0.1:9222",
+  cdpProxyPort = process.env.OPENTIARA_CDP_PROXY_PORT ? Number(process.env.OPENTIARA_CDP_PROXY_PORT) : null,
   token = undefined,
   tunnel = null,
   secretResolver = createKeychainSecretResolver(),
@@ -111,6 +112,12 @@ export async function bootHub({
   const vault = new BlindOtpVault();
   const simulatorNode = new SimulatorNode();
   const chromeCdpNode = new ChromeCdpNode({ cdpUrl });
+  let cdpProxy = null;
+  let cdpProxyAddr = null;
+  if (cdpProxyPort !== null && Number.isFinite(Number(cdpProxyPort))) {
+    cdpProxy = new BlindCdpProxy({ upstreamCdpUrl: cdpUrl, host: "127.0.0.1", port: Number(cdpProxyPort) });
+    cdpProxyAddr = await cdpProxy.start();
+  }
   const orchestrator = new TiaraOrchestrator({
     workflows,
     vault,
@@ -122,6 +129,7 @@ export async function bootHub({
     simulatorNode,
     chromeCdpNode,
     secretResolver,
+    cdpProxy,
   });
 
   const tiaraServer = createTiaraServer({
@@ -199,6 +207,9 @@ export async function bootHub({
   if (imessageProvider) {
     log(`  iMessage OTP      : Active (macOS chat.db scoped reader)`);
   }
+  if (cdpProxyAddr) {
+    log(`  Blind CDP Proxy   : ${cdpProxyAddr.url} (point untrusted agents here!)`);
+  }
   const activeChannelNames = channelManager.listChannels().map((ch) => ch.name);
   if (activeChannelNames.length > 0) {
     log(`  Push Channels     : ${activeChannelNames.join(", ")}`);
@@ -217,6 +228,8 @@ export async function bootHub({
     tiaraServer,
     handoffQueue,
     chromeCdpNode,
+    cdpProxy,
+    cdpProxyUrl: cdpProxyAddr?.url || null,
     channelManager,
     imessageProvider,
     localBaseUrl,
@@ -225,6 +238,7 @@ export async function bootHub({
     async stop() {
       imessageProvider?.stop();
       await channelManager?.stop();
+      await cdpProxy?.stop();
       tunnelHandle?.stop();
       if (persistRuntime) removeOwnRuntimeFile(runtimePath);
       await tiaraServer.stop();
@@ -295,6 +309,7 @@ async function cmdStart(opts) {
     host,
     port,
     cdpUrl,
+    cdpProxyPort: opts["cdp-proxy-port"] !== undefined ? Number(opts["cdp-proxy-port"]) : null,
     token: typeof opts.token === "string" ? opts.token : undefined,
     tunnel: opts.tunnel === "cloudflare" ? "cloudflare" : null,
     imessageOtp: Boolean(opts["imessage-otp"] || process.env.OPENTIARA_IMESSAGE_OTP === "1"),
