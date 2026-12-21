@@ -371,6 +371,60 @@ fn handle_connection(
         return send_json(&mut stream, 200, &json!({ "ok": true }), Some(&clear));
     }
 
+    // Authenticated Streamable HTTP MCP transport (/mcp) for Docker, VMs & remote agents
+    if pathname == "/mcp" {
+        let bearer = extract_bearer_token(&headers);
+        let bearer_ok = !bearer.is_empty() && constant_time_eq(&bearer, expected_token);
+        let cookie_ok = if bearer_ok {
+            false
+        } else {
+            let cookie_val = extract_cookie_token(&headers);
+            if cookie_val.is_empty() {
+                false
+            } else {
+                let sessions = session_tokens.lock().unwrap();
+                sessions.iter().any(|s| constant_time_eq(&cookie_val, s))
+            }
+        };
+        if !bearer_ok && !cookie_ok {
+            return send_json(&mut stream, 401, &json!({ "error": "Unauthorized" }), None);
+        }
+        if cookie_ok && method != "GET" && method != "HEAD" {
+            if let Err(err) = check_cookie_csrf(&headers) {
+                return send_vault_error(&mut stream, &err);
+            }
+        }
+        if method == "DELETE" {
+            return send_json(&mut stream, 200, &json!({ "ok": true }), None);
+        }
+        if method != "POST" {
+            return send_json(&mut stream, 405, &json!({ "error": "Method Not Allowed" }), None);
+        }
+        let body = match parse_api_body(&method, pathname, &headers, &body_bytes, e2e_hub) {
+            Ok(v) => v,
+            Err(err) => return send_vault_error(&mut stream, &err),
+        };
+        let is_init = body.get("method").and_then(|v| v.as_str()) == Some("initialize");
+        let resp_opt = crate::mcp::handle_jsonrpc_message(&body, store);
+        return match resp_opt {
+            Some(resp) => {
+                let sid = if is_init {
+                    Some(format!("Mcp-Session-Id: {}", crate::vault::generate_uuid_v4()))
+                } else {
+                    headers
+                        .get("mcp-session-id")
+                        .map(|s| format!("Mcp-Session-Id: {}", s.trim()))
+                };
+                send_json_with_extra_header(&mut stream, 200, &resp, sid.as_deref())
+            }
+            None => {
+                let res = "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+                stream.write_all(res.as_bytes())?;
+                stream.flush()
+            }
+        };
+    }
+
     // All /api/* routes require constant-time Bearer or minted tiara_session cookie auth
     if pathname.starts_with("/api/") {
         let bearer = extract_bearer_token(&headers);
@@ -842,10 +896,24 @@ fn send_json(
     payload: &Value,
     set_cookie: Option<&str>,
 ) -> std::io::Result<()> {
+    let extra = set_cookie.map(|c| format!("Set-Cookie: {c}"));
+    send_json_with_extra_header(stream, status, payload, extra.as_deref())
+}
+
+fn send_json_with_extra_header(
+    stream: &mut TcpStream,
+    status: u16,
+    payload: &Value,
+    extra_header: Option<&str>,
+) -> std::io::Result<()> {
     let body = serde_json::to_vec(payload).unwrap_or_else(|_| b"{}".to_vec());
-    let reason = status_reason(status);
-    let cookie_line = match set_cookie {
-        Some(c) => format!("Set-Cookie: {c}\r\n"),
+    let reason = match status {
+        202 => "Accepted",
+        405 => "Method Not Allowed",
+        _ => status_reason(status),
+    };
+    let extra_line = match extra_header {
+        Some(h) => format!("{h}\r\n"),
         None => String::new(),
     };
     let head = format!(
@@ -857,7 +925,7 @@ fn send_json(
          X-Frame-Options: DENY\r\n\
          Referrer-Policy: no-referrer\r\n\
          Cache-Control: no-store\r\n\
-         {cookie_line}\r\n",
+         {extra_line}\r\n",
         body.len()
     );
     stream.write_all(head.as_bytes())?;

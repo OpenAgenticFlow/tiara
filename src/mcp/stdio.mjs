@@ -86,6 +86,128 @@ export const MCP_TOOLS = Object.freeze([
   },
 ]);
 
+export async function handleMcpJsonRpc(
+  msg,
+  { executeTool, serverVersion = "0.3.0" } = {},
+) {
+  if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") {
+    return {
+      isNotification: false,
+      response: {
+        jsonrpc: "2.0",
+        id: msg?.id ?? null,
+        error: { code: -32600, message: "Invalid JSON-RPC 2.0 request" },
+      },
+    };
+  }
+
+  const { id, method, params } = msg;
+  const isNotification = id === undefined || id === null;
+
+  if (method === "notifications/initialized" || method === "notifications/cancelled") {
+    return { isNotification: true, response: null };
+  }
+
+  if (method === "initialize") {
+    return {
+      isNotification,
+      response: isNotification
+        ? null
+        : {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              protocolVersion: params?.protocolVersion || "2025-06-18",
+              capabilities: { tools: {} },
+              serverInfo: {
+                name: "opentiara",
+                version: serverVersion,
+              },
+            },
+          },
+    };
+  }
+
+  if (method === "ping") {
+    return { isNotification, response: isNotification ? null : { jsonrpc: "2.0", id, result: {} } };
+  }
+
+  if (method === "tools/list") {
+    return {
+      isNotification,
+      response: isNotification ? null : { jsonrpc: "2.0", id, result: { tools: MCP_TOOLS } },
+    };
+  }
+
+  if (method === "tools/call") {
+    const toolName = params?.name;
+    const toolArgs = params?.arguments ?? {};
+    const known = MCP_TOOLS.some((t) => t.name === toolName);
+    if (!known) {
+      return {
+        isNotification,
+        response: isNotification
+          ? null
+          : {
+              jsonrpc: "2.0",
+              id,
+              error: { code: -32602, message: `Unknown tool: ${toolName}` },
+            },
+      };
+    }
+
+    try {
+      const result = await executeTool(toolName, toolArgs);
+      return {
+        isNotification,
+        response: isNotification
+          ? null
+          : {
+              jsonrpc: "2.0",
+              id,
+              result: {
+                content: [{ type: "text", text: JSON.stringify(result) }],
+                isError: false,
+              },
+            },
+      };
+    } catch (err) {
+      return {
+        isNotification,
+        response: isNotification
+          ? null
+          : {
+              jsonrpc: "2.0",
+              id,
+              result: {
+                content: [
+                  {
+                    type: "text",
+                    text: JSON.stringify({
+                      error: err?.message || "Tool execution failed",
+                      code: err?.code || "TOOL_ERROR",
+                    }),
+                  },
+                ],
+                isError: true,
+              },
+            },
+      };
+    }
+  }
+
+  return {
+    isNotification,
+    response: isNotification
+      ? null
+      : {
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32601, message: `Method not found: ${method}` },
+        },
+  };
+}
+
 export function createMcpBridge({
   executeTool,
   input = process.stdin,
@@ -105,109 +227,8 @@ export function createMcpBridge({
   }
 
   async function handleMessage(msg) {
-    if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") {
-      send({
-        jsonrpc: "2.0",
-        id: msg?.id ?? null,
-        error: { code: -32600, message: "Invalid JSON-RPC 2.0 request" },
-      });
-      return;
-    }
-
-    const { id, method, params } = msg;
-    const isNotification = id === undefined || id === null;
-
-    if (method === "notifications/initialized" || method === "notifications/cancelled") {
-      return;
-    }
-
-    if (method === "initialize") {
-      if (!isNotification) {
-        send({
-          jsonrpc: "2.0",
-          id,
-          result: {
-            protocolVersion: params?.protocolVersion || "2025-06-18",
-            capabilities: { tools: {} },
-            serverInfo: {
-              name: "opentiara",
-              version: serverVersion,
-            },
-          },
-        });
-      }
-      return;
-    }
-
-    if (method === "ping") {
-      if (!isNotification) send({ jsonrpc: "2.0", id, result: {} });
-      return;
-    }
-
-    if (method === "tools/list") {
-      if (!isNotification) {
-        send({ jsonrpc: "2.0", id, result: { tools: MCP_TOOLS } });
-      }
-      return;
-    }
-
-    if (method === "tools/call") {
-      const toolName = params?.name;
-      const toolArgs = params?.arguments ?? {};
-      const known = MCP_TOOLS.some((t) => t.name === toolName);
-      if (!known) {
-        if (!isNotification) {
-          send({
-            jsonrpc: "2.0",
-            id,
-            error: { code: -32602, message: `Unknown tool: ${toolName}` },
-          });
-        }
-        return;
-      }
-
-      try {
-        const result = await executeTool(toolName, toolArgs);
-        if (!isNotification) {
-          send({
-            jsonrpc: "2.0",
-            id,
-            result: {
-              content: [{ type: "text", text: JSON.stringify(result) }],
-              isError: false,
-            },
-          });
-        }
-      } catch (err) {
-        if (!isNotification) {
-          send({
-            jsonrpc: "2.0",
-            id,
-            result: {
-              content: [
-                {
-                  type: "text",
-                  text: JSON.stringify({
-                    error: err?.message || "Tool execution failed",
-                    code: err?.code || "TOOL_ERROR",
-                  }),
-                },
-              ],
-              isError: true,
-            },
-          });
-        }
-      }
-      return;
-    }
-
-    if (!isNotification) {
-      send({
-        jsonrpc: "2.0",
-        id,
-        error: { code: -32601, message: `Method not found: ${method}` },
-      });
-    }
+    const { response } = await handleMcpJsonRpc(msg, { executeTool, serverVersion });
+    if (response) send(response);
   }
 
   function onData(chunk) {
