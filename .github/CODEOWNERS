@@ -1,0 +1,13 @@
+# OpenTiara Code Owners
+# Reviews from at least one listed owner are required on protected `main`.
+
+*                                     @JinJis @junggill
+
+# Security-critical boundaries (P0 invariants)
+/SECURITY.md                          @JinJis @junggill
+/src/guard/                           @JinJis @junggill
+/src/vault/                           @JinJis @junggill
+/src/tunnel/                          @JinJis @junggill
+/tiara-rs/crates/tiara-guard/         @JinJis @junggill
+/mobile/android/                      @JinJis @junggill
+/.github/                             @JinJis @junggill
