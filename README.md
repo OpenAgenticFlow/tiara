@@ -295,8 +295,40 @@ OpenTiara acts as the **orchestration, tunnel, and auth layer** over existing op
 ## Architecture
 
 <p align="center">
-  <img src="docs/assets/opentiara-architecture.png" alt="OpenTiara v0.3 Architecture & Zero-Knowledge Trust Boundary" width="100%">
+  <img src="docs/assets/opentiara-architecture.png" alt="OpenTiara Architecture & Zero-Knowledge Trust Boundary" width="100%">
 </p>
+
+### Android Companion & Pocket Inbox (Real-Device Verified)
+
+Verified end-to-end on physical **Samsung Galaxy `SM-S947N` (Android 17)** with real Chrome CDP, macOS Keychain, `tiara-e2e-v1` E2E encryption, and hardware-backed Android Keystore ECDSA P-256 (`hw=true`) approval signing:
+
+<table width="100%">
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <img src="docs/assets/android-companion-approval.png" alt="OpenTiara Android Companion — Native PAUSED_FOR_HUMAN Approval Card" width="100%"><br>
+      <sub><strong>1-Tap Hardware-Signed Approval</strong><br>Floating header · segmented track · <code>PAUSED_FOR_HUMAN</code></sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="docs/assets/android-companion-takeover.png" alt="OpenTiara Pocket Inbox — 5s Live Chrome Touch Takeover" width="100%"><br>
+      <sub><strong>5-Second Live Chrome Takeover</strong><br>Blind Vault + Blind OTP verified · live DOM touch mirror</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="docs/assets/android-companion-pair-shield.png" alt="OpenTiara Android Companion — Pair & Shield" width="100%"><br>
+      <sub><strong>Pair &amp; Zero-Trust Shield</strong><br>QR pairing · Keystore AES-256-GCM · Blind-OTP shield</sub>
+    </td>
+  </tr>
+</table>
+
+### Defense-in-Depth Security Architecture ([`HHP v1.0`](spec/HHP-1.0.md))
+
+| Layer | Implementation | Guarantee |
+| :--- | :--- | :--- |
+| **App-Layer E2E (`tiara-e2e-v1`)** | `src/crypto/e2e.mjs` · `tiara-rs/src/crypto.rs` · `TiaraE2eCrypto.kt` | Ephemeral ECDH P-256 + HKDF-SHA256 + AES-256-GCM + AAD + anti-replay; 0 plaintext bytes even across Cloudflare Edge |
+| **Blind CDP Firewall (`tiara-cdp-proxy`)** | `src/nodes/cdp-proxy.mjs` (`--cdp-proxy-port`) | Blocks agent `Runtime.evaluate` secret reads, `Network.getCookies`, `Fetch.enable`, and `Debugger.*` (`-32003`) |
+| **Hardware-Signed Approvals (`HHP-APPROVE-V1`)** | `src/crypto/device-signing.mjs` · `DeviceApprovalSigner.kt` | Android Keystore StrongBox/TEE ECDSA P-256 signatures over single-use `approvalNonce` |
+| **Hardened `< 100 LOC` Guard & Fuzzing** | `tiara-rs/crates/tiara-guard/` · `tests/adversarial-guard.test.mjs` | Unicode NFKC, zero-width/bidi & homoglyph defense + 10k-iter property fuzzing + `cargo-fuzz` |
+| **OS Sandboxing & SLSA CI** | `security/sandbox/` · `.github/workflows/security.yml` | macOS Seatbelt + Linux `systemd` firewall + `cargo-deny` + `cargo-audit` + SLSA provenance |
+| **Cross-Runtime Conformance** | `spec/HHP-1.0.md` · `scripts/hhp-conformance.mjs` | Identical black-box HHP v1.0 verification against both Node.js Hub and Rust `tiara-rs` in CI |
 
 <details>
 <summary>View text Mermaid diagram</summary>

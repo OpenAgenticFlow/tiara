@@ -1,0 +1,42 @@
+# OpenTiara Hardened Linux systemd Service Unit
+# Install to /etc/systemd/system/opentiara.service and enable with:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now opentiara.service
+
+[Unit]
+Description=OpenTiara Human Sidecar (tiara-rs) — Zero-Trust Local Control Plane
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/tiara-rs serve --host 127.0.0.1 --port 7742
+Restart=on-failure
+RestartSec=3
+
+# Least-privilege OS isolation
+DynamicUser=yes
+StateDirectory=opentiara
+RuntimeDirectory=opentiara
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @reboot @swap
+
+# Kernel-level network firewall: loopback + Tailscale CGNAT (100.64.0.0/10) ONLY
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+IPAddressAllow=100.64.0.0/10
+
+[Install]
+WantedBy=multi-user.target

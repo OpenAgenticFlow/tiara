@@ -64,6 +64,9 @@ jobs:
       - name: Validate declarative workflow manifests
         run: npm run validate
 
+      - name: Run HHP v1.0 conformance suite (Node.js Hub)
+        run: npm run conformance -- --node-only
+
   verify-rust:
     name: Verify Rust Daemon (tiara-rs static build & tests)
     runs-on: ubuntu-latest
@@ -93,6 +96,9 @@ jobs:
         run: |
           file tiara-rs/target/x86_64-unknown-linux-musl/release/tiara-rs
           file tiara-rs/target/x86_64-unknown-linux-musl/release/tiara-rs | grep -qiE "statically linked|static-pie linked"
+
+      - name: Run HHP v1.0 cross-runtime conformance suite (Rust tiara-rs)
+        run: node scripts/hhp-conformance.mjs --rust-bin tiara-rs/target/x86_64-unknown-linux-musl/release/tiara-rs --rust-only
 
   verify-android:
     name: Verify Android Companion (Unit Tests, Lint & APKs)

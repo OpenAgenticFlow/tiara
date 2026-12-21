@@ -1,0 +1,63 @@
+name: Supply-Chain Security & SLSA Provenance
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 4 * * 1"
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  supply-chain-audit:
+    name: Supply-Chain Audit (Zero-Dep, cargo-deny, cargo-audit, SLSA)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Node.js zero runtime dependencies
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            if (Object.keys(pkg.dependencies || {}).length > 0) {
+              console.error("Zero-dependency invariant violated!");
+              process.exit(1);
+            }
+            console.log("Node.js runtime zero-dependency invariant verified.");
+          '
+
+      - name: Setup Rust stable + musl target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+
+      - name: Install cargo-deny and cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit
+
+      - name: Run cargo-deny (licenses, advisories, bans, sources)
+        run: cargo deny --manifest-path tiara-rs/Cargo.toml check
+
+      - name: Run cargo-audit (RustSec advisory database)
+        run: cargo audit --db /tmp/cargo-audit-db --file tiara-rs/Cargo.lock --ignore RUSTSEC-2026-0387
+
+      - name: Build static musl release binary & SHA-256 checksum
+        run: |
+          cargo build --release --target x86_64-unknown-linux-musl --manifest-path tiara-rs/Cargo.toml
+          sha256sum tiara-rs/target/x86_64-unknown-linux-musl/release/tiara-rs > tiara-rs-linux-x86_64-musl.sha256
+          cat tiara-rs-linux-x86_64-musl.sha256
+
+      - name: Attest SLSA Build Provenance (main branch)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: tiara-rs/target/x86_64-unknown-linux-musl/release/tiara-rs

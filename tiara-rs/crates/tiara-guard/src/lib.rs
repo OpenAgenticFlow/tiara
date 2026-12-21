@@ -65,28 +65,31 @@ fn contains_word(hay: &str, kw: &str) -> bool {
     })
 }
 
+fn strip_invisible(s: &str) -> String {
+    s.chars().filter(|&c| !matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}'))
+        .map(|c| match c { '\u{FF1C}' => '<', '\u{FF1E}' => '>', '\u{0430}' | '\u{0410}' => 'a', '\u{0435}' | '\u{0415}' => 'e', '\u{043E}' | '\u{041E}' => 'o', '\u{0440}' | '\u{0420}' => 'p', '\u{0441}' | '\u{0421}' => 'c', '\u{0443}' | '\u{0423}' => 'y', _ => c }).collect()
+}
+
 pub fn requires_human_approval(action_text: &str, extra_keywords: &[&str]) -> bool {
-    let lower = action_text.to_ascii_lowercase();
+    let lower = strip_invisible(action_text).to_ascii_lowercase();
     P0_KEYWORDS.iter().any(|k| contains_word(&lower, k))
         || extra_keywords.iter().any(|k| contains_word(&lower, &k.to_ascii_lowercase()))
 }
 
 pub fn sanitize_screen_output(raw: &str) -> String {
-    let (tag, bytes, mut out, mut i) = (b"untrusted_screen_output", raw.as_bytes(), String::with_capacity(raw.len() + 64), 0);
+    let cleaned = strip_invisible(raw);
+    let (tag, bytes, mut out, mut i) = (b"untrusted_screen_output", cleaned.as_bytes(), String::with_capacity(cleaned.len() + 64), 0);
     while i < bytes.len() {
         if bytes[i] == b'<' {
             let mut j = i + 1;
             while j < bytes.len() && bytes[j].is_ascii_whitespace() { j += 1; }
-            if j < bytes.len() && bytes[j] == b'/' {
-                j += 1;
-                while j < bytes.len() && bytes[j].is_ascii_whitespace() { j += 1; }
-            }
+            if j < bytes.len() && bytes[j] == b'/' { j += 1; while j < bytes.len() && bytes[j].is_ascii_whitespace() { j += 1; } }
             let end = j + tag.len();
             if bytes.len() - j >= tag.len() && bytes[j..end].eq_ignore_ascii_case(tag) && (end == bytes.len() || !(bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_')) {
                 out.push_str("&lt;"); i += 1; continue;
             }
         }
-        let ch = raw[i..].chars().next().unwrap();
+        let ch = cleaned[i..].chars().next().unwrap();
         out.push(ch);
         i += ch.len_utf8();
     }

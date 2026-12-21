@@ -24,6 +24,13 @@ export function normalizeOrigin(input) {
     });
   }
 
+  if (parsed.username || parsed.password) {
+    throw new SecurityInvariantError("Origin URL must not contain embedded credentials/userinfo.", {
+      code: "INVALID_ORIGIN",
+      statusCode: 400,
+    });
+  }
+
   const isHttps = parsed.protocol === "https:";
   const isLoopbackHttp = parsed.protocol === "http:" && LOOPBACK_HOSTS.has(parsed.hostname);
 
