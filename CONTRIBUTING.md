@@ -18,6 +18,23 @@ OpenTiara keeps its Node.js core **compact and zero-dependency (`dependencies: {
 
 ---
 
+## Pull Request & Protected `main` Branch Workflow
+
+`main` is a **protected branch** — direct pushes, force pushes, and branch deletions are disabled for everyone (including maintainers). All changes enter via Pull Requests:
+
+1. **Pick or open an Issue**: Browse [GitHub Milestones](https://github.com/opencrown/opentiara/milestones) or [`good first issue`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) and comment to claim it.
+2. **Fork & create a feature branch** from up-to-date `main` (e.g., `feat/vault-bitwarden-cli`, `fix/android-qr-focus`).
+3. **Commit with Conventional Commits** (`feat(...)`, `fix(...)`, `sec(...)`, `docs(...)`, `chore(...)`).
+4. **Open a Pull Request** against `main` using `.github/PULL_REQUEST_TEMPLATE.md` and link the issue (`Closes #<id>`).
+5. **Pass all 4 required CI checks** on an up-to-date branch:
+   - `Verify Node.js & Hygiene (Node 22)`
+   - `Verify Node.js & Hygiene (Node 24)`
+   - `Verify Rust Daemon (tiara-rs static build & tests)`
+   - `Verify Android Companion (Unit Tests, Lint & APKs)`
+6. **Review & Merge**: Resolve all review conversations and obtain at least **1 CODEOWNER approval** (`@JinJis` or `@junggill`). Merged feature branches are deleted automatically.
+
+---
+
 ## Local Development & Verification
 
 ### 1. Node.js Core, Providers & Channels (Node.js 22+, zero `npm install` needed)
