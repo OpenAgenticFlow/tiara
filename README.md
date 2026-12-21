@@ -1,7 +1,7 @@
 # OpenTiara — The Open-Source Human Sidecar (MCP) for Every Computer-Use Agent
 
 <p align="center">
-  <img src="docs/assets/opentiara-hero-banner.png" alt="OpenTiara — Control your PC, Chrome & Phone securely from anywhere" width="100%">
+  <img src="docs/assets/opentiara-hero-banner.png" alt="OpenTiara v0.3 — AI handles 90%. Your phone handles the last 10%. Open-Source Human Sidecar (MCP)" width="100%">
 </p>
 
 <p align="center">
@@ -294,6 +294,13 @@ OpenTiara acts as the **orchestration, tunnel, and auth layer** over existing op
 
 ## Architecture
 
+<p align="center">
+  <img src="docs/assets/opentiara-architecture.png" alt="OpenTiara v0.3 Architecture & Zero-Knowledge Trust Boundary" width="100%">
+</p>
+
+<details>
+<summary>View text Mermaid diagram</summary>
+
 ```mermaid
 flowchart TD
     Phone["Pocket Command Deck (iOS / Android / Web)"] <-->|"E2E Encrypted (Tailscale / WireGuard / CF Access)"| Tunnel["Layer 1: tiara-tunnel (Zero Public Ports)"]
@@ -306,6 +313,8 @@ flowchart TD
     Nodes --> Desktop["Desktop Node (Agent-S / UI-TARS / Bytebot / Cua VM)"]
     Nodes --> Mobile["Phone Nodes (Android A11y / DroidRun / iOS Shortcuts & WDA)"]
 ```
+
+</details>
 
 OpenTiara enforces five architectural boundaries from day one:
 
