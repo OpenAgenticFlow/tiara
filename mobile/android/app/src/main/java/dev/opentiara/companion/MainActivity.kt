@@ -75,6 +75,9 @@ class MainActivity : AppCompatActivity() {
     private val cCrimsonBorder = Color.parseColor("#FECACA")
 
     private lateinit var store: OtpConfigStore
+    private val approvalSigner: ApprovalSigner by lazy { AndroidKeyStoreApprovalSigner() }
+    @Volatile
+    private var registeredKeyHubUrl: String? = null
     private lateinit var rootScroll: ScrollView
     private var activeTab = ActiveTab.INBOX
 
@@ -1087,7 +1090,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
         }
         val approveBtn = primaryButton("Approve & Continue", topMarginDp = 0) {
-            approveTicketAsync(ticket.id)
+            approveTicketAsync(ticket)
         }.apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f).apply {
                 marginEnd = dp(8)
@@ -1249,10 +1252,14 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val rightMeta = TextView(this).apply {
-            text = if (ticket.masked != null) "${ticket.masked} (0 B)" else ticket.agent
+            text = when {
+                ticket.masked != null -> "${ticket.masked} (0 B)"
+                ticket.hardwareSigned -> "✓ P-256 Signed"
+                else -> ticket.agent
+            }
             textSize = 11f
             typeface = Typeface.MONOSPACE
-            setTextColor(cMuted)
+            setTextColor(if (ticket.hardwareSigned) cEmerald else cMuted)
         }
         kickerRow.addView(kicker)
         kickerRow.addView(rightMeta)
@@ -1269,14 +1276,70 @@ class MainActivity : AppCompatActivity() {
         return outer
     }
 
-    private fun approveTicketAsync(ticketId: String) {
+    private fun ensureDeviceKeyRegisteredAsync(cfg: CompanionConfig) {
+        if (cfg.hubUrl.isBlank() || cfg.pairToken.isBlank()) return
+        if (registeredKeyHubUrl == cfg.hubUrl) return
+        networkExecutor.execute {
+            try {
+                val meta = approvalSigner.getOrCreatePublicKey()
+                val ok = BlindOtpClient.registerDeviceKey(
+                    hubUrl = cfg.hubUrl,
+                    pairToken = cfg.pairToken,
+                    metadata = meta,
+                    deviceLabel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(),
+                )
+                if (ok) {
+                    registeredKeyHubUrl = cfg.hubUrl
+                }
+            } catch (_: Exception) {
+                // Non-fatal if Keystore unavailable
+            }
+        }
+    }
+
+    private fun approveTicketAsync(ticket: HandoffTicketItem) {
         val cfg = store.load()
         networkExecutor.execute {
-            val ok = BlindOtpClient.approveTicket(cfg.hubUrl, cfg.pairToken, ticketId)
+            var proof: SignedApprovalProof? = null
+            if (!ticket.approvalNonce.isNullOrBlank()) {
+                try {
+                    if (registeredKeyHubUrl != cfg.hubUrl) {
+                        val meta = approvalSigner.getOrCreatePublicKey()
+                        if (BlindOtpClient.registerDeviceKey(
+                                cfg.hubUrl,
+                                cfg.pairToken,
+                                meta,
+                                "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(),
+                            )
+                        ) {
+                            registeredKeyHubUrl = cfg.hubUrl
+                        }
+                    }
+                    proof = approvalSigner.signApproval(
+                        ticketId = ticket.id,
+                        origin = ticket.origin,
+                        action = ticket.action,
+                        riskLevel = ticket.riskLevel,
+                        approvalNonce = ticket.approvalNonce,
+                    )
+                } catch (_: Exception) {
+                    proof = null
+                }
+            }
+            val ok = BlindOtpClient.approveTicket(
+                hubUrl = cfg.hubUrl,
+                pairToken = cfg.pairToken,
+                ticketId = ticket.id,
+                signedProof = proof,
+            )
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (ok) {
-                    statusFooterNote.text = "Approved ticket cleanly."
+                    statusFooterNote.text = if (proof != null) {
+                        "Approved & hardware-signed (ECDSA P-256 · ${proof.keyId.take(8)})."
+                    } else {
+                        "Approved ticket cleanly."
+                    }
                     checkHubHealthAsync(cfg, showRecoveryOnFailure = false)
                 } else {
                     showErrorBanner(
@@ -1609,6 +1672,7 @@ class MainActivity : AppCompatActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 lastHubStatus = result
                 if (result.connected) {
+                    ensureDeviceKeyRegisteredAsync(cfg)
                     clearErrorBanner()
                     applyBadge(hubStatusBadge, "Connected · ${result.latencyMs}ms", cEmeraldBg, cEmerald, cEmeraldBorder)
                     applyHeaderStatus(

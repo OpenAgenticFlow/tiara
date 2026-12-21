@@ -4,6 +4,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { HandoffQueue } from "../core/handoff-queue.mjs";
+import { DeviceKeyRegistry } from "../crypto/device-signing.mjs";
 import {
   E2eReplayCache,
   createE2eKeypair,
@@ -308,11 +309,14 @@ export function createTiaraServer({
   port = 7742,
   token = crypto.randomBytes(24).toString("base64url"),
   requireE2e = false,
+  requireDeviceSignature = false,
+  enforceSignedCritical = false,
 } = {}) {
   const safeHost = assertSafeBindHost(host);
   let activeNtfyChannel = ntfyChannel;
   const e2eKeypair = createE2eKeypair();
   const e2eReplayCache = new E2eReplayCache();
+  const deviceKeyRegistry = new DeviceKeyRegistry();
   const activeHandoffQueue =
     handoffQueue ||
     new HandoffQueue({
@@ -579,7 +583,25 @@ export function createTiaraServer({
           return sendJson(res, 200, {
             ...e2eKeypair.publicInfo(),
             requireE2e: Boolean(requireE2e),
+            requireDeviceSignature: Boolean(requireDeviceSignature),
+            enforceSignedCritical: Boolean(enforceSignedCritical),
+            registeredDevices: deviceKeyRegistry.count(),
           });
+        }
+
+        if (req.method === "POST" && pathname === "/api/devices/register") {
+          const body = await readJsonBody(req, apiBodyOpts);
+          const device = deviceKeyRegistry.register({
+            publicKeySpki: body.publicKeySpki,
+            deviceLabel: body.deviceLabel,
+            hardwareBacked: body.hardwareBacked,
+            algorithm: body.algorithm,
+          });
+          return sendJson(res, 200, { ok: true, ...device });
+        }
+
+        if (req.method === "GET" && pathname === "/api/devices") {
+          return sendJson(res, 200, { devices: deviceKeyRegistry.list() });
         }
 
         if (req.method === "GET" && pathname === "/api/otp/challenges") {
@@ -596,6 +618,7 @@ export function createTiaraServer({
               ...e2eKeypair.publicInfo(),
               requireE2e: Boolean(requireE2e),
             },
+            registeredDevices: deviceKeyRegistry.count(),
             workflows: orchestrator.listWorkflows(),
             runs: orchestrator.listRuns(),
             handoffs: activeHandoffQueue.listTickets(),
@@ -732,7 +755,39 @@ export function createTiaraServer({
           }
           if (action === "approve" && req.method === "POST") {
             const body = await readJsonBody(req, apiBodyOpts);
-            const ticket = await activeHandoffQueue.approve(ticketId, { note: body.note });
+            const existingTicket = activeHandoffQueue.getTicket(ticketId);
+            if (!existingTicket) {
+              return sendJson(res, 404, { error: "Handoff ticket not found" });
+            }
+            const deviceKeyId = body.deviceKeyId || req.headers["x-tiara-key-id"] || "";
+            const deviceSignature = body.deviceSignature || req.headers["x-tiara-device-sig"] || "";
+            const signedNonce = body.signedNonce || "";
+            const hasSig = Boolean(deviceKeyId || deviceSignature);
+            const mustSign =
+              Boolean(requireDeviceSignature) ||
+              (Boolean(enforceSignedCritical) &&
+                deviceKeyRegistry.count() > 0 &&
+                existingTicket.riskLevel === "critical");
+
+            let attestation = null;
+            if (hasSig) {
+              attestation = deviceKeyRegistry.verifyApproval({
+                ticket: existingTicket,
+                deviceKeyId,
+                deviceSignature,
+                signedNonce,
+              });
+            } else if (mustSign) {
+              throw new SecurityInvariantError(
+                "Hardware/device ECDSA P-256 signature is required to approve this ticket.",
+                { code: "DEVICE_SIGNATURE_REQUIRED", statusCode: 403 },
+              );
+            }
+
+            const ticket = await activeHandoffQueue.approve(ticketId, {
+              note: body.note,
+              attestation,
+            });
             return sendJson(res, 200, { ticket });
           }
           if (action === "reject" && req.method === "POST") {

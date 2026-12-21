@@ -40,6 +40,8 @@ data class HandoffTicketItem(
     val riskLevel: String,
     val masked: String? = null,
     val vaultRef: String? = null,
+    val approvalNonce: String? = null,
+    val hardwareSigned: Boolean = false,
     val actionsPerformed: Int = 0,
     val createdAt: String = "",
 )
@@ -453,6 +455,8 @@ object BlindOtpClient {
                     riskLevel = obj.optString("riskLevel", "high"),
                     masked = obj.optString("masked", "").ifBlank { null },
                     vaultRef = obj.optString("vaultRef", "").ifBlank { null },
+                    approvalNonce = obj.optString("approvalNonce", "").ifBlank { null },
+                    hardwareSigned = obj.optJSONObject("approvalAttestation")?.optBoolean("verified", false) ?: false,
                     actionsPerformed = obj.optInt("actionsPerformed", 0),
                     createdAt = obj.optString("createdAt", ""),
                 ),
@@ -461,17 +465,42 @@ object BlindOtpClient {
         return out
     }
 
+    fun registerDeviceKey(
+        hubUrl: String,
+        pairToken: String,
+        metadata: DeviceKeyMetadata,
+        deviceLabel: String = "OpenTiara Android Companion",
+    ): Boolean = postAuthenticatedJson(
+        hubUrl = hubUrl,
+        pairToken = pairToken,
+        path = "/api/devices/register",
+        body = JSONObject()
+            .put("publicKeySpki", metadata.publicKeySpkiBase64Url)
+            .put("deviceLabel", deviceLabel)
+            .put("hardwareBacked", metadata.hardwareBacked)
+            .put("algorithm", metadata.algorithm),
+    )
+
     fun approveTicket(
         hubUrl: String,
         pairToken: String,
         ticketId: String,
         note: String = "Approved from OpenTiara Companion",
-    ): Boolean = postAuthenticatedJson(
-        hubUrl = hubUrl,
-        pairToken = pairToken,
-        path = "/api/handoffs/${ticketId.trim()}/approve",
-        body = JSONObject().put("note", note),
-    )
+        signedProof: SignedApprovalProof? = null,
+    ): Boolean {
+        val body = JSONObject().put("note", note)
+        if (signedProof != null) {
+            body.put("deviceKeyId", signedProof.keyId)
+                .put("deviceSignature", signedProof.signatureBase64Url)
+                .put("signedNonce", signedProof.signedNonce)
+        }
+        return postAuthenticatedJson(
+            hubUrl = hubUrl,
+            pairToken = pairToken,
+            path = "/api/handoffs/${ticketId.trim()}/approve",
+            body = body,
+        )
+    }
 
     fun rejectTicket(
         hubUrl: String,

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { generateApprovalNonce } from "../crypto/device-signing.mjs";
 import {
   PAUSE_STATE,
   SecurityInvariantError,
@@ -257,6 +258,8 @@ export class HandoffQueue extends EventTarget {
       durationMs: null,
       decision: null,
       note: "",
+      approvalNonce: generateApprovalNonce(),
+      approvalAttestation: null,
       viewport: null,
       timeline: [
         this.#entry(
@@ -271,7 +274,7 @@ export class HandoffQueue extends EventTarget {
       resolveWait,
       timer: null,
       frameTimer: null,
-      onApproveFill: async ({ note }) => {
+      onApproveFill: async ({ note, attestation = null }) => {
         this.#clearTimers(ctrl);
         let rawResult = null;
         if (typeof this.#secretResolver === "function") {
@@ -387,6 +390,7 @@ export class HandoffQueue extends EventTarget {
           ticket.status = "COMPLETED";
           ticket.decision = "approved";
           ticket.note = note || "";
+          ticket.approvalAttestation = attestation || null;
           ticket.masked = "••••••••";
           ticket.finishedAt = new Date().toISOString();
           ticket.updatedAt = ticket.finishedAt;
@@ -519,6 +523,8 @@ export class HandoffQueue extends EventTarget {
       guardReason: guardCheck.blocked ? guardCheck.reason : "Explicit agent HITL gate",
       decision: null,
       note: "",
+      approvalNonce: generateApprovalNonce(),
+      approvalAttestation: null,
       durationMs: null,
       viewport: null,
       timeline: [
@@ -676,7 +682,7 @@ export class HandoffQueue extends EventTarget {
     };
   }
 
-  async approve(ticketId, { note = "" } = {}) {
+  async approve(ticketId, { note = "", attestation = null } = {}) {
     const ticket = this.#tickets.get(ticketId);
     const ctrl = this.#controllers.get(ticketId);
     if (!ticket || !ctrl || ticket.status !== PAUSE_STATE) {
@@ -687,7 +693,7 @@ export class HandoffQueue extends EventTarget {
     }
 
     if (ticket.kind === "blind_fill" && typeof ctrl.onApproveFill === "function") {
-      await ctrl.onApproveFill({ note });
+      await ctrl.onApproveFill({ note, attestation });
       return this.getTicket(ticketId);
     }
 
@@ -695,17 +701,22 @@ export class HandoffQueue extends EventTarget {
     ticket.status = "APPROVED";
     ticket.decision = "approved";
     ticket.note = String(note || "");
+    ticket.approvalAttestation = attestation || null;
     ticket.finishedAt = new Date().toISOString();
     ticket.updatedAt = ticket.finishedAt;
     ticket.durationMs = Date.now() - ctrl.startedAtMs;
-    ticket.timeline.push(this.#entry("success", `Approved by human on Pocket Inbox.`));
+    const signLabel = attestation?.verified
+      ? `Approved by hardware-signed companion (${attestation.algorithm}, key ${attestation.keyId}).`
+      : "Approved by human on Pocket Inbox.";
+    ticket.timeline.push(this.#entry("success", signLabel));
     this.#emit("update", ticket);
 
     ctrl.resolveWait?.({
       decision: "approved",
       ticketId: ticket.id,
       action: ticket.action,
-      signedBy: "pocket_tap",
+      signedBy: attestation?.verified ? `device:${attestation.keyId}` : "pocket_tap",
+      approvalAttestation: ticket.approvalAttestation,
       note: ticket.note,
     });
     ctrl.resolveWait = null;
