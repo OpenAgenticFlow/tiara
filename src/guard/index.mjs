@@ -59,7 +59,7 @@ export function assertLinearSafeRegex(pattern) {
 
   if (/\([^)]*[+*][^)]*\)[+*{]/.test(unescaped) || /\([^)]*\|[^)]*\)[+*{]/.test(unescaped)) {
     throw new SecurityInvariantError(
-      `Unsafe regex rejected (nested quantifier or quantified alternation disallowed): ${pattern}`,
+      `Unsafe regex rejected (nested quantifiers or quantified alternation disallowed): ${pattern}`,
       { code: "UNSAFE_REGEX_NESTED_QUANTIFIER", statusCode: 400 },
     );
   }
