@@ -29,7 +29,7 @@
 
 **Your AI agents handle 90% of the work, then die at OTP, CAPTCHA, Passkey, or Checkout.**
 
-**OpenTiara** is the zero-dependency, open-source **Human Sidecar & MCP server (`opentiara mcp`)** for every Computer-Use, Browser, and Coding Agent (`Claude Code`, `Freefall`, `DeskDive`, `OpenClaw`, `browser-use`, `Playwright MCP`, `Kern`, `OpenAI Skydive`)—and the cross-device companion to [**OpenCrown**](https://github.com/openkeep/opencrown). Instead of replacing your favorite agent, OpenTiara plugs in via the **Human Handoff Protocol ([`HHP v0.1`](docs/HHP-v0.1.md))** and wakes your **iPhone or Android** *only* for the last 10%: **Zero-Knowledge Blind SMS OTP**, **5-Second Live Chrome Touch Takeover**, and **hardcoded `PAUSED_FOR_HUMAN`** approvals over **Cloudflare Tunnel (`cloudflared`)** or **Tailscale**.
+**OpenTiara** is the zero-dependency, open-source **Human Sidecar & MCP server (`opentiara mcp`)** for every Computer-Use, Browser, and Coding Agent (`Claude Code`, `Freefall`, `DeskDive`, `OpenClaw`, `browser-use`, `Playwright MCP`, `Kern`, `OpenAI Skydive`). Instead of replacing your favorite agent, OpenTiara plugs in via the **Human Handoff Protocol ([`HHP v0.1`](docs/HHP-v0.1.md))** and wakes your **iPhone or Android** *only* for the last 10%: **Zero-Knowledge Blind SMS OTP**, **5-Second Live Chrome Touch Takeover**, and **hardcoded `PAUSED_FOR_HUMAN`** approvals over **Cloudflare Tunnel (`cloudflared`)** or **Tailscale**.
 
 > [!IMPORTANT]
 > **Zero-Trust Auth & Human-in-the-Loop Boundary**
@@ -374,17 +374,6 @@ OpenTiara manages active milestones, feature proposals, and contributor tasks di
 - **Jump In by Track**:
   - [`good first issue`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) · [`help wanted`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)
   - [`track:provider`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Aprovider%22) · [`track:channel`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Achannel%22) · [`track:integration`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Aintegration%22) · [`track:distribution`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Adistribution%22) · [`track:core-rust`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Acore-rust%22) · [`track:mobile-android`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Amobile-android%22) · [`track:mobile-ios`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Amobile-ios%22) · [`security`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22security%22)
-
----
-
-## Ecosystem
-
-OpenTiara lives alongside its sibling project in [`github.com/openkeep`](https://github.com/openkeep):
-
-| Project | Focus | Relationship |
-| --- | --- | --- |
-| [**OpenCrown**](https://github.com/openkeep/opencrown) | On-device mobile council orchestrating Personal AI Agents already on your phone (`DELEGATE` / `RACE` / `CHAIN`) | **Brain / Council** for Personal AI Agents |
-| **OpenTiara** | Cross-device PC, Chrome & Phone automation hub with blind Auth/OTP bridging and secure remote control | **Hands / Command Hub** across your PC, Browser & Phone |
 
 ---
 
