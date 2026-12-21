@@ -62,6 +62,80 @@ data class HubStatusResult(
  * Strictly returns redacted receipts and never logs plaintext SMS, notifications, or OTPs.
  */
 object BlindOtpClient {
+    private val hubKeyCache = java.util.concurrent.ConcurrentHashMap<String, HubE2ePublicKey>()
+
+    fun cacheHubPublicKey(hubUrl: String, keyId: String, pubBase64Url: String) {
+        if (keyId.isNotBlank() && pubBase64Url.isNotBlank()) {
+            hubKeyCache[hubUrl] = HubE2ePublicKey(keyId = keyId, pubBase64Url = pubBase64Url)
+        }
+    }
+
+    fun fetchHubPublicKey(hubUrl: String, pairToken: String, forceRefresh: Boolean = false): HubE2ePublicKey? {
+        val safeHub = try {
+            OtpExtractor.validateHubUrl(hubUrl)
+        } catch (_: Exception) {
+            return null
+        }
+        if (!forceRefresh) {
+            hubKeyCache[safeHub]?.let { return it }
+        }
+        if (pairToken.isBlank()) return null
+
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL("$safeHub/api/crypto/pubkey").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 3000
+                readTimeout = 3000
+                setRequestProperty("Authorization", "Bearer $pairToken")
+            }
+            if (conn.responseCode !in 200..299) return null
+            val text = conn.inputStream?.use { s ->
+                BufferedReader(InputStreamReader(s, Charsets.UTF_8)).readText()
+            } ?: "{}"
+            val json = JSONObject(text)
+            val keyId = json.optString("keyId", "").trim()
+            val pub = json.optString("pub", "").trim()
+            if (keyId.isNotEmpty() && pub.isNotEmpty()) {
+                HubE2ePublicKey(keyId = keyId, pubBase64Url = pub).also {
+                    hubKeyCache[safeHub] = it
+                }
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun prepareWirePayload(
+        safeHub: String,
+        pairToken: String,
+        method: String,
+        pathname: String,
+        plainJson: String,
+        forceKeyRefresh: Boolean = false,
+    ): Pair<String, String> {
+        val hubKey = fetchHubPublicKey(safeHub, pairToken, forceRefresh = forceKeyRefresh)
+        if (hubKey != null) {
+            try {
+                val envelope = TiaraE2eCrypto.encryptEnvelope(
+                    hubPubBase64Url = hubKey.pubBase64Url,
+                    hubKeyId = hubKey.keyId,
+                    method = method,
+                    pathname = pathname,
+                    payloadJson = plainJson,
+                )
+                return TiaraE2eCrypto.CONTENT_TYPE to envelope
+            } catch (_: Exception) {
+                // Fall through if key material is invalid
+            }
+        }
+        return "application/json; charset=utf-8" to plainJson
+    }
+
     fun fetchActiveChallenges(hubUrl: String, pairToken: String): List<ActiveOtpChallenge> {
         val safeHub = try {
             OtpExtractor.validateHubUrl(hubUrl)
@@ -180,63 +254,79 @@ object BlindOtpClient {
             return DeliveryResult(ok = false, statusCode = 0, errorCode = "MISSING_PAIR_TOKEN")
         }
 
-        var conn: HttpURLConnection? = null
-        return try {
-            val url = URL("$safeHub/api/otp/webhook")
-            conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 5000
-                readTimeout = 5000
-                doOutput = true
-                setRequestProperty("Authorization", "Bearer $pairToken")
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            }
-
-            val bodyObj = JSONObject()
-                .put("origin", origin)
-                .put("message", message)
-                .put("source", source)
-            if (!runId.isNullOrBlank()) {
-                bodyObj.put("runId", runId)
-            }
-            val body = bodyObj.toString()
-
-            conn.outputStream.use { os ->
-                os.write(body.toByteArray(Charsets.UTF_8))
-            }
-
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.use { s ->
-                BufferedReader(InputStreamReader(s, Charsets.UTF_8)).readText()
-            } ?: "{}"
-
-            val json = try {
-                JSONObject(text)
-            } catch (_: Exception) {
-                JSONObject()
-            }
-
-            if (code in 200..299) {
-                DeliveryResult(
-                    ok = true,
-                    statusCode = code,
-                    masked = json.optString("masked", "••••••"),
-                )
-            } else {
-                DeliveryResult(
-                    ok = false,
-                    statusCode = code,
-                    errorCode = json.optString("code", "HTTP_$code"),
-                )
-            }
-        } catch (_: SSLException) {
-            DeliveryResult(ok = false, statusCode = 0, errorCode = "TLS_ERROR")
-        } catch (_: Exception) {
-            DeliveryResult(ok = false, statusCode = 0, errorCode = "NETWORK_ERROR")
-        } finally {
-            conn?.disconnect()
+        val bodyObj = JSONObject()
+            .put("origin", origin)
+            .put("message", message)
+            .put("source", source)
+        if (!runId.isNullOrBlank()) {
+            bodyObj.put("runId", runId)
         }
+        val plainBody = bodyObj.toString()
+
+        for (attempt in 0..1) {
+            var conn: HttpURLConnection? = null
+            try {
+                val (contentType, wireBody) = prepareWirePayload(
+                    safeHub = safeHub,
+                    pairToken = pairToken,
+                    method = "POST",
+                    pathname = "/api/otp/webhook",
+                    plainJson = plainBody,
+                    forceKeyRefresh = attempt > 0,
+                )
+                val url = URL("$safeHub/api/otp/webhook")
+                conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    doOutput = true
+                    setRequestProperty("Authorization", "Bearer $pairToken")
+                    setRequestProperty("Content-Type", contentType)
+                }
+
+                conn.outputStream.use { os ->
+                    os.write(wireBody.toByteArray(Charsets.UTF_8))
+                }
+
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val text = stream?.use { s ->
+                    BufferedReader(InputStreamReader(s, Charsets.UTF_8)).readText()
+                } ?: "{}"
+
+                val json = try {
+                    JSONObject(text)
+                } catch (_: Exception) {
+                    JSONObject()
+                }
+
+                if (code == 409 && json.optString("code") == "E2E_KEY_MISMATCH" && attempt == 0) {
+                    hubKeyCache.remove(safeHub)
+                    continue
+                }
+
+                return if (code in 200..299) {
+                    DeliveryResult(
+                        ok = true,
+                        statusCode = code,
+                        masked = json.optString("masked", "••••••"),
+                    )
+                } else {
+                    DeliveryResult(
+                        ok = false,
+                        statusCode = code,
+                        errorCode = json.optString("code", "HTTP_$code"),
+                    )
+                }
+            } catch (_: SSLException) {
+                return DeliveryResult(ok = false, statusCode = 0, errorCode = "TLS_ERROR")
+            } catch (_: Exception) {
+                return DeliveryResult(ok = false, statusCode = 0, errorCode = "NETWORK_ERROR")
+            } finally {
+                conn?.disconnect()
+            }
+        }
+        return DeliveryResult(ok = false, statusCode = 0, errorCode = "E2E_KEY_MISMATCH")
     }
 
     fun checkHealth(hubUrl: String, pairToken: String): HubStatusResult {
@@ -277,6 +367,14 @@ object BlindOtpClient {
             }
 
             if (code in 200..299) {
+                val e2eObj = json.optJSONObject("e2e")
+                if (e2eObj != null) {
+                    cacheHubPublicKey(
+                        safeHub,
+                        e2eObj.optString("keyId", ""),
+                        e2eObj.optString("pub", ""),
+                    )
+                }
                 val handoffsArr = json.optJSONArray("handoffs")
                 val (waitingCount, summary) = summarizeWaitingHandoffs(handoffsArr)
                 val parsedTickets = parseTickets(handoffsArr)
@@ -406,24 +504,41 @@ object BlindOtpClient {
             return false
         }
         if (pairToken.isBlank()) return false
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL("$safeHub$path").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 5000
-                readTimeout = 5000
-                doOutput = true
-                setRequestProperty("Authorization", "Bearer $pairToken")
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        val plainBody = body.toString()
+        for (attempt in 0..1) {
+            var conn: HttpURLConnection? = null
+            try {
+                val (contentType, wireBody) = prepareWirePayload(
+                    safeHub = safeHub,
+                    pairToken = pairToken,
+                    method = "POST",
+                    pathname = path,
+                    plainJson = plainBody,
+                    forceKeyRefresh = attempt > 0,
+                )
+                conn = (URL("$safeHub$path").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    doOutput = true
+                    setRequestProperty("Authorization", "Bearer $pairToken")
+                    setRequestProperty("Content-Type", contentType)
+                }
+                conn.outputStream.use { os ->
+                    os.write(wireBody.toByteArray(Charsets.UTF_8))
+                }
+                val code = conn.responseCode
+                if (code == 409 && attempt == 0) {
+                    hubKeyCache.remove(safeHub)
+                    continue
+                }
+                return code in 200..299
+            } catch (_: Exception) {
+                return false
+            } finally {
+                conn?.disconnect()
             }
-            conn.outputStream.use { os ->
-                os.write(body.toString().toByteArray(Charsets.UTF_8))
-            }
-            conn.responseCode in 200..299
-        } catch (_: Exception) {
-            false
-        } finally {
-            conn?.disconnect()
         }
+        return false
     }
 }

@@ -1,3 +1,4 @@
+use crate::crypto::{is_e2e_content_type, E2eEnvelope, TiaraE2eHub};
 use crate::vault::{generate_token, HandoffStore, HandoffTicket, VaultError};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -151,6 +152,7 @@ pub fn start_server(
     let stop = Arc::new(AtomicBool::new(false));
     let rate_limiter = Arc::new(Mutex::new(RateLimiter::default()));
     let session_tokens: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let e2e_hub = TiaraE2eHub::generate();
     let token = config.token.clone();
     let host_clone = safe_host.clone();
     let store_clone = store.clone();
@@ -170,8 +172,9 @@ pub fn start_server(
             let st = store_clone.clone();
             let rl = Arc::clone(&rate_limiter);
             let sess = Arc::clone(&session_tokens);
+            let e2e = e2e_hub.clone();
             thread::spawn(move || {
-                let _ = handle_connection(stream, &tok, &hst, &st, &rl, &sess);
+                let _ = handle_connection(stream, &tok, &hst, &st, &rl, &sess, &e2e);
             });
         }
     });
@@ -186,6 +189,23 @@ pub fn start_server(
     })
 }
 
+fn parse_api_body(
+    method: &str,
+    pathname: &str,
+    headers: &HashMap<String, String>,
+    body_bytes: &[u8],
+    e2e_hub: &TiaraE2eHub,
+) -> Result<Value, VaultError> {
+    let ct = headers.get("content-type").map(|s| s.as_str());
+    if is_e2e_content_type(ct) {
+        let env: E2eEnvelope = serde_json::from_slice(body_bytes).map_err(|_| {
+            VaultError::new("E2E_INVALID_ENVELOPE", 400, "Malformed E2E envelope JSON")
+        })?;
+        return e2e_hub.decrypt_envelope(method, pathname, &env);
+    }
+    parse_json_object(body_bytes)
+}
+
 fn handle_connection(
     mut stream: TcpStream,
     expected_token: &str,
@@ -193,6 +213,7 @@ fn handle_connection(
     store: &HandoffStore,
     rate_limiter: &Mutex<RateLimiter>,
     session_tokens: &Mutex<Vec<String>>,
+    e2e_hub: &TiaraE2eHub,
 ) -> std::io::Result<()> {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
@@ -377,6 +398,10 @@ fn handle_connection(
             }
         }
 
+        if method == "GET" && pathname == "/api/crypto/pubkey" {
+            return send_json(&mut stream, 200, &e2e_hub.public_json(), None);
+        }
+
         if method == "GET" && pathname == "/api/otp/challenges" {
             return send_json(
                 &mut stream,
@@ -394,6 +419,7 @@ fn handle_connection(
                     "ok": true,
                     "host": safe_host,
                     "cdpUrl": store.cdp_url,
+                    "e2e": e2e_hub.public_json(),
                     "handoffs": store.list_tickets(),
                 }),
                 None,
@@ -410,7 +436,7 @@ fn handle_connection(
         }
 
         if method == "POST" && pathname == "/api/handoffs" {
-            let body = match parse_json_object(&body_bytes) {
+            let body = match parse_api_body(&method, pathname, &headers, &body_bytes, e2e_hub) {
                 Ok(v) => v,
                 Err(err) => return send_vault_error(&mut stream, &err),
             };
@@ -473,7 +499,7 @@ fn handle_connection(
         }
 
         if method == "POST" && pathname == "/api/otp/webhook" {
-            let body = match parse_json_object(&body_bytes) {
+            let body = match parse_api_body(&method, pathname, &headers, &body_bytes, e2e_hub) {
                 Ok(v) => v,
                 Err(err) => return send_vault_error(&mut stream, &err),
             };
@@ -513,7 +539,7 @@ fn handle_connection(
                     };
                 }
                 ("POST", Some("approve")) => {
-                    let body = match parse_json_object(&body_bytes) {
+                    let body = match parse_api_body(&method, pathname, &headers, &body_bytes, e2e_hub) {
                         Ok(v) => v,
                         Err(err) => return send_vault_error(&mut stream, &err),
                     };
@@ -524,7 +550,7 @@ fn handle_connection(
                     };
                 }
                 ("POST", Some("reject")) => {
-                    let body = match parse_json_object(&body_bytes) {
+                    let body = match parse_api_body(&method, pathname, &headers, &body_bytes, e2e_hub) {
                         Ok(v) => v,
                         Err(err) => return send_vault_error(&mut stream, &err),
                     };
@@ -541,7 +567,7 @@ fn handle_connection(
                     };
                 }
                 ("POST", Some("takeover/action")) => {
-                    let body = match parse_json_object(&body_bytes) {
+                    let body = match parse_api_body(&method, pathname, &headers, &body_bytes, e2e_hub) {
                         Ok(v) => v,
                         Err(err) => return send_vault_error(&mut stream, &err),
                     };
@@ -552,7 +578,7 @@ fn handle_connection(
                     };
                 }
                 ("POST", Some("takeover/handback")) => {
-                    let body = match parse_json_object(&body_bytes) {
+                    let body = match parse_api_body(&method, pathname, &headers, &body_bytes, e2e_hub) {
                         Ok(v) => v,
                         Err(err) => return send_vault_error(&mut stream, &err),
                     };

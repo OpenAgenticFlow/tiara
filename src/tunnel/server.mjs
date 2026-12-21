@@ -4,6 +4,12 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { HandoffQueue } from "../core/handoff-queue.mjs";
+import {
+  E2eReplayCache,
+  createE2eKeypair,
+  decryptEnvelope,
+  isE2eContentType,
+} from "../crypto/e2e.mjs";
 import { SecurityInvariantError } from "../guard/index.mjs";
 import { SimulatorNode } from "../nodes/simulator.mjs";
 
@@ -149,7 +155,7 @@ function sendJson(res, statusCode, payload, extraHeaders = {}) {
   res.end(JSON.stringify(payload));
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, e2eOpts = null) {
   return new Promise((resolve, reject) => {
     let total = 0;
     const chunks = [];
@@ -169,7 +175,29 @@ function readJsonBody(req) {
     });
     req.on("end", () => {
       const raw = Buffer.concat(chunks).toString("utf8").trim();
+      const contentType = String(req.headers["content-type"] || "");
+      const isE2e = isE2eContentType(contentType);
+
+      if (e2eOpts?.requireE2e && !isE2e) {
+        reject(
+          new SecurityInvariantError(
+            "Application-layer E2E encryption (tiara-e2e-v1) is required for this Hub.",
+            { code: "E2E_REQUIRED", statusCode: 426 },
+          ),
+        );
+        return;
+      }
+
       if (!raw) {
+        if (isE2e) {
+          reject(
+            new SecurityInvariantError("Empty E2E envelope body.", {
+              code: "E2E_INVALID_ENVELOPE",
+              statusCode: 400,
+            }),
+          );
+          return;
+        }
         resolve({});
         return;
       }
@@ -184,8 +212,23 @@ function readJsonBody(req) {
           );
           return;
         }
+        if (isE2e && e2eOpts?.keypair) {
+          const decrypted = decryptEnvelope({
+            keypair: e2eOpts.keypair,
+            method: req.method || "POST",
+            pathname: e2eOpts.pathname || "/",
+            envelope: parsed,
+            replayCache: e2eOpts.replayCache || null,
+          });
+          resolve(decrypted);
+          return;
+        }
         resolve(parsed);
-      } catch {
+      } catch (err) {
+        if (err instanceof SecurityInvariantError) {
+          reject(err);
+          return;
+        }
         reject(
           new SecurityInvariantError("Malformed JSON payload.", {
             code: "INVALID_JSON",
@@ -264,9 +307,12 @@ export function createTiaraServer({
   host = "127.0.0.1",
   port = 7742,
   token = crypto.randomBytes(24).toString("base64url"),
+  requireE2e = false,
 } = {}) {
   const safeHost = assertSafeBindHost(host);
   let activeNtfyChannel = ntfyChannel;
+  const e2eKeypair = createE2eKeypair();
+  const e2eReplayCache = new E2eReplayCache();
   const activeHandoffQueue =
     handoffQueue ||
     new HandoffQueue({
@@ -389,8 +435,8 @@ export function createTiaraServer({
             short_name: "OpenTiara",
             start_url: "/",
             display: "standalone",
-            background_color: "#F6F8FB",
-            theme_color: "#4F46E5",
+            background_color: "#F4F2EC",
+            theme_color: "#151513",
             icons: [
               {
                 src: "/assets/opentiara-icon.png",
@@ -522,6 +568,20 @@ export function createTiaraServer({
           assertSameOriginForCookieMutation(req);
         }
 
+        const apiBodyOpts = {
+          pathname,
+          keypair: e2eKeypair,
+          replayCache: e2eReplayCache,
+          requireE2e: Boolean(requireE2e),
+        };
+
+        if (req.method === "GET" && pathname === "/api/crypto/pubkey") {
+          return sendJson(res, 200, {
+            ...e2eKeypair.publicInfo(),
+            requireE2e: Boolean(requireE2e),
+          });
+        }
+
         if (req.method === "GET" && pathname === "/api/otp/challenges") {
           return sendJson(res, 200, { challenges: vault.listActiveChallenges() });
         }
@@ -532,6 +592,10 @@ export function createTiaraServer({
             ok: true,
             host: safeHost,
             cdp,
+            e2e: {
+              ...e2eKeypair.publicInfo(),
+              requireE2e: Boolean(requireE2e),
+            },
             workflows: orchestrator.listWorkflows(),
             runs: orchestrator.listRuns(),
             handoffs: activeHandoffQueue.listTickets(),
@@ -568,7 +632,7 @@ export function createTiaraServer({
         }
 
         if (req.method === "POST" && pathname === "/api/runs") {
-          const body = await readJsonBody(req);
+          const body = await readJsonBody(req, apiBodyOpts);
           const run = await orchestrator.startRun(body.workflowId, {
             mode: body.mode,
             tabWsUrl: body.tabWsUrl || null,
@@ -583,7 +647,7 @@ export function createTiaraServer({
         }
 
         if (req.method === "POST" && pathname === "/api/otp/webhook") {
-          const body = await readJsonBody(req);
+          const body = await readJsonBody(req, apiBodyOpts);
           const receipt = await vault.deliverWebhook({
             runId: body.runId,
             origin: body.origin,
@@ -599,7 +663,7 @@ export function createTiaraServer({
         }
 
         if (req.method === "POST" && pathname === "/api/handoffs") {
-          const body = await readJsonBody(req);
+          const body = await readJsonBody(req, apiBodyOpts);
           let created;
           if (body.kind === "blind_otp") {
             created = await activeHandoffQueue.requestBlindOtp({
@@ -667,22 +731,22 @@ export function createTiaraServer({
             return sendJson(res, 200, { ticket });
           }
           if (action === "approve" && req.method === "POST") {
-            const body = await readJsonBody(req);
+            const body = await readJsonBody(req, apiBodyOpts);
             const ticket = await activeHandoffQueue.approve(ticketId, { note: body.note });
             return sendJson(res, 200, { ticket });
           }
           if (action === "reject" && req.method === "POST") {
-            const body = await readJsonBody(req);
+            const body = await readJsonBody(req, apiBodyOpts);
             const ticket = activeHandoffQueue.reject(ticketId, { note: body.note });
             return sendJson(res, 200, { ticket });
           }
           if (action === "takeover/action" && req.method === "POST") {
-            const body = await readJsonBody(req);
+            const body = await readJsonBody(req, apiBodyOpts);
             const ticket = await activeHandoffQueue.handleTakeoverAction(ticketId, body);
             return sendJson(res, 200, { ticket });
           }
           if (action === "takeover/handback" && req.method === "POST") {
-            const body = await readJsonBody(req);
+            const body = await readJsonBody(req, apiBodyOpts);
             const ticket = await activeHandoffQueue.handBack(ticketId, { note: body.note });
             return sendJson(res, 200, { ticket });
           }
@@ -746,6 +810,7 @@ export function createTiaraServer({
     token,
     host: safeHost,
     handoffQueue: activeHandoffQueue,
+    e2ePublicInfo: e2eKeypair.publicInfo(),
     setNtfyChannel(channel) {
       activeNtfyChannel = channel || null;
     },
@@ -765,6 +830,7 @@ export function createTiaraServer({
       return { host: safeHost, port: addr.port };
     },
     stop() {
+      e2eKeypair.zeroize();
       orchestrator.removeEventListener("update", handleRunUpdate);
       activeHandoffQueue.removeEventListener("update", handleHandoffUpdate);
       orchestrator.killAll();

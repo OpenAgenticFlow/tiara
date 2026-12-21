@@ -50,8 +50,8 @@ function printHelp() {
   console.log(`OpenTiara v0.3 CLI — Open-Source Human Sidecar (MCP) & Pocket Inbox
 
 Usage:
-  opentiara start   [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--tunnel cloudflare] [--imessage-otp] [--no-qr]
-  opentiara mcp     [--port 7742] [--cdp-url http://127.0.0.1:9222] [--tunnel cloudflare] [--imessage-otp] [--no-qr]
+  opentiara start   [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--tunnel cloudflare] [--imessage-otp] [--require-e2e] [--no-qr]
+  opentiara mcp     [--port 7742] [--cdp-url http://127.0.0.1:9222] [--tunnel cloudflare] [--imessage-otp] [--require-e2e] [--no-qr]
   opentiara harness [--port 7743]
   opentiara validate
   opentiara cdp-tabs [--cdp-url http://127.0.0.1:9222]
@@ -99,6 +99,7 @@ export async function bootHub({
   tunnel = null,
   secretResolver = createKeychainSecretResolver(),
   imessageOtp = process.env.OPENTIARA_IMESSAGE_OTP === "1",
+  requireE2e = process.env.OPENTIARA_REQUIRE_E2E === "1",
   callbackSecret = process.env.OPENTIARA_CALLBACK_SECRET || null,
   env = process.env,
   persistRuntime = true,
@@ -131,6 +132,7 @@ export async function bootHub({
     host,
     port,
     token,
+    requireE2e,
   });
 
   const addr = await tiaraServer.start();
@@ -296,6 +298,7 @@ async function cmdStart(opts) {
     token: typeof opts.token === "string" ? opts.token : undefined,
     tunnel: opts.tunnel === "cloudflare" ? "cloudflare" : null,
     imessageOtp: Boolean(opts["imessage-otp"] || process.env.OPENTIARA_IMESSAGE_OTP === "1"),
+    requireE2e: Boolean(opts["require-e2e"] || process.env.OPENTIARA_REQUIRE_E2E === "1"),
     persistRuntime,
     showQr: !opts["no-qr"],
     log: console.log,
