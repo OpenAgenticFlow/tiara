@@ -100,6 +100,8 @@ class MainActivity : AppCompatActivity() {
 
     // Live Native Inbox views
     private lateinit var activeHandoffsContainer: LinearLayout
+    private lateinit var commandDeckCard: LinearLayout
+    private lateinit var compactDeckBar: LinearLayout
     private lateinit var receiptsContainer: LinearLayout
     private lateinit var inboxSummaryText: TextView
 
@@ -108,6 +110,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tokenInput: EditText
     private lateinit var originInput: EditText
     private lateinit var manualDetailsTitle: TextView
+    private lateinit var manualFieldsWrap: LinearLayout
     private lateinit var hubStatusBadge: TextView
     private lateinit var notifStatusBadge: TextView
     private lateinit var smsStatusBadge: TextView
@@ -191,7 +194,7 @@ class MainActivity : AppCompatActivity() {
         }
         val basePadH = dp(16)
         val basePadTop = dp(10)
-        val basePadBottom = dp(28)
+        val basePadBottom = dp(44)
         ViewCompat.setOnApplyWindowInsetsListener(contentView) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val child = (view as? ScrollView)?.getChildAt(0)
@@ -295,7 +298,10 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
         }
         inboxTabContent.addView(activeHandoffsContainer)
-        inboxTabContent.addView(buildCommandDeckCard())
+        commandDeckCard = buildCommandDeckCard()
+        inboxTabContent.addView(commandDeckCard)
+        compactDeckBar = buildCompactDeckBar()
+        inboxTabContent.addView(compactDeckBar)
         receiptsContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -774,7 +780,6 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dp(10))
         }
 
-        // Trust boundary mono chips
         val chipRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -782,7 +787,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { bottomMargin = dp(12) }
         }
-        listOf("0 B to LLM", "AES-256-GCM", "0 ports").forEachIndexed { idx, txt ->
+        listOf("0 B to LLM", "AES-256-GCM", "Hardware P-256").forEachIndexed { idx, txt ->
             val chip = makeBadge(txt, cSubtle, cMuted, cBorder).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -790,6 +795,49 @@ class MainActivity : AppCompatActivity() {
                 ).apply { if (idx > 0) marginStart = dp(6) }
             }
             chipRow.addView(chip)
+        }
+
+        // Compact 3-CUJ Showcase Strip (makes the product immediately understandable when idle)
+        val cujList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(12) }
+        }
+        listOf(
+            Triple("01 · BLIND SMS OTP", "Auto-fills 2FA codes straight into Chrome · 0 B to LLM", cEmerald),
+            Triple("02 · PAUSED_FOR_HUMAN", "Freezes payments & logins for hardware-signed tap", cAmberInk),
+            Triple("03 · 5S LIVE TAKEOVER", "Streams live Chrome tab for CAPTCHAs & slot picks", cInk),
+        ).forEachIndexed { idx, (kicker, desc, accent) ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(11), dp(8), dp(11), dp(8))
+                background = GradientDrawable().apply {
+                    setColor(cSubtle)
+                    cornerRadius = dp(10).toFloat()
+                    setStroke(dp(1), cBorder)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { if (idx > 0) topMargin = dp(6) }
+            }
+            val k = TextView(this).apply {
+                text = kicker
+                textSize = 10.5f
+                typeface = Typeface.MONOSPACE
+                setTextColor(accent)
+            }
+            val d = TextView(this).apply {
+                text = desc
+                textSize = 12f
+                setTextColor(cInk)
+                setPadding(0, dp(2), 0, 0)
+            }
+            row.addView(k)
+            row.addView(d)
+            cujList.addView(row)
         }
 
         val openPocketInboxBtn = primaryButton("Open Pocket Inbox & Live Takeover", topMarginDp = 0) {
@@ -818,8 +866,36 @@ class MainActivity : AppCompatActivity() {
         card.addView(accentUnderline)
         card.addView(inboxSummaryText)
         card.addView(chipRow)
+        card.addView(cujList)
         card.addView(openPocketInboxBtn)
         card.addView(secondaryRow)
+        return card
+    }
+
+    private fun buildCompactDeckBar(): LinearLayout {
+        val card = makeCard().apply {
+            visibility = View.GONE
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val openBtn = outlinedButton("Open Pocket Inbox & Live Takeover") {
+            openPocketInboxWebView()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f).apply {
+                marginEnd = dp(8)
+            }
+        }
+        val scanBtn = outlinedButton("Scan QR") {
+            startQrPairingFlow()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.7f)
+        }
+        row.addView(openBtn)
+        row.addView(scanBtn)
+        card.addView(row)
         return card
     }
 
@@ -843,12 +919,18 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
         }
 
+        val pairedAlready = config.pairToken.isNotBlank()
         manualDetailsTitle = TextView(this).apply {
-            text = "Manual Pairing Details"
-            textSize = 13.5f
+            text = if (pairedAlready) "Manual Pairing Details ▸" else "Manual Pairing Details ▾"
+            textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(cInk)
-            setPadding(0, dp(12), 0, dp(2))
+            setPadding(0, dp(12), 0, dp(4))
+            setOnClickListener {
+                val expanded = manualFieldsWrap.visibility == View.VISIBLE
+                manualFieldsWrap.visibility = if (expanded) View.GONE else View.VISIBLE
+                text = if (expanded) "Manual Pairing Details ▸" else "Manual Pairing Details ▾"
+            }
         }
 
         hubInput = field(config.hubUrl, "https://<host>.ts.net or http://127.0.0.1:7742")
@@ -859,17 +941,23 @@ class MainActivity : AppCompatActivity() {
             saveManualPairingAndTest()
         }
 
+        manualFieldsWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (pairedAlready) View.GONE else View.VISIBLE
+        }
+        manualFieldsWrap.addView(label("OpenTiara Hub URL (HTTPS or Loopback)"))
+        manualFieldsWrap.addView(hubInput)
+        manualFieldsWrap.addView(label("Pairing Token"))
+        manualFieldsWrap.addView(tokenInput)
+        manualFieldsWrap.addView(label("Optional Origin Allowlist (blank = dynamic matching)"))
+        manualFieldsWrap.addView(originInput)
+        manualFieldsWrap.addView(saveAndTestBtn)
+
         pairingCard.addView(scanQrBtn)
         pairingCard.addView(scanHint)
         pairingCard.addView(pairingDivider)
         pairingCard.addView(manualDetailsTitle)
-        pairingCard.addView(label("OpenTiara Hub URL (HTTPS or Loopback)"))
-        pairingCard.addView(hubInput)
-        pairingCard.addView(label("Pairing Token"))
-        pairingCard.addView(tokenInput)
-        pairingCard.addView(label("Optional Origin Allowlist (blank = dynamic matching)"))
-        pairingCard.addView(originInput)
-        pairingCard.addView(saveAndTestBtn)
+        pairingCard.addView(manualFieldsWrap)
         return pairingCard
     }
 
@@ -1014,6 +1102,9 @@ class MainActivity : AppCompatActivity() {
             it.status == "COMPLETED" || it.status == "APPROVED" || it.status == "HANDED_BACK"
         }.take(3)
 
+        commandDeckCard.visibility = if (waiting.isEmpty()) View.VISIBLE else View.GONE
+        compactDeckBar.visibility = if (waiting.isNotEmpty()) View.VISIBLE else View.GONE
+
         for (ticket in waiting) {
             when (ticket.status) {
                 "PAUSED_FOR_HUMAN" -> activeHandoffsContainer.addView(buildApprovalHeroCard(ticket))
@@ -1033,13 +1124,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun humanizeTicketTitle(ticket: HandoffTicketItem): String {
+        val raw = ticket.summary.ifBlank { ticket.action }
+        if (ticket.kind == "blind_fill" && ticket.origin.isNotBlank()) {
+            val host = try {
+                Uri.parse(ticket.origin).let { uri ->
+                    val h = uri.host ?: ticket.origin
+                    if (uri.port > 0) "$h:${uri.port}" else h
+                }
+            } catch (_: Exception) {
+                ticket.origin
+            }
+            return "Fill Saved Credential · $host"
+        }
+        return raw
+    }
+
     private fun buildApprovalHeroCard(ticket: HandoffTicketItem): LinearLayout {
         val (outer, inner) = makeAccentCard(accentColor = cAmber, topAccent = true)
 
         val kickerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(4))
+            setPadding(0, 0, 0, dp(6))
         }
         val kicker = TextView(this).apply {
             text = "PAUSED_FOR_HUMAN"
@@ -1048,18 +1155,19 @@ class MainActivity : AppCompatActivity() {
             setTextColor(cAmberInk)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val agentView = TextView(this).apply {
-            text = ticket.agent
-            textSize = 11f
-            typeface = Typeface.MONOSPACE
-            setTextColor(cMuted)
-        }
+        val isCritical = ticket.riskLevel.equals("critical", ignoreCase = true)
+        val riskPill = makeBadge(
+            text = ticket.riskLevel.uppercase(),
+            bgColor = if (isCritical) cCrimsonBg else cAmberBg,
+            fgColor = if (isCritical) cCrimson else cAmberInk,
+            strokeColor = if (isCritical) cCrimsonBorder else cAmberBorder,
+        )
         kickerRow.addView(kicker)
-        kickerRow.addView(agentView)
+        kickerRow.addView(riskPill)
 
         val titleView = TextView(this).apply {
-            text = ticket.summary.ifBlank { ticket.action }
-            textSize = 17f
+            text = humanizeTicketTitle(ticket)
+            textSize = 17.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(cInk)
             setPadding(0, 0, 0, dp(10))
@@ -1073,9 +1181,9 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(6), 0, dp(6))
         }
+        addKvRow(kvBox, "Agent", ticket.agent)
         if (ticket.origin.isNotBlank()) addKvRow(kvBox, "Origin", ticket.origin)
         addKvRow(kvBox, "Action", ticket.action)
-        addKvRow(kvBox, "Risk", ticket.riskLevel, cAmberInk)
         if (!ticket.vaultRef.isNullOrBlank()) {
             addKvRow(kvBox, "Vault", "${ticket.vaultRef} (0 B)", cEmerald)
         }
@@ -1110,10 +1218,10 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(10), 0, 0)
         }
         val transportMeta = TextView(this).apply {
-            text = "Zero-Trust HITL · 0 B to LLM"
+            text = "Keystore P-256 Signed · 0 B to LLM"
             textSize = 11f
             typeface = Typeface.MONOSPACE
-            setTextColor(cMuted)
+            setTextColor(cEmerald)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val rejectLink = TextView(this).apply {
@@ -1173,18 +1281,76 @@ class MainActivity : AppCompatActivity() {
         addKvRow(kvBox, "Origin", ticket.origin)
         addKvRow(kvBox, "Privacy", "0 B to LLM · PII stripped", cEmerald)
 
+        val otpRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(10) }
+        }
+        val otpEdit = EditText(this).apply {
+            hint = "6-digit SMS code"
+            textSize = 14f
+            setTextColor(cInk)
+            setHintTextColor(Color.parseColor("#9C968B"))
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                setColor(cSubtle)
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(1), cBorderStrong)
+            }
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
+        }
+        val injectBtn = primaryButton("Inject (0 B)", topMarginDp = 0) {
+            val digits = otpEdit.text?.toString()?.trim().orEmpty()
+            if (digits.length < 4) return@primaryButton
+            otpEdit.setText("")
+            val cfg = store.load()
+            networkExecutor.execute {
+                val res = BlindOtpClient.deliver(
+                    hubUrl = cfg.hubUrl,
+                    pairToken = cfg.pairToken,
+                    origin = ticket.origin,
+                    message = "Verification code $digits",
+                    source = "android_companion_manual",
+                    runId = ticket.id,
+                )
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    statusFooterNote.text = if (res.ok) {
+                        "Blind OTP ${res.masked ?: "••••••"} injected (0 B to LLM)."
+                    } else {
+                        "Blind OTP delivery failed (${res.errorCode ?: res.statusCode})."
+                    }
+                    checkHubHealthAsync(cfg, showRecoveryOnFailure = false)
+                }
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        otpRow.addView(otpEdit)
+        otpRow.addView(injectBtn)
+
         val keypadBtn = outlinedButton("Open Blind Keypad in Pocket Inbox") {
             openPocketInboxWebView()
         }.apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(10) }
+            ).apply { topMargin = dp(8) }
         }
 
         inner.addView(kickerRow)
         inner.addView(titleView)
         inner.addView(kvBox)
+        inner.addView(otpRow)
         inner.addView(keypadBtn)
         return outer
     }
@@ -1615,6 +1781,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun focusManualPairing() {
         selectTab(ActiveTab.PAIR_AND_SHIELD)
+        manualFieldsWrap.visibility = View.VISIBLE
+        manualDetailsTitle.text = "Manual Pairing Details ▾"
         rootScroll.post {
             rootScroll.smoothScrollTo(0, manualDetailsTitle.top)
             hubInput.requestFocus()

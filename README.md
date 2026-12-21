@@ -47,7 +47,7 @@
 </p>
 
 <p align="center">
-  <em>16-second cross-device concept demo (<strong>720p animated WebP</strong> inline preview) showing <strong>MacBook Chrome &amp; <code>opentiara mcp</code></strong> paired with <strong>Pocket Inbox</strong> across 4 everyday handoffs: <strong>01 Hotel Rebooking + Blind SMS OTP</strong> · <strong>02 Home MacBook PDFs → Portal Upload</strong> · <strong>03 Budget Sheet + Gmail Draft</strong> · <strong>04 Live Chrome Touch Takeover</strong>.<br>
+  <em>21-second live-app walkthrough recorded directly from the running <strong>OpenTiara Pocket Inbox &amp; Live Sidecar Studio</strong> (<strong>720p animated WebP</strong> inline preview): <strong>AI Agent MCP Wire (<code>0 B secret to LLM</code>)</strong> · <strong>MacBook Chrome Mirror</strong> · <strong>Pocket Inbox</strong> across <strong>01 Hotel Rebooking + Blind SMS OTP + 403 Block Proof</strong> and <strong>04 5-Second Live Touch Takeover</strong>.<br>
   Click the preview for crisp <strong>1080p 30 fps H.264</strong> (<a href="docs/assets/opentiara-demo.mp4"><code>16:9 widescreen</code></a>) or watch the <a href="docs/assets/opentiara-demo-9x16.mp4"><code>9:16 vertical</code></a> mobile cut.</em>
 </p>
 
@@ -298,7 +298,11 @@ OpenTiara acts as the **orchestration, tunnel, and auth layer** over existing op
   <img src="docs/assets/opentiara-architecture.png" alt="OpenTiara Architecture & Zero-Knowledge Trust Boundary" width="100%">
 </p>
 
-### Android Companion & Pocket Inbox (Real-Device Verified)
+### Live Sidecar Studio &amp; Android Companion (Real-Device Verified)
+
+<p align="center">
+  <img src="docs/assets/opentiara-desktop-studio.png" alt="OpenTiara Split-Brain Live Sidecar Studio — AI Agent MCP Wire (0 B to LLM), MacBook Chrome Viewport, and Pocket Inbox PAUSED_FOR_HUMAN" width="100%">
+</p>
 
 Verified end-to-end on physical **Samsung Galaxy `SM-S947N` (Android 17)** with real Chrome CDP, macOS Keychain, `tiara-e2e-v1` E2E encryption, and hardware-backed Android Keystore ECDSA P-256 (`hw=true`) approval signing:
 

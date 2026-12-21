@@ -371,7 +371,7 @@ class PocketInboxActivity : AppCompatActivity() {
         errorOverlay.visibility = View.GONE
         noticeBanner.visibility = View.GONE
         if (pairToken.isBlank()) {
-            webView.loadUrl("$safeHubUrl/")
+            webView.loadUrl("$safeHubUrl/?embed=1")
             return
         }
         // Exchange pairToken via POST /auth/pair off main thread so the pairing token
@@ -384,7 +384,7 @@ class PocketInboxActivity : AppCompatActivity() {
                     val cm = CookieManager.getInstance()
                     cm.setCookie(safeHubUrl, result.setCookie)
                     cm.flush()
-                    webView.loadUrl("$safeHubUrl/")
+                    webView.loadUrl("$safeHubUrl/?embed=1")
                 } else {
                     hasFatalLoadError = true
                     val title = if (result.errorCode == "UNAUTHORIZED") {
