@@ -6,17 +6,22 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -31,6 +36,11 @@ import java.util.concurrent.Executors
 @SuppressLint("SetTextI18n")
 class MainActivity : AppCompatActivity() {
 
+    private enum class ActiveTab {
+        INBOX,
+        PAIR_AND_SHIELD,
+    }
+
     private data class RecoveryAction(
         val label: String,
         val onClick: () -> Unit,
@@ -43,8 +53,40 @@ class MainActivity : AppCompatActivity() {
         val secondary: RecoveryAction? = null,
     )
 
+    // Warm Editorial Linen Palette (aligned with opentiara-hero-banner.png & opentiara-architecture.png)
+    private val cCanvas = Color.parseColor("#F4F2EC")
+    private val cSurface = Color.parseColor("#FFFFFF")
+    private val cSubtle = Color.parseColor("#FAF8F4")
+    private val cTrack = Color.parseColor("#EAE6DE")
+    private val cBorder = Color.parseColor("#E2DDD3")
+    private val cBorderStrong = Color.parseColor("#D1CBC0")
+    private val cInk = Color.parseColor("#151513")
+    private val cMuted = Color.parseColor("#6B665D")
+    private val cObsidian = Color.parseColor("#141413")
+    private val cAmber = Color.parseColor("#D97706")
+    private val cAmberInk = Color.parseColor("#B45309")
+    private val cAmberBg = Color.parseColor("#FEF8EC")
+    private val cAmberBorder = Color.parseColor("#F3D39C")
+    private val cEmerald = Color.parseColor("#15803D")
+    private val cEmeraldBg = Color.parseColor("#ECFDF3")
+    private val cEmeraldBorder = Color.parseColor("#BBF7D0")
+    private val cCrimson = Color.parseColor("#B91C1C")
+    private val cCrimsonBg = Color.parseColor("#FEF2F2")
+    private val cCrimsonBorder = Color.parseColor("#FECACA")
+
     private lateinit var store: OtpConfigStore
     private lateinit var rootScroll: ScrollView
+    private var activeTab = ActiveTab.INBOX
+
+    // Floating Header views
+    private lateinit var brandStatusDot: View
+    private lateinit var headerRightPill: TextView
+
+    // Segmented Tab views
+    private lateinit var tabInboxBtn: TextView
+    private lateinit var tabShieldBtn: TextView
+    private lateinit var inboxTabContent: LinearLayout
+    private lateinit var shieldTabContent: LinearLayout
 
     // Error / Recovery Banner views
     private lateinit var errorBannerCard: LinearLayout
@@ -53,17 +95,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var errorPrimaryBtn: Button
     private lateinit var errorSecondaryBtn: Button
 
-    // Pocket Inbox Handoff Card views
-    private lateinit var waitingBadge: TextView
+    // Live Native Inbox views
+    private lateinit var activeHandoffsContainer: LinearLayout
+    private lateinit var receiptsContainer: LinearLayout
     private lateinit var inboxSummaryText: TextView
 
-    // Pairing Card views
+    // Pair & Shield views
     private lateinit var hubInput: EditText
     private lateinit var tokenInput: EditText
     private lateinit var originInput: EditText
     private lateinit var manualDetailsTitle: TextView
-
-    // Status & Controls Card views
     private lateinit var hubStatusBadge: TextView
     private lateinit var notifStatusBadge: TextView
     private lateinit var smsStatusBadge: TextView
@@ -71,9 +112,21 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusFooterNote: TextView
 
     private val networkExecutor = Executors.newSingleThreadExecutor()
+    private val pollHandler = Handler(Looper.getMainLooper())
     private var lastHubStatus: HubStatusResult? = null
+    private var lastRenderedTicketSignature: String = ""
     private var smsPermissionAttempted = false
     private var suppressSwitchSave = false
+
+    private val pollRunnable = object : Runnable {
+        override fun run() {
+            val cfg = store.load()
+            if (cfg.pairToken.isNotBlank()) {
+                checkHubHealthAsync(cfg, showRecoveryOnFailure = false)
+            }
+            pollHandler.postDelayed(this, POLL_INTERVAL_MS)
+        }
+    }
 
     private val qrScanLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -93,7 +146,7 @@ class MainActivity : AppCompatActivity() {
             showErrorBanner(
                 RecoveryBannerState(
                     title = "Camera Permission Denied",
-                    message = "Camera access is required to scan the terminal QR code. Grant Camera in App Settings or enter pairing details manually below.",
+                    message = "Camera access is required to scan the terminal QR code. Grant Camera in App Settings or enter pairing details manually.",
                     primary = RecoveryAction("Open App Settings") { openAppSettings() },
                     secondary = RecoveryAction("Enter Manually") { focusManualPairing() },
                 ),
@@ -112,7 +165,7 @@ class MainActivity : AppCompatActivity() {
             showErrorBanner(
                 RecoveryBannerState(
                     title = "SMS Permission Denied / Restricted",
-                    message = "On Android 13–16 sideloaded APKs, open App Info -> ⋮ menu -> 'Allow restricted settings', then enable SMS permission (or use NotificationListener Blind-OTP).",
+                    message = "On Android 13–17 sideloaded APKs, open App Info -> ⋮ menu -> 'Allow restricted settings', then enable SMS permission (or use NotificationListener Blind-OTP).",
                     primary = RecoveryAction("Open App Info") { openAppSettings() },
                     secondary = RecoveryAction("Notification Access") { openNotificationListenerSettings() },
                 ),
@@ -133,9 +186,9 @@ class MainActivity : AppCompatActivity() {
             isAppearanceLightStatusBars = true
             isAppearanceLightNavigationBars = true
         }
-        val basePadH = (18 * resources.displayMetrics.density).toInt()
-        val basePadTop = (16 * resources.displayMetrics.density).toInt()
-        val basePadBottom = (28 * resources.displayMetrics.density).toInt()
+        val basePadH = dp(16)
+        val basePadTop = dp(10)
+        val basePadBottom = dp(28)
         ViewCompat.setOnApplyWindowInsetsListener(contentView) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val child = (view as? ScrollView)?.getChildAt(0)
@@ -154,6 +207,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        selectTab(ActiveTab.INBOX)
         refreshAllStatus()
     }
 
@@ -163,6 +217,7 @@ class MainActivity : AppCompatActivity() {
         if (applyDebugE2eIntentExtras(intent)) {
             val updated = store.load()
             syncInputsFromConfig(updated)
+            selectTab(ActiveTab.INBOX)
             refreshAllStatus()
         }
     }
@@ -170,16 +225,22 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateLocalStatusBadges()
-        val cfg = store.load()
-        if (cfg.pairToken.isNotBlank()) {
-            checkHubHealthAsync(cfg, showRecoveryOnFailure = false)
-        }
+        pollHandler.removeCallbacks(pollRunnable)
+        pollHandler.post(pollRunnable)
+    }
+
+    override fun onPause() {
+        pollHandler.removeCallbacks(pollRunnable)
+        super.onPause()
     }
 
     override fun onDestroy() {
+        pollHandler.removeCallbacks(pollRunnable)
         networkExecutor.shutdownNow()
         super.onDestroy()
     }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun applyDebugE2eIntentExtras(incoming: Intent?): Boolean {
         if (!BuildConfig.DEBUG || incoming == null) return false
@@ -203,129 +264,418 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    @SuppressLint("SetTextI18n")
     private fun buildUi(config: CompanionConfig): ScrollView {
-        val density = resources.displayMetrics.density
-        fun dp(v: Int): Int = (v * density).toInt()
-
         rootScroll = ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#F6F8FB"))
+            setBackgroundColor(cCanvas)
+            isFillViewport = true
         }
 
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(36), dp(18), dp(28))
+            setPadding(dp(16), dp(20), dp(16), dp(28))
         }
 
-        val title = TextView(this).apply {
-            text = "OpenTiara Android Companion"
-            textSize = 22f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#0F172A"))
+        // 1. OpenCrown-Style Floating Header (`=` + Brand Pill + Live Waiting Pill)
+        column.addView(buildFloatingHeader())
+
+        // 2. Warm-Stone Segmented Mode Track (`Inbox` | `Pair & Shield`)
+        column.addView(buildSegmentedTabs())
+
+        // 3. Actionable Error / Recovery Banner (hidden until an error state occurs)
+        column.addView(buildErrorBanner())
+
+        // 4. Tab 1: Inbox (Command-first Live Handoffs + Pocket Deck + Zero-Leak Receipts)
+        inboxTabContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        activeHandoffsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        inboxTabContent.addView(activeHandoffsContainer)
+        inboxTabContent.addView(buildCommandDeckCard())
+        receiptsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        inboxTabContent.addView(receiptsContainer)
+
+        // 5. Tab 2: Pair & Shield (QR Pairing + Manual Fallback + Keystore & Blind-OTP Controls)
+        shieldTabContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        shieldTabContent.addView(buildPairingCard(config))
+        shieldTabContent.addView(buildShieldStatusCard(config))
+
+        column.addView(inboxTabContent)
+        column.addView(shieldTabContent)
+
+        rootScroll.addView(column)
+        return rootScroll
+    }
+
+    private fun buildFloatingHeader(): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(12) }
         }
 
-        val subtitle = TextView(this).apply {
-            text = "Zero-Knowledge Blind OTP Bridge · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
-            textSize = 13f
-            setTextColor(Color.parseColor("#64748B"))
-            setPadding(0, dp(4), 0, dp(14))
-        }
-
-        fun makeCard(bgHex: String = "#FFFFFF", strokeHex: String = "#E2E8F0"): LinearLayout {
-            return LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(16), dp(16), dp(16), dp(16))
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor(bgHex))
-                    cornerRadius = dp(16).toFloat()
-                    setStroke(dp(1), Color.parseColor(strokeHex))
-                }
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { bottomMargin = dp(14) }
+        // Left: OpenCrown-style `=` circular surface button -> toggles Pair & Shield
+        val menuBtn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            contentDescription = "Pair and Shield Settings"
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            background = GradientDrawable().apply {
+                setColor(cSurface)
+                shape = GradientDrawable.OVAL
+                setStroke(dp(1), cBorder)
+            }
+            val bar1 = View(this@MainActivity).apply {
+                setBackgroundColor(cInk)
+                layoutParams = LinearLayout.LayoutParams(dp(15), dp(2)).apply { bottomMargin = dp(4) }
+            }
+            val bar2 = View(this@MainActivity).apply {
+                setBackgroundColor(cInk)
+                layoutParams = LinearLayout.LayoutParams(dp(15), dp(2))
+            }
+            addView(bar1)
+            addView(bar2)
+            setOnClickListener {
+                selectTab(if (activeTab == ActiveTab.INBOX) ActiveTab.PAIR_AND_SHIELD else ActiveTab.INBOX)
             }
         }
 
-        fun sectionHeader(text: String) = TextView(this).apply {
-            this.text = text
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#475569"))
-            letterSpacing = 0.05f
-            setPadding(0, 0, 0, dp(8))
+        // Center: OpenTiara Mascot Brand Pill
+        val brandWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(8)
+                marginEnd = dp(8)
+            }
         }
 
-        fun label(text: String) = TextView(this).apply {
-            this.text = text
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#334155"))
-            setPadding(0, dp(10), 0, dp(4))
+        val brandPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                setColor(cSurface)
+                cornerRadius = dp(999).toFloat()
+                setStroke(dp(1), cBorder)
+            }
+            setOnClickListener { selectTab(ActiveTab.INBOX) }
         }
 
-        fun field(value: String, hint: String, password: Boolean = false) = EditText(this).apply {
-            setText(value)
-            this.hint = hint
-            textSize = 14f
-            setTextColor(Color.parseColor("#0F172A"))
-            setHintTextColor(Color.parseColor("#94A3B8"))
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            inputType = if (password) {
-                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            } else {
-                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        val brandIcon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_opentiara_brand)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(7) }
+        }
+
+        val brandName = TextView(this).apply {
+            text = "OpenTiara"
+            textSize = 14.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(cInk)
+            maxLines = 1
+        }
+
+        brandStatusDot = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply {
+                marginStart = dp(6)
+                marginEnd = dp(5)
             }
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F8FAFC"))
-                cornerRadius = dp(10).toFloat()
-                setStroke(dp(1), Color.parseColor("#CBD5E1"))
+                shape = GradientDrawable.OVAL
+                setColor(cMuted)
             }
         }
 
-        fun styledButton(
-            text: String,
-            bgHex: String,
-            fgHex: String = "#FFFFFF",
-            topMarginDp: Int = 10,
-            onClick: () -> Unit,
-        ): Button {
-            return Button(this).apply {
-                this.text = text
-                isAllCaps = false
-                textSize = 14f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor(fgHex))
-                gravity = Gravity.CENTER
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor(bgHex))
-                    cornerRadius = dp(10).toFloat()
+        val versionTag = TextView(this).apply {
+            text = "v0.3"
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(cMuted)
+            maxLines = 1
+        }
+
+        brandPill.addView(brandIcon)
+        brandPill.addView(brandName)
+        brandPill.addView(brandStatusDot)
+        brandPill.addView(versionTag)
+        brandWrap.addView(brandPill)
+
+        // Right: Live Waiting / Latency Status Pill
+        headerRightPill = TextView(this).apply {
+            text = "Pair"
+            textSize = 11.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(cMuted)
+            gravity = Gravity.CENTER
+            setPadding(dp(11), dp(8), dp(11), dp(8))
+            maxLines = 1
+            background = GradientDrawable().apply {
+                setColor(cSurface)
+                cornerRadius = dp(999).toFloat()
+                setStroke(dp(1), cBorder)
+            }
+            setOnClickListener {
+                val cfg = store.load()
+                if (cfg.pairToken.isBlank()) {
+                    selectTab(ActiveTab.PAIR_AND_SHIELD)
+                } else {
+                    refreshAllStatus(showRecoveryOnFailure = true)
                 }
-                layoutParams = LinearLayout.LayoutParams(
+            }
+        }
+
+        row.addView(menuBtn)
+        row.addView(brandWrap)
+        row.addView(headerRightPill)
+        return row
+    }
+
+    private fun buildSegmentedTabs(): LinearLayout {
+        val track = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+            background = GradientDrawable().apply {
+                setColor(cTrack)
+                cornerRadius = dp(12).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(14) }
+        }
+
+        fun makeTab(label: String, tab: ActiveTab): TextView = TextView(this).apply {
+            text = label
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { selectTab(tab) }
+        }
+
+        tabInboxBtn = makeTab("Pocket Inbox", ActiveTab.INBOX)
+        tabShieldBtn = makeTab("Pair & Shield", ActiveTab.PAIR_AND_SHIELD)
+        track.addView(tabInboxBtn)
+        track.addView(tabShieldBtn)
+        return track
+    }
+
+    private fun selectTab(tab: ActiveTab) {
+        activeTab = tab
+        val isInbox = tab == ActiveTab.INBOX
+        inboxTabContent.visibility = if (isInbox) View.VISIBLE else View.GONE
+        shieldTabContent.visibility = if (isInbox) View.GONE else View.VISIBLE
+
+        styleTabButton(tabInboxBtn, active = isInbox)
+        styleTabButton(tabShieldBtn, active = !isInbox)
+    }
+
+    private fun styleTabButton(view: TextView, active: Boolean) {
+        if (active) {
+            view.setTextColor(cInk)
+            view.background = GradientDrawable().apply {
+                setColor(cSurface)
+                cornerRadius = dp(9).toFloat()
+                setStroke(dp(1), cBorder)
+            }
+        } else {
+            view.setTextColor(cMuted)
+            view.background = null
+        }
+    }
+
+    private fun makeCard(bgColor: Int = cSurface, strokeColor: Int = cBorder): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = GradientDrawable().apply {
+                setColor(bgColor)
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), strokeColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(12) }
+        }
+    }
+
+    private fun makeAccentCard(accentColor: Int, topAccent: Boolean): Pair<LinearLayout, LinearLayout> {
+        val outer = LinearLayout(this).apply {
+            orientation = if (topAccent) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            background = GradientDrawable().apply {
+                setColor(cSurface)
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), cBorder)
+            }
+            clipToOutline = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(12) }
+        }
+
+        val strip = View(this).apply {
+            setBackgroundColor(accentColor)
+            layoutParams = if (topAccent) {
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(3))
+            } else {
+                LinearLayout.LayoutParams(dp(4), LinearLayout.LayoutParams.MATCH_PARENT)
+            }
+        }
+
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = if (topAccent) {
+                LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { topMargin = dp(topMarginDp) }
-                setOnClickListener { onClick() }
+                )
+            } else {
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
         }
 
-        fun makeBadge(text: String, bgHex: String, fgHex: String): TextView {
-            return TextView(this).apply {
-                this.text = text
-                textSize = 11.5f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor(fgHex))
-                setPadding(dp(10), dp(4), dp(10), dp(4))
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor(bgHex))
-                    cornerRadius = dp(999).toFloat()
-                }
+        outer.addView(strip)
+        outer.addView(inner)
+        return outer to inner
+    }
+
+    private fun sectionHeader(text: String) = TextView(this).apply {
+        this.text = text
+        textSize = 11f
+        typeface = Typeface.MONOSPACE
+        setTextColor(cMuted)
+        letterSpacing = 0.06f
+        setPadding(0, 0, 0, dp(8))
+    }
+
+    private fun label(text: String) = TextView(this).apply {
+        this.text = text
+        textSize = 12f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(cInk)
+        setPadding(0, dp(10), 0, dp(4))
+    }
+
+    private fun field(value: String, hint: String, password: Boolean = false) = EditText(this).apply {
+        setText(value)
+        this.hint = hint
+        textSize = 14f
+        setTextColor(cInk)
+        setHintTextColor(Color.parseColor("#9C968B"))
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        inputType = if (password) {
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        } else {
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }
+        background = GradientDrawable().apply {
+            setColor(cSubtle)
+            cornerRadius = dp(10).toFloat()
+            setStroke(dp(1), cBorderStrong)
+        }
+    }
+
+    private fun primaryButton(text: String, topMarginDp: Int = 10, onClick: () -> Unit): Button {
+        return Button(this).apply {
+            this.text = text
+            isAllCaps = false
+            textSize = 13.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            minHeight = dp(44)
+            minimumHeight = dp(44)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = GradientDrawable().apply {
+                setColor(cObsidian)
+                cornerRadius = dp(10).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(topMarginDp) }
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun outlinedButton(text: String, fgColor: Int = cInk, strokeColor: Int = cBorderStrong, bgColor: Int = cSurface, onClick: () -> Unit): Button {
+        return Button(this).apply {
+            this.text = text
+            isAllCaps = false
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(fgColor)
+            gravity = Gravity.CENTER
+            minHeight = dp(42)
+            minimumHeight = dp(42)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                setColor(bgColor)
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(1), strokeColor)
+            }
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun makeBadge(text: String, bgColor: Int, fgColor: Int, strokeColor: Int = Color.TRANSPARENT): TextView {
+        return TextView(this).apply {
+            this.text = text
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(fgColor)
+            setPadding(dp(9), dp(4), dp(9), dp(4))
+            background = GradientDrawable().apply {
+                setColor(bgColor)
+                cornerRadius = dp(999).toFloat()
+                if (strokeColor != Color.TRANSPARENT) setStroke(dp(1), strokeColor)
             }
         }
+    }
 
-        // 1. Error / Recovery Banner (hidden until an error state occurs)
-        errorBannerCard = makeCard(bgHex = "#FEF2F2", strokeHex = "#FCA5A5").apply {
+    private fun addKvRow(parent: LinearLayout, key: String, value: String, valueColor: Int = cInk) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(3), 0, dp(3))
+        }
+        val kView = TextView(this).apply {
+            text = key
+            textSize = 12.5f
+            setTextColor(cMuted)
+            layoutParams = LinearLayout.LayoutParams(dp(84), LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+        val vView = TextView(this).apply {
+            text = value
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTextColor(valueColor)
+            gravity = Gravity.END
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.MIDDLE
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        row.addView(kView)
+        row.addView(vView)
+        parent.addView(row)
+    }
+
+    private fun buildErrorBanner(): LinearLayout {
+        errorBannerCard = makeCard(bgColor = cCrimsonBg, strokeColor = cCrimsonBorder).apply {
             visibility = View.GONE
         }
         val errorTopRow = LinearLayout(this).apply {
@@ -333,16 +683,16 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         errorBannerTitle = TextView(this).apply {
-            textSize = 15f
+            textSize = 14.5f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#991B1B"))
+            setTextColor(cCrimson)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val dismissBtn = Button(this).apply {
             text = "Dismiss"
             isAllCaps = false
             textSize = 11.5f
-            setTextColor(Color.parseColor("#7F1D1D"))
+            setTextColor(cCrimson)
             setBackgroundColor(Color.TRANSPARENT)
             setPadding(dp(6), dp(2), dp(6), dp(2))
             setOnClickListener { clearErrorBanner() }
@@ -366,7 +716,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#DC2626"))
+                setColor(cCrimson)
                 cornerRadius = dp(8).toFloat()
             }
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -377,12 +727,12 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#7F1D1D"))
+            setTextColor(cCrimson)
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#FEE2E2"))
+                setColor(Color.WHITE)
                 cornerRadius = dp(8).toFloat()
-                setStroke(dp(1), Color.parseColor("#FCA5A5"))
+                setStroke(dp(1), cCrimsonBorder)
             }
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -392,61 +742,101 @@ class MainActivity : AppCompatActivity() {
         errorBannerCard.addView(errorTopRow)
         errorBannerCard.addView(errorBannerBody)
         errorBannerCard.addView(errorActionRow)
+        return errorBannerCard
+    }
 
-        // 2. Pocket Inbox & Live Takeover Card
-        val inboxCard = makeCard()
-        val inboxHeaderRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val inboxTitle = TextView(this).apply {
-            text = "POCKET INBOX & TAKEOVER"
-            textSize = 12f
+    private fun buildCommandDeckCard(): LinearLayout {
+        val card = makeCard()
+        card.addView(sectionHeader("YOUR POCKET · LAST 10%"))
+
+        val headline = TextView(this).apply {
+            text = "AI handles 90%.\nYour phone handles the last 10%."
+            textSize = 20f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#475569"))
-            letterSpacing = 0.05f
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setTextColor(cInk)
+            setLineSpacing(dp(2).toFloat(), 1.0f)
         }
-        waitingBadge = makeBadge("Not Paired", "#F1F5F9", "#475569")
-        inboxHeaderRow.addView(inboxTitle)
-        inboxHeaderRow.addView(waitingBadge)
+        val accentUnderline = View(this).apply {
+            setBackgroundColor(cAmber)
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(3)).apply {
+                topMargin = dp(6)
+                bottomMargin = dp(10)
+            }
+        }
 
         inboxSummaryText = TextView(this).apply {
-            text = "Approve high-risk actions and perform live Chrome touch takeover directly from your phone."
+            text = "Checking Hub connection… Blind SMS OTP, 5s live Chrome takeover, and hardcoded human approvals."
             textSize = 13f
-            setTextColor(Color.parseColor("#334155"))
-            setPadding(0, dp(8), 0, dp(4))
+            setTextColor(cMuted)
+            setPadding(0, 0, 0, dp(10))
         }
 
-        val openPocketInboxBtn = styledButton("Open Pocket Inbox & Live Takeover", "#059669", topMarginDp = 8) {
+        // Trust boundary mono chips
+        val chipRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(12) }
+        }
+        listOf("0 B to LLM", "AES-256-GCM", "0 ports").forEachIndexed { idx, txt ->
+            val chip = makeBadge(txt, cSubtle, cMuted, cBorder).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { if (idx > 0) marginStart = dp(6) }
+            }
+            chipRow.addView(chip)
+        }
+
+        val openPocketInboxBtn = primaryButton("Open Pocket Inbox & Live Takeover", topMarginDp = 0) {
             openPocketInboxWebView()
         }
-        val openChromeBtn = styledButton("Open in Chrome", "#F1F5F9", "#0F172A", topMarginDp = 8) {
-            openPocketInboxInChrome()
+
+        val secondaryRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) }
         }
+        val quickScanBtn = outlinedButton("Scan QR", onClick = { startQrPairingFlow() }).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(6)
+            }
+        }
+        val openChromeBtn = outlinedButton("Open in Chrome", onClick = { openPocketInboxInChrome() }).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        secondaryRow.addView(quickScanBtn)
+        secondaryRow.addView(openChromeBtn)
 
-        inboxCard.addView(inboxHeaderRow)
-        inboxCard.addView(inboxSummaryText)
-        inboxCard.addView(openPocketInboxBtn)
-        inboxCard.addView(openChromeBtn)
+        card.addView(headline)
+        card.addView(accentUnderline)
+        card.addView(inboxSummaryText)
+        card.addView(chipRow)
+        card.addView(openPocketInboxBtn)
+        card.addView(secondaryRow)
+        return card
+    }
 
-        // 3. Pairing Card (QR Camera Primary + Inline Manual Fallback)
+    private fun buildPairingCard(config: CompanionConfig): LinearLayout {
         val pairingCard = makeCard()
-        pairingCard.addView(sectionHeader("HUB PAIRING"))
+        pairingCard.addView(sectionHeader("HUB PAIRING · E2E TUNNEL"))
 
-        val scanQrBtn = styledButton("Scan Pairing QR Code", "#4F46E5", topMarginDp = 2) {
+        val scanQrBtn = primaryButton("Scan Pairing QR Code", topMarginDp = 2) {
             startQrPairingFlow()
         }
 
         val scanHint = TextView(this).apply {
             text = "Scan the QR printed by `opentiara start` (HTTPS / Tailscale Serve / loopback adb reverse)."
             textSize = 12f
-            setTextColor(Color.parseColor("#64748B"))
+            setTextColor(cMuted)
             setPadding(0, dp(6), 0, dp(12))
         }
 
         val pairingDivider = View(this).apply {
-            setBackgroundColor(Color.parseColor("#E2E8F0"))
+            setBackgroundColor(cBorder)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
         }
 
@@ -454,7 +844,7 @@ class MainActivity : AppCompatActivity() {
             text = "Manual Pairing Details"
             textSize = 13.5f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#0F172A"))
+            setTextColor(cInk)
             setPadding(0, dp(12), 0, dp(2))
         }
 
@@ -462,7 +852,7 @@ class MainActivity : AppCompatActivity() {
         tokenInput = field(config.pairToken, "Pairing Bearer Token", password = true)
         originInput = field(config.allowedOrigin, "Blank = auto-match active Hub challenge (or CSV origins)")
 
-        val saveAndTestBtn = styledButton("Save Pairing & Test Connection", "#0F172A", topMarginDp = 12) {
+        val saveAndTestBtn = primaryButton("Save Pairing & Test Connection", topMarginDp = 12) {
             saveManualPairingAndTest()
         }
 
@@ -477,10 +867,12 @@ class MainActivity : AppCompatActivity() {
         pairingCard.addView(label("Optional Origin Allowlist (blank = dynamic matching)"))
         pairingCard.addView(originInput)
         pairingCard.addView(saveAndTestBtn)
+        return pairingCard
+    }
 
-        // 4. Status & Blind-OTP Controls Card
+    private fun buildShieldStatusCard(config: CompanionConfig): LinearLayout {
         val statusCard = makeCard()
-        statusCard.addView(sectionHeader("BLIND-OTP & CONNECTION STATUS"))
+        statusCard.addView(sectionHeader("TRUST BOUNDARY & BLIND-OTP SHIELD"))
 
         fun buildStatusRow(
             titleText: String,
@@ -492,9 +884,9 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#F8FAFC"))
+                    setColor(cSubtle)
                     cornerRadius = dp(12).toFloat()
-                    setStroke(dp(1), Color.parseColor("#E2E8F0"))
+                    setStroke(dp(1), cBorder)
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -507,43 +899,34 @@ class MainActivity : AppCompatActivity() {
             }
             val nameView = TextView(this).apply {
                 text = titleText
-                textSize = 13.5f
+                textSize = 13f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor("#0F172A"))
+                setTextColor(cInk)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             top.addView(nameView)
             top.addView(badgeView)
 
-            val btn = Button(this).apply {
-                text = buttonText
-                isAllCaps = false
-                textSize = 12.5f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor("#334155"))
-                setPadding(dp(10), dp(6), dp(10), dp(6))
-                background = GradientDrawable().apply {
-                    setColor(Color.WHITE)
-                    cornerRadius = dp(8).toFloat()
-                    setStroke(dp(1), Color.parseColor("#CBD5E1"))
-                }
+            val btn = outlinedButton(buttonText, onClick = onAction).apply {
+                textSize = 12f
+                minHeight = dp(36)
+                minimumHeight = dp(36)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                 ).apply { topMargin = dp(8) }
-                setOnClickListener { onAction() }
             }
             row.addView(top)
             row.addView(btn)
             return row
         }
 
-        hubStatusBadge = makeBadge("Checking…", "#F1F5F9", "#475569")
-        notifStatusBadge = makeBadge("Checking…", "#F1F5F9", "#475569")
-        smsStatusBadge = makeBadge("Checking…", "#F1F5F9", "#475569")
+        hubStatusBadge = makeBadge("Checking…", cSubtle, cMuted, cBorder)
+        notifStatusBadge = makeBadge("Checking…", cSubtle, cMuted, cBorder)
+        smsStatusBadge = makeBadge("Checking…", cSubtle, cMuted, cBorder)
 
         statusCard.addView(
-            buildStatusRow("Hub Connection", hubStatusBadge, "Refresh Status") {
+            buildStatusRow("Hub Connection", hubStatusBadge, "Refresh Hub Status") {
                 refreshAllStatus(showRecoveryOnFailure = true)
             },
         )
@@ -559,18 +942,18 @@ class MainActivity : AppCompatActivity() {
         )
 
         relaySwitch = SwitchCompat(this).apply {
-            text = "Enable Scoped Blind OTP Relay (Zero LLM Exposure)"
+            text = "Enable Scoped Blind OTP Relay (0 B to LLM)"
             isChecked = config.relayEnabled
-            textSize = 13.5f
-            setTextColor(Color.parseColor("#0F172A"))
-            setPadding(0, dp(4), 0, dp(6))
+            textSize = 13f
+            setTextColor(cInk)
+            setPadding(0, dp(4), 0, dp(8))
             setOnCheckedChangeListener { _, isChecked ->
                 if (suppressSwitchSave) return@setOnCheckedChangeListener
                 val currentCfg = store.load()
                 try {
                     store.save(currentCfg.copy(relayEnabled = isChecked))
                     statusFooterNote.text = if (isChecked) {
-                        "Scoped Blind OTP relay enabled."
+                        "Scoped Blind OTP relay enabled (dynamic origin matching + PII stripping)."
                     } else {
                         "Scoped Blind OTP relay paused."
                     }
@@ -586,24 +969,358 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val killSwitchBtn = outlinedButton(
+            text = "Kill Switch — Halt All Active Agents",
+            fgColor = cCrimson,
+            strokeColor = cCrimsonBorder,
+            bgColor = cCrimsonBg,
+        ) {
+            triggerKillAll()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(4); bottomMargin = dp(8) }
+        }
+
         statusFooterNote = TextView(this).apply {
-            text = "Tokens are encrypted with Android Keystore AES-256-GCM. Zero plaintext OTPs logged."
-            textSize = 12f
-            setTextColor(Color.parseColor("#64748B"))
-            setPadding(0, dp(4), 0, 0)
+            text = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · Keystore AES-256-GCM · 0 B telemetry."
+            textSize = 11.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(cMuted)
         }
 
         statusCard.addView(relaySwitch)
+        statusCard.addView(killSwitchBtn)
         statusCard.addView(statusFooterNote)
+        return statusCard
+    }
 
-        column.addView(title)
-        column.addView(subtitle)
-        column.addView(errorBannerCard)
-        column.addView(inboxCard)
-        column.addView(pairingCard)
-        column.addView(statusCard)
-        rootScroll.addView(column)
-        return rootScroll
+    private fun renderLiveTickets(tickets: List<HandoffTicketItem>) {
+        val signature = tickets.joinToString("|") { "${it.id}:${it.status}:${it.actionsPerformed}:${it.masked}" }
+        if (signature == lastRenderedTicketSignature) return
+        lastRenderedTicketSignature = signature
+
+        activeHandoffsContainer.removeAllViews()
+        receiptsContainer.removeAllViews()
+
+        val waiting = tickets.filter {
+            it.status == "PAUSED_FOR_HUMAN" || it.status == "AWAITING_OTP" || it.status == "LIVE_TAKEOVER"
+        }
+        val completed = tickets.filter {
+            it.status == "COMPLETED" || it.status == "APPROVED" || it.status == "HANDED_BACK"
+        }.take(3)
+
+        for (ticket in waiting) {
+            when (ticket.status) {
+                "PAUSED_FOR_HUMAN" -> activeHandoffsContainer.addView(buildApprovalHeroCard(ticket))
+                "AWAITING_OTP" -> activeHandoffsContainer.addView(buildBlindOtpCard(ticket))
+                "LIVE_TAKEOVER" -> activeHandoffsContainer.addView(buildTakeoverCard(ticket))
+            }
+        }
+
+        if (completed.isNotEmpty()) {
+            val header = sectionHeader("RECENT ZERO-LEAK RECEIPTS").apply {
+                setPadding(dp(2), dp(4), 0, dp(6))
+            }
+            receiptsContainer.addView(header)
+            for (ticket in completed) {
+                receiptsContainer.addView(buildReceiptCard(ticket))
+            }
+        }
+    }
+
+    private fun buildApprovalHeroCard(ticket: HandoffTicketItem): LinearLayout {
+        val (outer, inner) = makeAccentCard(accentColor = cAmber, topAccent = true)
+
+        val kickerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(4))
+        }
+        val kicker = TextView(this).apply {
+            text = "PAUSED_FOR_HUMAN"
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(cAmberInk)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val agentView = TextView(this).apply {
+            text = ticket.agent
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(cMuted)
+        }
+        kickerRow.addView(kicker)
+        kickerRow.addView(agentView)
+
+        val titleView = TextView(this).apply {
+            text = ticket.summary.ifBlank { ticket.action }
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(cInk)
+            setPadding(0, 0, 0, dp(10))
+        }
+
+        val dividerTop = View(this).apply {
+            setBackgroundColor(cBorder)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+        }
+        val kvBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        if (ticket.origin.isNotBlank()) addKvRow(kvBox, "Origin", ticket.origin)
+        addKvRow(kvBox, "Action", ticket.action)
+        addKvRow(kvBox, "Risk", ticket.riskLevel, cAmberInk)
+        if (!ticket.vaultRef.isNullOrBlank()) {
+            addKvRow(kvBox, "Vault", "${ticket.vaultRef} (0 B)", cEmerald)
+        }
+        val dividerBot = View(this).apply {
+            setBackgroundColor(cBorder)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                bottomMargin = dp(10)
+            }
+        }
+
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val approveBtn = primaryButton("Approve & Continue", topMarginDp = 0) {
+            approveTicketAsync(ticket.id)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f).apply {
+                marginEnd = dp(8)
+            }
+        }
+        val inspectBtn = outlinedButton("Take Over (5s)") {
+            openPocketInboxWebView()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        actionRow.addView(approveBtn)
+        actionRow.addView(inspectBtn)
+
+        val footerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        val transportMeta = TextView(this).apply {
+            text = "Zero-Trust HITL · 0 B to LLM"
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(cMuted)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val rejectLink = TextView(this).apply {
+            text = "Reject"
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(cCrimson)
+            paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
+            setPadding(dp(10), dp(4), dp(2), dp(4))
+            setOnClickListener { rejectTicketAsync(ticket.id) }
+        }
+        footerRow.addView(transportMeta)
+        footerRow.addView(rejectLink)
+
+        inner.addView(kickerRow)
+        inner.addView(titleView)
+        inner.addView(dividerTop)
+        inner.addView(kvBox)
+        inner.addView(dividerBot)
+        inner.addView(actionRow)
+        inner.addView(footerRow)
+        return outer
+    }
+
+    private fun buildBlindOtpCard(ticket: HandoffTicketItem): LinearLayout {
+        val (outer, inner) = makeAccentCard(accentColor = cEmerald, topAccent = false)
+
+        val kickerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(4))
+        }
+        val kicker = TextView(this).apply {
+            text = "● AWAITING BLIND OTP"
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(cEmerald)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val vaultTag = TextView(this).apply {
+            text = "tiara-vault"
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(cMuted)
+        }
+        kickerRow.addView(kicker)
+        kickerRow.addView(vaultTag)
+
+        val titleView = TextView(this).apply {
+            text = ticket.summary.ifBlank { "Scoped 2FA Verification" }
+            textSize = 15.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(cInk)
+            setPadding(0, 0, 0, dp(8))
+        }
+        val kvBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        addKvRow(kvBox, "Origin", ticket.origin)
+        addKvRow(kvBox, "Privacy", "0 B to LLM · PII stripped", cEmerald)
+
+        val keypadBtn = outlinedButton("Open Blind Keypad in Pocket Inbox") {
+            openPocketInboxWebView()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(10) }
+        }
+
+        inner.addView(kickerRow)
+        inner.addView(titleView)
+        inner.addView(kvBox)
+        inner.addView(keypadBtn)
+        return outer
+    }
+
+    private fun buildTakeoverCard(ticket: HandoffTicketItem): LinearLayout {
+        val (outer, inner) = makeAccentCard(accentColor = cObsidian, topAccent = true)
+
+        val kickerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(4))
+        }
+        val kicker = TextView(this).apply {
+            text = "LIVE_TAKEOVER"
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(cInk)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val agentView = TextView(this).apply {
+            text = ticket.agent
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(cMuted)
+        }
+        kickerRow.addView(kicker)
+        kickerRow.addView(agentView)
+
+        val titleView = TextView(this).apply {
+            text = ticket.summary.ifBlank { "Live Chrome Touch Takeover" }
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(cInk)
+            setPadding(0, 0, 0, dp(10))
+        }
+
+        val takeoverBtn = primaryButton("Open Live Touch Takeover", topMarginDp = 0) {
+            openPocketInboxWebView()
+        }
+
+        inner.addView(kickerRow)
+        inner.addView(titleView)
+        inner.addView(takeoverBtn)
+        return outer
+    }
+
+    private fun buildReceiptCard(ticket: HandoffTicketItem): LinearLayout {
+        val (outer, inner) = makeAccentCard(accentColor = cEmerald, topAccent = false)
+        val kickerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(3))
+        }
+        val labelText = when (ticket.kind) {
+            "blind_otp" -> "✓ BLIND OTP INJECTED"
+            "blind_fill" -> "✓ BLIND VAULT FILLED"
+            "takeover" -> "✓ HANDED BACK"
+            else -> "✓ ${ticket.status}"
+        }
+        val kicker = TextView(this).apply {
+            text = labelText
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(cEmerald)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val rightMeta = TextView(this).apply {
+            text = if (ticket.masked != null) "${ticket.masked} (0 B)" else ticket.agent
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(cMuted)
+        }
+        kickerRow.addView(kicker)
+        kickerRow.addView(rightMeta)
+
+        val summaryView = TextView(this).apply {
+            text = ticket.summary.ifBlank { ticket.origin.ifBlank { ticket.action } }
+            textSize = 12.5f
+            setTextColor(cInk)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        inner.addView(kickerRow)
+        inner.addView(summaryView)
+        return outer
+    }
+
+    private fun approveTicketAsync(ticketId: String) {
+        val cfg = store.load()
+        networkExecutor.execute {
+            val ok = BlindOtpClient.approveTicket(cfg.hubUrl, cfg.pairToken, ticketId)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (ok) {
+                    statusFooterNote.text = "Approved ticket cleanly."
+                    checkHubHealthAsync(cfg, showRecoveryOnFailure = false)
+                } else {
+                    showErrorBanner(
+                        RecoveryBannerState(
+                            title = "Approval Failed",
+                            message = "Could not approve ticket on Hub. Open Pocket Inbox or retry.",
+                            primary = RecoveryAction("Open Pocket Inbox") { openPocketInboxWebView() },
+                            secondary = RecoveryAction("Refresh") { refreshAllStatus(true) },
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun rejectTicketAsync(ticketId: String) {
+        val cfg = store.load()
+        networkExecutor.execute {
+            val ok = BlindOtpClient.rejectTicket(cfg.hubUrl, cfg.pairToken, ticketId)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (ok) {
+                    statusFooterNote.text = "Rejected ticket — agent halted."
+                    checkHubHealthAsync(cfg, showRecoveryOnFailure = false)
+                }
+            }
+        }
+    }
+
+    private fun triggerKillAll() {
+        val cfg = store.load()
+        if (cfg.pairToken.isBlank()) return
+        networkExecutor.execute {
+            val ok = BlindOtpClient.killAll(cfg.hubUrl, cfg.pairToken)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                statusFooterNote.text = if (ok) {
+                    "Kill Switch engaged — all active agent handoffs halted."
+                } else {
+                    "Kill Switch request failed — verify Hub connectivity."
+                }
+                checkHubHealthAsync(cfg, showRecoveryOnFailure = false)
+            }
+        }
     }
 
     private fun startQrPairingFlow() {
@@ -632,6 +1349,7 @@ class MainActivity : AppCompatActivity() {
                     store.save(updated)
                     syncInputsFromConfig(updated)
                     clearErrorBanner()
+                    selectTab(ActiveTab.INBOX)
                     statusFooterNote.text = "QR paired securely via Android Keystore. Checking Hub…"
                     checkHubHealthAsync(updated, showRecoveryOnFailure = true)
                 } catch (e: Exception) {
@@ -821,14 +1539,6 @@ class MainActivity : AppCompatActivity() {
             smsPermissionAttempted = true
             smsPermissionLauncher.launch(Manifest.permission.RECEIVE_SMS)
         } else {
-            showErrorBanner(
-                RecoveryBannerState(
-                    title = "Android 15/16 Restricted Settings",
-                    message = "Open App Info -> tap ⋮ (top right) -> 'Allow restricted settings', then grant SMS permission (or enable NotificationListener Blind-OTP).",
-                    primary = RecoveryAction("Open App Info") { openAppSettings() },
-                    secondary = RecoveryAction("Notification Access") { openNotificationListenerSettings() },
-                ),
-            )
             openAppSettings()
         }
     }
@@ -841,162 +1551,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun focusManualPairing() {
+        selectTab(ActiveTab.PAIR_AND_SHIELD)
         rootScroll.post {
             rootScroll.smoothScrollTo(0, manualDetailsTitle.top)
             hubInput.requestFocus()
-        }
-    }
-
-    private fun refreshAllStatus(showRecoveryOnFailure: Boolean = false) {
-        updateLocalStatusBadges()
-        val cfg = store.load()
-        checkHubHealthAsync(cfg, showRecoveryOnFailure)
-    }
-
-    @SuppressLint("SetTextI18n")
-    private fun updateLocalStatusBadges() {
-        val cfg = store.load()
-
-        // NotificationListener badge
-        val notifGranted = BlindNotificationListenerService.isPermissionGranted(this)
-        val notifConnected = BlindNotificationListenerService.isConnected
-        when {
-            notifGranted && notifConnected -> setBadgeStyle(notifStatusBadge, "Connected", "#DCFCE7", "#166534")
-            notifGranted -> setBadgeStyle(notifStatusBadge, "Enabled (Connecting…)", "#FEF3C7", "#92400E")
-            else -> setBadgeStyle(notifStatusBadge, "Permission Needed", "#FEF3C7", "#92400E")
-        }
-
-        // SMS permission badge
-        val hasSmsPerm = checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
-        if (hasSmsPerm) {
-            setBadgeStyle(smsStatusBadge, "Granted", "#DCFCE7", "#166534")
-        } else {
-            setBadgeStyle(smsStatusBadge, "Restricted / Denied", "#FEE2E2", "#991B1B")
-        }
-
-        // Hub badge default if not paired
-        if (cfg.pairToken.isBlank()) {
-            setBadgeStyle(hubStatusBadge, "Not Paired", "#F1F5F9", "#475569")
-            setBadgeStyle(waitingBadge, "Not Paired", "#F1F5F9", "#475569")
-            inboxSummaryText.text = "Pair with an OpenTiara Hub to monitor approvals, OTP requests, and live Chrome takeovers."
-        }
-    }
-
-    @SuppressLint("SetTextI18n")
-    private fun checkHubHealthAsync(cfg: CompanionConfig, showRecoveryOnFailure: Boolean) {
-        if (cfg.pairToken.isBlank()) {
-            updateLocalStatusBadges()
-            return
-        }
-        setBadgeStyle(hubStatusBadge, "Checking…", "#EEF2FF", "#4338CA")
-        networkExecutor.execute {
-            val res = BlindOtpClient.checkHealth(cfg.hubUrl, cfg.pairToken)
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                lastHubStatus = res
-                applyHubStatusUi(cfg, res, showRecoveryOnFailure)
-            }
-        }
-    }
-
-    @SuppressLint("SetTextI18n")
-    private fun applyHubStatusUi(
-        cfg: CompanionConfig,
-        res: HubStatusResult,
-        showRecoveryOnFailure: Boolean,
-    ) {
-        if (res.connected) {
-            val hubLabel = if (res.waitingCount > 0) {
-                "Connected (${res.waitingCount} waiting)"
-            } else {
-                "Connected"
-            }
-            setBadgeStyle(hubStatusBadge, hubLabel, "#DCFCE7", "#166534")
-
-            if (res.waitingCount > 0) {
-                setBadgeStyle(waitingBadge, "${res.waitingCount} waiting", "#FEF3C7", "#92400E")
-                inboxSummaryText.text = "Waiting for your decision: ${res.pendingSummary ?: "${res.waitingCount} pending"}. Tap below to review or take over Chrome."
-            } else {
-                setBadgeStyle(waitingBadge, "0 waiting", "#DCFCE7", "#166534")
-                inboxSummaryText.text = "Connected to Hub. No pending handoffs right now — open Pocket Inbox anytime."
-            }
-            statusFooterNote.text = "Connected to ${cfg.hubUrl} · Keystore AES-256-GCM active."
-            return
-        }
-
-        setBadgeStyle(waitingBadge, "Offline", "#FEE2E2", "#991B1B")
-        when (res.errorCode) {
-            "UNAUTHORIZED" -> {
-                setBadgeStyle(hubStatusBadge, "Auth Rejected (401)", "#FEE2E2", "#991B1B")
-                if (showRecoveryOnFailure) {
-                    showErrorBanner(
-                        RecoveryBannerState(
-                            title = "Pairing Token Rejected (401)",
-                            message = "The Hub rotated or rejected your pairing token. Re-scan the latest terminal QR code or update the token.",
-                            primary = RecoveryAction("Re-scan QR") { startQrPairingFlow() },
-                            secondary = RecoveryAction("Update Token") {
-                                focusManualPairing()
-                                tokenInput.requestFocus()
-                            },
-                        ),
-                    )
-                }
-            }
-
-            "RATE_LIMITED" -> {
-                setBadgeStyle(hubStatusBadge, "Rate Limited (429)", "#FEE2E2", "#991B1B")
-                if (showRecoveryOnFailure) {
-                    showErrorBanner(
-                        RecoveryBannerState(
-                            title = "Too Many Pairing Attempts (429)",
-                            message = "Wait 60 seconds before retrying, or re-scan the active terminal QR code.",
-                            primary = RecoveryAction("Re-scan QR") { startQrPairingFlow() },
-                            secondary = RecoveryAction("Retry") { refreshAllStatus(showRecoveryOnFailure = true) },
-                        ),
-                    )
-                }
-            }
-
-            "INSECURE_HUB_URL", "INVALID_HUB_URL" -> {
-                setBadgeStyle(hubStatusBadge, "Invalid URL", "#FEE2E2", "#991B1B")
-                if (showRecoveryOnFailure) {
-                    showErrorBanner(
-                        RecoveryBannerState(
-                            title = "Cleartext / Invalid Hub URL",
-                            message = "Android blocks cleartext HTTP for non-loopback hosts. Use https:// (tailscale serve / Cloudflare Tunnel) or http://127.0.0.1.",
-                            primary = RecoveryAction("Use HTTPS / Loopback") { focusManualPairing() },
-                        ),
-                    )
-                }
-            }
-
-            "TLS_ERROR" -> {
-                setBadgeStyle(hubStatusBadge, "TLS Error", "#FEE2E2", "#991B1B")
-                if (showRecoveryOnFailure) {
-                    showErrorBanner(
-                        RecoveryBannerState(
-                            title = "TLS Certificate Error",
-                            message = "Could not verify the HTTPS certificate for ${cfg.hubUrl}. Check `tailscale serve` or Cloudflare Tunnel TLS.",
-                            primary = RecoveryAction("Retry") { refreshAllStatus(showRecoveryOnFailure = true) },
-                            secondary = RecoveryAction("Check Hub URL") { focusManualPairing() },
-                        ),
-                    )
-                }
-            }
-
-            else -> {
-                setBadgeStyle(hubStatusBadge, "Unreachable", "#FEE2E2", "#991B1B")
-                if (showRecoveryOnFailure) {
-                    showErrorBanner(
-                        RecoveryBannerState(
-                            title = "Hub Unreachable",
-                            message = "Could not reach ${cfg.hubUrl}. Verify `opentiara start` is running (and `adb reverse` is active for 127.0.0.1).",
-                            primary = RecoveryAction("Retry") { refreshAllStatus(showRecoveryOnFailure = true) },
-                            secondary = RecoveryAction("Check Hub URL") { focusManualPairing() },
-                        ),
-                    )
-                }
-            }
         }
     }
 
@@ -1009,10 +1567,155 @@ class MainActivity : AppCompatActivity() {
         suppressSwitchSave = false
     }
 
-    private fun setBadgeStyle(badge: TextView, label: String, bgHex: String, fgHex: String) {
-        badge.text = label
-        badge.setTextColor(Color.parseColor(fgHex))
-        (badge.background as? GradientDrawable)?.setColor(Color.parseColor(bgHex))
+    private fun refreshAllStatus(showRecoveryOnFailure: Boolean = false) {
+        updateLocalStatusBadges()
+        val cfg = store.load()
+        if (cfg.pairToken.isBlank()) {
+            lastHubStatus = null
+            applyBadge(hubStatusBadge, "Not Paired", cSubtle, cMuted, cBorder)
+            applyHeaderStatus(connected = false, waitingCount = 0, latencyMs = 0L, paired = false)
+            inboxSummaryText.text = "Scan the terminal QR code or open Pair & Shield to connect your Hub."
+            renderLiveTickets(emptyList())
+            return
+        }
+        applyBadge(hubStatusBadge, "Checking…", cAmberBg, cAmberInk, cAmberBorder)
+        checkHubHealthAsync(cfg, showRecoveryOnFailure)
+    }
+
+    private fun updateLocalStatusBadges() {
+        val notifGranted = BlindNotificationListenerService.isPermissionGranted(this)
+        val notifConnected = BlindNotificationListenerService.isConnected
+        when {
+            notifGranted && notifConnected ->
+                applyBadge(notifStatusBadge, "Active", cEmeraldBg, cEmerald, cEmeraldBorder)
+            notifGranted ->
+                applyBadge(notifStatusBadge, "Granted", cEmeraldBg, cEmerald, cEmeraldBorder)
+            else ->
+                applyBadge(notifStatusBadge, "Not Granted", cAmberBg, cAmberInk, cAmberBorder)
+        }
+
+        val smsGranted = checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
+        if (smsGranted) {
+            applyBadge(smsStatusBadge, "Granted", cEmeraldBg, cEmerald, cEmeraldBorder)
+        } else {
+            applyBadge(smsStatusBadge, "Not Granted", cAmberBg, cAmberInk, cAmberBorder)
+        }
+    }
+
+    private fun checkHubHealthAsync(cfg: CompanionConfig, showRecoveryOnFailure: Boolean) {
+        networkExecutor.execute {
+            val result = BlindOtpClient.checkHealth(cfg.hubUrl, cfg.pairToken)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                lastHubStatus = result
+                if (result.connected) {
+                    clearErrorBanner()
+                    applyBadge(hubStatusBadge, "Connected · ${result.latencyMs}ms", cEmeraldBg, cEmerald, cEmeraldBorder)
+                    applyHeaderStatus(
+                        connected = true,
+                        waitingCount = result.waitingCount,
+                        latencyMs = result.latencyMs,
+                        paired = true,
+                    )
+                    val cdpNote = if (result.cdpConnected) {
+                        "Chrome CDP (${result.cdpTabCount} tab${if (result.cdpTabCount == 1) "" else "s"})"
+                    } else {
+                        "Simulator ready"
+                    }
+                    inboxSummaryText.text = if (result.waitingCount > 0) {
+                        "${result.pendingSummary ?: "${result.waitingCount} waiting"} · $cdpNote"
+                    } else {
+                        "Connected (${result.latencyMs}ms) · $cdpNote · Listening for agent handoffs."
+                    }
+                    renderLiveTickets(result.tickets)
+                } else {
+                    applyHeaderStatus(connected = false, waitingCount = 0, latencyMs = 0L, paired = true)
+                    when (result.errorCode) {
+                        "UNAUTHORIZED" -> {
+                            applyBadge(hubStatusBadge, "Token Invalid", cCrimsonBg, cCrimson, cCrimsonBorder)
+                            if (showRecoveryOnFailure) {
+                                showErrorBanner(
+                                    RecoveryBannerState(
+                                        title = "Pairing Token Rejected (401)",
+                                        message = "The Hub rejected this token. Re-scan the latest QR code from `opentiara start`.",
+                                        primary = RecoveryAction("Scan New QR") { startQrPairingFlow() },
+                                        secondary = RecoveryAction("Edit Token") { focusManualPairing() },
+                                    ),
+                                )
+                            }
+                        }
+
+                        "RATE_LIMITED" -> {
+                            applyBadge(hubStatusBadge, "Rate Limited", cAmberBg, cAmberInk, cAmberBorder)
+                            if (showRecoveryOnFailure) {
+                                showErrorBanner(
+                                    RecoveryBannerState(
+                                        title = "Too Many Attempts (429)",
+                                        message = "Wait 60 seconds before retrying pairing.",
+                                        primary = RecoveryAction("Retry") { refreshAllStatus(true) },
+                                    ),
+                                )
+                            }
+                        }
+
+                        "TLS_ERROR" -> {
+                            applyBadge(hubStatusBadge, "TLS Error", cCrimsonBg, cCrimson, cCrimsonBorder)
+                            if (showRecoveryOnFailure) {
+                                showErrorBanner(
+                                    RecoveryBannerState(
+                                        title = "TLS Certificate Error",
+                                        message = "HTTPS handshake failed for ${cfg.hubUrl}. Verify Tailscale Serve or Cloudflare Tunnel.",
+                                        primary = RecoveryAction("Edit Hub URL") { focusManualPairing() },
+                                        secondary = RecoveryAction("Scan QR") { startQrPairingFlow() },
+                                    ),
+                                )
+                            }
+                        }
+
+                        else -> {
+                            applyBadge(hubStatusBadge, "Unreachable", cCrimsonBg, cCrimson, cCrimsonBorder)
+                            inboxSummaryText.text = "Hub unreachable at ${cfg.hubUrl}. Ensure `opentiara start` or `adb reverse` is active."
+                            if (showRecoveryOnFailure) {
+                                showErrorBanner(
+                                    RecoveryBannerState(
+                                        title = "Hub Unreachable",
+                                        message = "Could not reach ${cfg.hubUrl} (${result.errorCode ?: "NETWORK_ERROR"}).",
+                                        primary = RecoveryAction("Retry Connection") { refreshAllStatus(true) },
+                                        secondary = RecoveryAction("Scan New QR") { startQrPairingFlow() },
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun applyHeaderStatus(connected: Boolean, waitingCount: Int, latencyMs: Long, paired: Boolean) {
+        val dotColor = when {
+            !paired || !connected -> cMuted
+            waitingCount > 0 -> cAmber
+            else -> cEmerald
+        }
+        (brandStatusDot.background as? GradientDrawable)?.setColor(dotColor)
+
+        when {
+            !paired -> applyBadge(headerRightPill, "Pair", cSurface, cMuted, cBorder)
+            !connected -> applyBadge(headerRightPill, "Offline", cCrimsonBg, cCrimson, cCrimsonBorder)
+            waitingCount > 0 -> applyBadge(headerRightPill, "● $waitingCount waiting", cAmberBg, cAmberInk, cAmberBorder)
+            else -> applyBadge(headerRightPill, "● ${latencyMs}ms", cEmeraldBg, cEmerald, cEmeraldBorder)
+        }
+    }
+
+    private fun applyBadge(view: TextView, labelText: String, bgColor: Int, fgColor: Int, strokeColor: Int) {
+        view.text = labelText
+        view.setTextColor(fgColor)
+        view.background = GradientDrawable().apply {
+            setColor(bgColor)
+            cornerRadius = dp(999).toFloat()
+            setStroke(dp(1), strokeColor)
+        }
     }
 
     private fun showErrorBanner(state: RecoveryBannerState) {
@@ -1028,10 +1731,13 @@ class MainActivity : AppCompatActivity() {
             errorSecondaryBtn.visibility = View.GONE
         }
         errorBannerCard.visibility = View.VISIBLE
-        rootScroll.post { rootScroll.smoothScrollTo(0, 0) }
     }
 
     private fun clearErrorBanner() {
         errorBannerCard.visibility = View.GONE
+    }
+
+    companion object {
+        private const val POLL_INTERVAL_MS = 2500L
     }
 }

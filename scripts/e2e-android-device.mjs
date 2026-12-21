@@ -452,7 +452,9 @@ async function main() {
       }
     })();
 
-    // Clear logcat & launch real Android Companion paired with BLANK allowed_origin (dynamic matching!)
+    // Wake display & clear logcat, then launch real Android Companion paired with BLANK allowed_origin (dynamic matching!)
+    await tryAdbCommand(adb, adbArgs, ["shell", "input", "keyevent", "KEYCODE_WAKEUP"]);
+    await tryAdbCommand(adb, adbArgs, ["shell", "wm", "dismiss-keyguard"]);
     await execFileAsync(adb, [...adbArgs, "logcat", "-c"]);
     await execFileAsync(adb, [
       ...adbArgs,
@@ -496,6 +498,9 @@ async function main() {
       await new Promise((r) => setTimeout(r, 50));
     }
     assert.ok(fillTicketId, "Expected PAUSED_FOR_HUMAN blind_fill ticket in Hub");
+    // Wait briefly so MainActivity's 2.5s live poll renders the native PAUSED_FOR_HUMAN hero card, then capture
+    await new Promise((r) => setTimeout(r, 2700));
+    await captureScreenshot(adb, adbArgs, screenshotsDir, "android-e2e-native-approval-card.png");
 
     const approveFillRes = await fetch(`${hubBase}/api/handoffs/${fillTicketId}/approve`, {
       method: "POST",
@@ -621,12 +626,17 @@ async function main() {
     }
     assert.ok(takeoverTicketId, "Expected LIVE_TAKEOVER ticket in Hub");
 
-    // 2a. Tap the real green "Open Pocket Inbox & Live Takeover" Button in MainActivity (keeps PocketInboxActivity non-exported!)
+    // 2a. Wait for MainActivity live poll, then tap the real live takeover / Pocket Inbox button (keeps PocketInboxActivity non-exported!)
+    await new Promise((r) => setTimeout(r, 2700));
     const mainXml = await dumpUiHierarchy(adb, adbArgs);
-    const openInboxPos = findBoundsCenterByText(mainXml, "Open Pocket Inbox & Live Takeover", {
-      classFilter: "android.widget.Button",
-    });
-    assert.ok(openInboxPos, "Expected 'Open Pocket Inbox & Live Takeover' Button visible in MainActivity");
+    const openInboxPos =
+      findBoundsCenterByText(mainXml, "Open Live Touch Takeover", {
+        classFilter: "android.widget.Button",
+      }) ||
+      findBoundsCenterByText(mainXml, "Open Pocket Inbox & Live Takeover", {
+        classFilter: "android.widget.Button",
+      });
+    assert.ok(openInboxPos, "Expected 'Open Live Touch Takeover' or 'Open Pocket Inbox & Live Takeover' Button visible in MainActivity");
     await execFileAsync(adb, [...adbArgs, "shell", "input", "tap", String(openInboxPos.x), String(openInboxPos.y)]);
     await new Promise((r) => setTimeout(r, 3000));
     const webviewXml = await dumpUiHierarchy(adb, adbArgs);

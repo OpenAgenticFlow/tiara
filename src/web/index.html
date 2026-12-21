@@ -5,146 +5,186 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <meta name="theme-color" content="#4F46E5" />
+  <meta name="theme-color" content="#F4F2EC" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" href="/assets/opentiara-icon.png" />
   <title>OpenTiara · Pocket Inbox</title>
   <style>
     :root {
-      --bg: #F6F8FB;
+      --bg: #F4F2EC;
       --surface: #FFFFFF;
-      --border: #E2E8F0;
-      --text: #0F172A;
-      --muted: #64748B;
-      --indigo: #4F46E5;
-      --cyan: #0891B2;
+      --surface-subtle: #FAF8F4;
+      --border: #E2DDD3;
+      --border-strong: #D1CBC0;
+      --text: #151513;
+      --muted: #6B665D;
+      --obsidian: #141413;
+      --indigo: #141413;
+      --cyan: #15803D;
       --amber: #D97706;
-      --emerald: #059669;
-      --crimson: #DC2626;
-      --violet: #7C3AED;
+      --amber-ink: #B45309;
+      --amber-bg: #FEF8EC;
+      --amber-border: #F3D39C;
+      --emerald: #15803D;
+      --emerald-bg: #ECFDF3;
+      --emerald-border: #BBF7D0;
+      --crimson: #B91C1C;
+      --crimson-bg: #FEF2F2;
+      --crimson-border: #FECACA;
+      --violet: #141413;
+      --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       background: var(--bg);
       color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
       -webkit-font-smoothing: antialiased;
     }
     .topbar {
       position: sticky; top: 0; z-index: 20;
-      background: rgba(255,255,255,0.94); backdrop-filter: blur(12px);
+      background: rgba(244, 242, 236, 0.94); backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border);
       padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
     }
     .brand { display: flex; align-items: center; gap: 10px; }
-    .brand img { width: 34px; height: 34px; border-radius: 10px; }
-    .brand h1 { margin: 0; font-size: 16px; font-weight: 700; }
-    .brand span { display: block; font-size: 11.5px; color: var(--muted); }
-    .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .brand img { width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--border); }
+    .brand h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
+    .brand span { display: block; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+    .top-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
     .pill {
       display: inline-flex; align-items: center; gap: 6px;
-      padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
-      background: #F1F5F9; color: #334155; border: 1px solid var(--border);
+      padding: 5px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+      font-family: var(--mono);
+      background: var(--surface); color: var(--text); border: 1px solid var(--border);
     }
-    .pill.alert { background: #FEF3C7; color: #92400E; border-color: #FCD34D; }
-    .dot { width: 8px; height: 8px; border-radius: 999px; background: var(--emerald); }
+    .pill.alert { background: var(--amber-bg); color: var(--amber-ink); border-color: var(--amber-border); }
+    .pill.ok { background: var(--emerald-bg); color: var(--emerald); border-color: var(--emerald-border); }
+    .dot { width: 7px; height: 7px; border-radius: 999px; background: var(--emerald); }
     .dot.warn { background: var(--amber); }
     .btn {
-      border: none; border-radius: 10px; padding: 9px 13px; font-size: 13px;
-      font-weight: 600; cursor: pointer; transition: transform 0.1s ease;
+      border: none; border-radius: 10px; padding: 9px 14px; font-size: 13px;
+      font-weight: 600; cursor: pointer; transition: transform 0.1s ease, opacity 0.1s ease;
     }
     .btn:active { transform: scale(0.98); }
-    .btn-primary { background: var(--indigo); color: #fff; }
-    .btn-emerald { background: var(--emerald); color: #fff; }
-    .btn-danger { background: var(--crimson); color: #fff; }
-    .btn-ghost { background: #F1F5F9; color: var(--text); border: 1px solid var(--border); }
-    .btn-cyan { background: var(--cyan); color: #fff; }
-    .shell { max-width: 1240px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
-    .grid { display: grid; grid-template-columns: 350px 1fr; gap: 16px; }
+    .btn-primary { background: var(--obsidian); color: #FFFFFF; }
+    .btn-emerald { background: var(--obsidian); color: #FFFFFF; }
+    .btn-handback { background: var(--emerald); color: #FFFFFF; }
+    .btn-danger { background: var(--crimson-bg); color: var(--crimson); border: 1px solid var(--crimson-border); }
+    .btn-ghost { background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); }
+    .btn-cyan { background: var(--obsidian); color: #FFFFFF; }
+    .shell { max-width: 1220px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+    .grid { display: grid; grid-template-columns: 340px 1fr; gap: 16px; }
     @media (max-width: 920px) { .grid { grid-template-columns: 1fr; } .shell { padding: 12px; } }
     .card {
       background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
-      padding: 16px; box-shadow: 0 6px 20px rgba(15,23,42,0.04);
+      padding: 16px; box-shadow: 0 4px 16px rgba(21, 21, 19, 0.04);
     }
     .card h2 {
-      margin: 0 0 10px; font-size: 13px; font-weight: 700; color: #334155;
-      text-transform: uppercase; letter-spacing: 0.04em;
+      margin: 0 0 10px; font-size: 11.5px; font-weight: 700; color: var(--muted);
+      font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.06em;
     }
     .inbox-list { display: flex; flex-direction: column; gap: 12px; }
     .ticket-card {
-      border-radius: 14px; padding: 14px; border: 1.5px solid var(--border); background: #F8FAFC;
+      border-radius: 14px; padding: 15px; border: 1px solid var(--border); background: var(--surface);
+      box-shadow: 0 6px 20px rgba(21, 21, 19, 0.05);
     }
     .ticket-card.focused-ticket {
-      border-color: var(--indigo);
-      box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.25);
+      border-color: var(--amber);
+      box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.2);
     }
-    .ticket-card.AWAITING_OTP { background: #ECFEFF; border-color: #06B6D4; }
-    .ticket-card.PAUSED_FOR_HUMAN { background: #FFFBEB; border-color: #F59E0B; }
-    .ticket-card.LIVE_TAKEOVER { background: #F5F3FF; border-color: #8B5CF6; }
+    .ticket-card.AWAITING_OTP { border-left: 3.5px solid var(--emerald); }
+    .ticket-card.PAUSED_FOR_HUMAN { border-top: 3.5px solid var(--amber); }
+    .ticket-card.LIVE_TAKEOVER { border-top: 3.5px solid var(--obsidian); }
+    .ticket-card.COMPLETED, .ticket-card.APPROVED, .ticket-card.HANDED_BACK {
+      border-left: 3.5px solid var(--emerald); background: var(--surface-subtle);
+    }
+    .ticket-kicker-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+    .ticket-kicker {
+      font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.04em;
+    }
+    .ticket-kicker.amber { color: var(--amber-ink); }
+    .ticket-kicker.emerald { color: var(--emerald); }
+    .ticket-kicker.obsidian { color: var(--text); }
+    .ticket-title { margin: 0 0 10px; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; color: var(--text); }
+    .kv-table {
+      display: flex; flex-direction: column; gap: 6px;
+      padding: 10px 0; margin: 0 0 12px;
+      border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+    }
+    .kv-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12.5px; }
+    .kv-label { color: var(--muted); }
+    .kv-value { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--text); text-align: right; word-break: break-all; }
+    .kv-value.emerald { color: var(--emerald); }
+    .kv-value.amber { color: var(--amber-ink); }
     .ticket-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
-    .agent-tag { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: #0F172A; color: #fff; }
-    .takeover-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+    .agent-tag {
+      font-family: var(--mono); font-size: 11px; font-weight: 600;
+      padding: 2px 8px; border-radius: 6px; background: var(--surface-subtle); color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .takeover-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
     .text-input {
       flex: 1; min-width: 170px; padding: 9px 11px; border-radius: 9px;
-      border: 1px solid #CBD5E1; font-size: 13px; background: #fff;
+      border: 1px solid var(--border-strong); font-size: 13px; background: var(--surface); color: var(--text);
     }
     .wf-list { display: flex; flex-direction: column; gap: 10px; }
     .wf-btn {
-      text-align: left; background: #F8FAFC; border: 1px solid var(--border);
+      text-align: left; background: var(--surface-subtle); border: 1px solid var(--border);
       border-radius: 12px; padding: 12px; cursor: pointer;
     }
-    .wf-btn:hover { border-color: var(--indigo); background: #EEF2FF; }
+    .wf-btn:hover { border-color: var(--obsidian); background: #EFECE5; }
     .wf-title { font-size: 13.5px; font-weight: 700; color: var(--text); margin-bottom: 4px; }
     .wf-desc { font-size: 12px; color: var(--muted); line-height: 1.4; }
     .node-select {
-      width: 100%; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border);
-      background: #fff; font-size: 12.5px; margin-bottom: 12px;
+      width: 100%; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border-strong);
+      background: var(--surface); color: var(--text); font-size: 12.5px; margin-bottom: 12px;
     }
     .run-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
     .run-chip {
-      padding: 6px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
-      border: 1px solid var(--border); background: #fff; cursor: pointer;
+      padding: 6px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; font-family: var(--mono);
+      border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer;
     }
-    .run-chip.active { background: var(--indigo); color: #fff; border-color: var(--indigo); }
-    .banner { border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; border: 1.5px solid; }
-    .banner.otp { background: #ECFEFF; border-color: #06B6D4; }
-    .banner.hitl { background: #FFFBEB; border-color: #F59E0B; }
-    .banner.takeover { background: #F5F3FF; border-color: #8B5CF6; }
-    .banner h3 { margin: 0 0 6px; font-size: 14.5px; }
-    .banner p { margin: 0 0 10px; font-size: 12.5px; line-height: 1.45; }
+    .run-chip.active { background: var(--obsidian); color: #FFFFFF; border-color: var(--obsidian); }
+    .banner { border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; border: 1px solid var(--border); background: var(--surface); }
+    .banner.otp { border-left: 3.5px solid var(--emerald); }
+    .banner.hitl { border-top: 3.5px solid var(--amber); background: var(--amber-bg); border-color: var(--amber-border); }
+    .banner.takeover { border-top: 3.5px solid var(--obsidian); }
+    .banner h3 { margin: 0 0 6px; font-size: 14.5px; letter-spacing: -0.01em; }
+    .banner p { margin: 0 0 10px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
     .viewport-wrap {
       position: relative; border-radius: 12px; overflow: hidden;
-      border: 2px solid var(--border); background: #E2E8F0;
+      border: 1px solid var(--border-strong); background: #EAE6DE;
     }
     .viewport-wrap.takeover-active {
-      border-color: var(--violet); box-shadow: 0 0 0 4px rgba(124, 58, 237, 0.16); cursor: crosshair;
+      border: 2px solid var(--obsidian); box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.16); cursor: crosshair;
     }
     .viewport-wrap img { display: block; width: 100%; height: auto; user-select: none; }
     .tap-ripple {
       position: absolute; width: 28px; height: 28px; margin-left: -14px; margin-top: -14px;
-      border-radius: 999px; border: 3px solid #7C3AED; background: rgba(124, 58, 237, 0.25);
+      border-radius: 999px; border: 3px solid var(--amber); background: rgba(217, 119, 6, 0.25);
       pointer-events: none; animation: tiaraTap 0.45s ease-out forwards;
     }
     @keyframes tiaraTap { from { transform: scale(0.5); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
     .steps-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
     .step-pill {
-      font-size: 11.5px; font-weight: 600; padding: 5px 10px; border-radius: 8px;
-      border: 1px solid var(--border); background: #F8FAFC; color: #475569;
+      font-family: var(--mono); font-size: 11px; font-weight: 600; padding: 5px 10px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--surface-subtle); color: var(--muted);
     }
-    .step-pill.running { background: #EEF2FF; border-color: var(--indigo); color: var(--indigo); }
-    .step-pill.completed { background: #ECFDF5; border-color: #6EE7B7; color: #047857; }
-    .step-pill.rejected, .step-pill.killed { background: #FEF2F2; border-color: #FCA5A5; color: #B91C1C; }
+    .step-pill.running { background: var(--amber-bg); border-color: var(--amber-border); color: var(--amber-ink); }
+    .step-pill.completed { background: var(--emerald-bg); border-color: var(--emerald-border); color: var(--emerald); }
+    .step-pill.rejected, .step-pill.killed { background: var(--crimson-bg); border-color: var(--crimson-border); color: var(--crimson); }
     .timeline { display: flex; flex-direction: column; gap: 8px; max-height: 240px; overflow-y: auto; }
     .log-item {
-      font-size: 12px; line-height: 1.45; padding: 8px 10px; border-radius: 10px;
-      background: #F8FAFC; border: 1px solid var(--border); white-space: pre-wrap; word-break: break-word;
+      font-size: 12px; line-height: 1.45; padding: 9px 11px; border-radius: 10px;
+      background: var(--surface-subtle); border: 1px solid var(--border); white-space: pre-wrap; word-break: break-word;
     }
-    .log-item.hitl { background: #FFFBEB; border-color: #FCD34D; }
-    .log-item.otp { background: #ECFEFF; border-color: #67E8F9; }
-    .log-item.success { background: #ECFDF5; border-color: #A7F3D0; }
-    .log-item.danger { background: #FEF2F2; border-color: #FCA5A5; }
-    .log-item.sanitized { background: #F1F5F9; border-style: dashed; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; }
+    .log-item.hitl { background: var(--amber-bg); border-color: var(--amber-border); }
+    .log-item.otp { background: var(--emerald-bg); border-color: var(--emerald-border); }
+    .log-item.success { background: var(--emerald-bg); border-color: var(--emerald-border); }
+    .log-item.danger { background: var(--crimson-bg); border-color: var(--crimson-border); }
+    .log-item.sanitized { background: #EFECE5; border-style: dashed; font-family: var(--mono); font-size: 11px; }
   </style>
 </head>
 <body>
@@ -343,23 +383,39 @@
         card.className = `ticket-card ${ticket.status}${isFocused ? " focused-ticket" : ""}`;
         if (isFocused) focusedCardEl = card;
 
-        let bodyHtml = `<div class="ticket-head">
-          <div><span class="agent-tag">${escapeHtml(ticket.agent)}</span> <strong style="margin-left:6px;font-size:13.5px;">${escapeHtml(ticket.summary || ticket.action)}</strong></div>
-          <span class="pill">${escapeHtml(ticket.status)}</span>
-        </div>`;
+        let bodyHtml = "";
 
         if (ticket.status === "AWAITING_OTP") {
           bodyHtml += `
-            <p style="margin:0 0 8px;font-size:12.5px;">Scoped origin: <strong>${escapeHtml(ticket.origin)}</strong> · Selector: <code>${escapeHtml(ticket.selector)}</code> (0 bytes sent to LLM)</p>
+            <div class="ticket-kicker-row">
+              <span class="ticket-kicker emerald">● AWAITING BLIND OTP</span>
+              <span class="agent-tag">tiara-vault · ${escapeHtml(ticket.agent)}</span>
+            </div>
+            <h3 class="ticket-title">${escapeHtml(ticket.summary || "Scoped 2FA Verification")}</h3>
+            <div class="kv-table">
+              <div class="kv-row"><span class="kv-label">Origin</span><span class="kv-value">${escapeHtml(ticket.origin)}</span></div>
+              <div class="kv-row"><span class="kv-label">Selector</span><span class="kv-value">${escapeHtml(ticket.selector)}</span></div>
+              <div class="kv-row"><span class="kv-label">LLM Exposure</span><span class="kv-value emerald">0 B (blind DOM inject)</span></div>
+            </div>
             <div class="takeover-bar">
-              <input class="text-input" id="otp-${ticket.id}" type="password" inputmode="numeric" autocomplete="one-time-code" placeholder="Tap iOS / Android SMS OTP chip or enter 6 digits" />
+              <input class="text-input" id="otp-${ticket.id}" type="password" inputmode="numeric" autocomplete="one-time-code" placeholder="Tap SMS OTP chip or enter 4–8 digits" />
               <button class="btn btn-cyan" data-otp-send="${ticket.id}" type="button">Inject Blindly</button>
               <button class="btn btn-ghost" data-otp-wrong="${ticket.id}" type="button">Test Wrong Origin (403)</button>
             </div>
             <div id="otp-msg-${ticket.id}" style="font-size:12px;margin-top:6px;font-weight:600;"></div>`;
         } else if (ticket.status === "PAUSED_FOR_HUMAN") {
           bodyHtml += `
-            <p style="margin:0 0 8px;font-size:12.5px;">Action: <code>${escapeHtml(ticket.action)}</code> · Risk: <strong>${escapeHtml(ticket.riskLevel)}</strong>${ticket.origin ? ` · Origin: <code>${escapeHtml(ticket.origin)}</code>` : ""}</p>
+            <div class="ticket-kicker-row">
+              <span class="ticket-kicker amber">PAUSED_FOR_HUMAN</span>
+              <span class="agent-tag">${escapeHtml(ticket.agent)}</span>
+            </div>
+            <h3 class="ticket-title">${escapeHtml(ticket.summary || ticket.action)}</h3>
+            <div class="kv-table">
+              ${ticket.origin ? `<div class="kv-row"><span class="kv-label">Origin</span><span class="kv-value">${escapeHtml(ticket.origin)}</span></div>` : ""}
+              <div class="kv-row"><span class="kv-label">Action</span><span class="kv-value">${escapeHtml(ticket.action)}</span></div>
+              <div class="kv-row"><span class="kv-label">Risk</span><span class="kv-value amber">${escapeHtml(ticket.riskLevel)}</span></div>
+              ${ticket.vaultRef ? `<div class="kv-row"><span class="kv-label">Vault Ref</span><span class="kv-value emerald">${escapeHtml(ticket.vaultRef)} (0 B)</span></div>` : ""}
+            </div>
             ${ticket.viewport ? `<div class="viewport-wrap" style="max-height:220px;margin-bottom:10px;"><img src="${ticket.viewport}" alt="Approval preview" /></div>` : ""}
             <div class="takeover-bar">
               <button class="btn btn-emerald" data-h-approve="${ticket.id}" type="button">Approve &amp; Continue</button>
@@ -367,7 +423,12 @@
             </div>`;
         } else if (ticket.status === "LIVE_TAKEOVER") {
           bodyHtml += `
-            <p style="margin:0 0 8px;font-size:12.5px;">Tap anywhere on the mirrored screen below (<span data-h-actions-count="${escapeHtml(ticket.id)}">${ticket.actionsPerformed}</span> action(s) performed), type if needed, then tap <strong>Hand Back to Agent</strong>.</p>
+            <div class="ticket-kicker-row">
+              <span class="ticket-kicker obsidian">LIVE_TAKEOVER</span>
+              <span class="agent-tag">${escapeHtml(ticket.agent)}</span>
+            </div>
+            <h3 class="ticket-title">${escapeHtml(ticket.summary || ticket.action)}</h3>
+            <p style="margin:0 0 8px;font-size:12.5px;color:var(--muted);">Tap directly on the mirrored tab (<span data-h-actions-count="${escapeHtml(ticket.id)}">${ticket.actionsPerformed}</span> action(s)), type if needed, then tap <strong>Hand Back to Agent</strong>.</p>
             ${ticket.viewport ? `<div class="viewport-wrap takeover-active"><img data-h-viewport="${ticket.id}" src="${ticket.viewport}" alt="Live Takeover Mirror" /></div>` : ""}
             <div class="takeover-bar">
               <input class="text-input" id="type-${ticket.id}" type="text" placeholder="Type text to send to focused input..." />
@@ -375,11 +436,17 @@
               <button class="btn btn-ghost" data-h-key="${ticket.id}:Enter" type="button">Enter</button>
               <button class="btn btn-ghost" data-h-key="${ticket.id}:Backspace" type="button">⌫</button>
               <button class="btn btn-ghost" data-h-scroll="${ticket.id}:320" type="button">Scroll ↓</button>
-              <button class="btn btn-emerald" data-h-handback="${ticket.id}" type="button">Hand Back to Agent</button>
+              <button class="btn btn-handback" data-h-handback="${ticket.id}" type="button">Hand Back to Agent</button>
             </div>`;
         } else {
           const lastLog = ticket.timeline?.[ticket.timeline.length - 1]?.message || ticket.status;
-          bodyHtml += `<div style="font-size:12px;color:#475569;">${escapeHtml(lastLog)}</div>`;
+          bodyHtml += `
+            <div class="ticket-kicker-row">
+              <span class="ticket-kicker emerald">✓ ${escapeHtml(ticket.status)}</span>
+              <span class="agent-tag">${escapeHtml(ticket.agent)}</span>
+            </div>
+            <div style="font-size:13px;font-weight:600;margin-bottom:4px;">${escapeHtml(ticket.summary || ticket.action)}</div>
+            <div style="font-size:12px;color:var(--muted);">${escapeHtml(lastLog)}</div>`;
         }
 
         card.innerHTML = bodyHtml;

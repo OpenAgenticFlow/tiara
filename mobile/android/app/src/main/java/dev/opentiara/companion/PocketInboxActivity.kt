@@ -66,15 +66,15 @@ class PocketInboxActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#F6F8FB"))
+            setBackgroundColor(Color.parseColor("#F4F2EC"))
         }
 
-        // Top action bar
+        // Top action bar (warm editorial linen header)
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(36), dp(12), dp(10))
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#FFFFFF"))
         }
 
         fun actionBtn(label: String, bgHex: String, fgHex: String = "#FFFFFF", onClick: () -> Unit): Button {
@@ -101,16 +101,21 @@ class PocketInboxActivity : AppCompatActivity() {
             }
         }
 
-        val backBtn = actionBtn("← Back", "#E2E8F0", "#0F172A") {
+        val backBtn = actionBtn("← Back", "#F4F2EC", "#151513") {
             finish()
         }.apply {
             contentDescription = "Back to Companion"
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#FAF8F4"))
+                cornerRadius = dp(8).toFloat()
+                setStroke(dp(1), Color.parseColor("#D1CBC0"))
+            }
         }
 
         val titleCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(4)
+                marginStart = dp(6)
                 marginEnd = dp(6)
             }
         }
@@ -119,25 +124,32 @@ class PocketInboxActivity : AppCompatActivity() {
             text = "Pocket Inbox"
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#0F172A"))
+            setTextColor(Color.parseColor("#151513"))
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
 
         val originSubtitle = TextView(this).apply {
             textSize = 11f
-            setTextColor(Color.parseColor("#64748B"))
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#6B665D"))
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         titleCol.addView(headerTitle)
         titleCol.addView(originSubtitle)
 
-        val reloadBtn = actionBtn("Reload", "#EEF2FF", "#4F46E5") {
+        val reloadBtn = actionBtn("Reload", "#FAF8F4", "#151513") {
             reloadInbox()
+        }.apply {
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#FAF8F4"))
+                cornerRadius = dp(8).toFloat()
+                setStroke(dp(1), Color.parseColor("#D1CBC0"))
+            }
         }
 
-        val chromeBtn = actionBtn("Chrome", "#059669", "#FFFFFF") {
+        val chromeBtn = actionBtn("Chrome", "#141413", "#FFFFFF") {
             openInChrome()
         }.apply {
             (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
@@ -149,14 +161,14 @@ class PocketInboxActivity : AppCompatActivity() {
         topBar.addView(chromeBtn)
 
         val divider = View(this).apply {
-            setBackgroundColor(Color.parseColor("#E2E8F0"))
+            setBackgroundColor(Color.parseColor("#E2DDD3"))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
         }
 
         noticeBanner = TextView(this).apply {
             textSize = 12.5f
-            setTextColor(Color.parseColor("#92400E"))
-            setBackgroundColor(Color.parseColor("#FEF3C7"))
+            setTextColor(Color.parseColor("#B45309"))
+            setBackgroundColor(Color.parseColor("#FEF8EC"))
             setPadding(dp(14), dp(8), dp(14), dp(8))
             visibility = View.GONE
         }
@@ -187,7 +199,7 @@ class PocketInboxActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(24), dp(24), dp(24), dp(24))
-            setBackgroundColor(Color.parseColor("#F6F8FB"))
+            setBackgroundColor(Color.parseColor("#F4F2EC"))
             visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -198,13 +210,13 @@ class PocketInboxActivity : AppCompatActivity() {
         errorTitleView = TextView(this).apply {
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#991B1B"))
+            setTextColor(Color.parseColor("#B91C1C"))
             gravity = Gravity.CENTER
         }
 
         errorMessageView = TextView(this).apply {
             textSize = 14f
-            setTextColor(Color.parseColor("#334155"))
+            setTextColor(Color.parseColor("#6B665D"))
             gravity = Gravity.CENTER
             setPadding(0, dp(10), 0, dp(18))
         }
@@ -216,7 +228,7 @@ class PocketInboxActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#4F46E5"))
+                setColor(Color.parseColor("#141413"))
                 cornerRadius = dp(10).toFloat()
             }
             layoutParams = LinearLayout.LayoutParams(
@@ -231,10 +243,11 @@ class PocketInboxActivity : AppCompatActivity() {
             isAllCaps = false
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#0F172A"))
+            setTextColor(Color.parseColor("#151513"))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#E2E8F0"))
+                setColor(Color.WHITE)
                 cornerRadius = dp(10).toFloat()
+                setStroke(dp(1), Color.parseColor("#D1CBC0"))
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,

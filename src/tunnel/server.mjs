@@ -211,24 +211,24 @@ function renderPairingLockHtml(errorMessage = "") {
   <link rel="apple-touch-icon" href="/assets/opentiara-icon.png" />
   <title>OpenTiara · Pair Pocket Device</title>
 </head>
-<body style="margin:0;background:#F6F8FB;color:#0F172A;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',Inter,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px;">
-  <main style="width:100%;max-width:420px;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;padding:28px;box-shadow:0 12px 30px rgba(15,23,42,0.08);">
+<body style="margin:0;background:#F4F2EC;color:#151513;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',Inter,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px;">
+  <main style="width:100%;max-width:420px;background:#FFFFFF;border:1px solid #E2DDD3;border-top:3.5px solid #D97706;border-radius:16px;padding:28px;box-shadow:0 12px 30px rgba(21,21,19,0.06);">
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
-      <img src="/assets/opentiara-icon.png" alt="OpenTiara" width="36" height="36" style="border-radius:10px;" />
+      <img src="/assets/opentiara-icon.png" alt="OpenTiara" width="36" height="36" style="border-radius:10px;border:1px solid #E2DDD3;" />
       <div>
-        <h1 style="margin:0;font-size:18px;font-weight:700;">OpenTiara Pocket Inbox</h1>
-        <p style="margin:2px 0 0;font-size:12px;color:#64748B;">Encrypted Local-First Human Sidecar</p>
+        <h1 style="margin:0;font-size:18px;font-weight:700;letter-spacing:-0.02em;">OpenTiara Pocket Inbox</h1>
+        <p style="margin:2px 0 0;font-size:11.5px;color:#6B665D;font-family:ui-monospace,Menlo,monospace;">v0.3 · HHP v0.1 · Local-First Sidecar</p>
       </div>
     </div>
-    <p style="font-size:14px;line-height:1.5;color:#334155;margin:0 0 16px;">
+    <p style="font-size:14px;line-height:1.5;color:#44403C;margin:0 0 16px;">
       Scan the terminal QR code or paste the pairing token printed by <code>opentiara start</code>.
     </p>
     ${errBlock}
     <form id="pairForm" style="display:flex;flex-direction:column;gap:10px;">
       <input id="tokenInput" type="password" placeholder="Paste pairing token" autocomplete="off" required
-        style="padding:11px 13px;border:1px solid #CBD5E1;border-radius:10px;font-size:14px;" />
+        style="padding:11px 13px;border:1px solid #D1CBC0;border-radius:10px;font-size:14px;background:#FAF8F4;color:#151513;" />
       <button type="submit"
-        style="padding:11px 14px;border:none;border-radius:10px;background:#4F46E5;color:#FFFFFF;font-weight:600;font-size:14px;cursor:pointer;">
+        style="padding:11px 14px;border:none;border-radius:10px;background:#141413;color:#FFFFFF;font-weight:600;font-size:14px;cursor:pointer;">
         Pair This Device
       </button>
     </form>
