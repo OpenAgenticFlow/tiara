@@ -36,20 +36,39 @@ class BlindSmsReceiver : BroadcastReceiver() {
             if (!config.relayEnabled || config.pairToken.isBlank()) return
 
             val extracted = OtpExtractor.extract(rawBody) ?: return
-            val targetOrigin = overrideOrigin?.takeIf { it.isNotBlank() } ?: config.allowedOrigin
-            if (targetOrigin.isBlank()) return
+            val effectiveOriginFilter = overrideOrigin?.takeIf { it.isNotBlank() } ?: config.allowedOrigin
 
-            // Ensure extracted length is never logged in plaintext
+            // Ensure extracted code and raw SMS body are never logged in plaintext
             val maskedPreview = "•".repeat(extracted.length)
             val pending = receiver.goAsync()
             executor.execute {
                 try {
+                    val activeChallenges = BlindOtpClient.fetchActiveChallenges(
+                        hubUrl = config.hubUrl,
+                        pairToken = config.pairToken,
+                    )
+                    if (activeChallenges.isEmpty()) {
+                        Log.i(TAG, "Blind SMS skipped: no active AWAITING_OTP challenge on Hub")
+                        return@execute
+                    }
+                    val matched = OtpExtractor.matchActiveChallenge(
+                        rawMessage = rawBody,
+                        challenges = activeChallenges,
+                        originFilterCsv = effectiveOriginFilter,
+                    )
+                    if (matched == null) {
+                        Log.i(TAG, "Blind SMS skipped: message did not uniquely match active Hub challenge")
+                        return@execute
+                    }
+                    // Strip all personal SMS PII before leaving the phone; relay strictly the code.
+                    val sanitizedPayload = "Verification code: $extracted"
                     val result = BlindOtpClient.deliver(
                         hubUrl = config.hubUrl,
                         pairToken = config.pairToken,
-                        origin = targetOrigin,
-                        message = rawBody,
+                        origin = matched.allowedOrigin,
+                        message = sanitizedPayload,
                         source = source,
+                        runId = matched.runId,
                     )
                     if (result.ok) {
                         Log.i(TAG, "Blind OTP relayed (${result.masked ?: maskedPreview}) HTTP ${result.statusCode}")

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <!-- Debug-only loopback E2E receiver (guarded by BuildConfig.DEBUG inside code) -->
+        <receiver
+            android:name=".DebugTestSmsReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="dev.opentiara.companion.ACTION_TEST_SMS" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
