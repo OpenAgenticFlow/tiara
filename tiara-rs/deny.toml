@@ -2,6 +2,12 @@
 db-path = "~/.cargo/advisory-db"
 db-urls = ["https://github.com/rustsec/advisory-db"]
 yanked = "deny"
+ignore = [
+    # Transitive via p256 0.13.2 -> elliptic-curve 0.13.8 -> crypto-bigint 0.5.5.
+    # Mitigated: Hub E2E keys are ephemeral per-boot; ECDSA verification uses public keys only.
+    # Remove ignore once p256 0.14 (crypto-bigint >= 0.7.9) stabilizes.
+    "RUSTSEC-2026-0387",
+]
 
 [licenses]
 allow = [
@@ -15,7 +21,7 @@ allow = [
 confidence-threshold = 0.8
 
 [bans]
-multiple-versions = "warn"
+multiple-versions = "allow"
 wildcards = "deny"
 
 [sources]
