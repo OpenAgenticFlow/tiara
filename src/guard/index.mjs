@@ -117,12 +117,34 @@ export function validateHitlConfig(hitlGuard) {
   });
 }
 
+const ZERO_WIDTH_AND_BIDI = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+
+// Minimal high-risk Cyrillic & Greek confusable map to defeat homoglyph bypasses
+const CONFUSABLE_MAP = Object.freeze({
+  "\u0430": "a", "\u0435": "e", "\u043E": "o", "\u0440": "p", "\u0441": "c",
+  "\u0443": "y", "\u0445": "x", "\u0456": "i", "\u0455": "s", "\u04BB": "h",
+  "\u0410": "a", "\u0415": "e", "\u041E": "o", "\u0420": "p", "\u0421": "c",
+  "\u0423": "y", "\u0425": "x", "\u0406": "i", "\u0405": "s", "\u041C": "m",
+  "\u03B1": "a", "\u03B5": "e", "\u03BF": "o", "\u03C1": "p", "\u03BA": "k",
+  "\u03BD": "v", "\u03C4": "t", "\u03C5": "u", "\u03C7": "x", "\u03B9": "i",
+});
+
+function normalizeAdversarialAction(rawText) {
+  const nfkc = String(rawText ?? "").normalize("NFKC").replace(ZERO_WIDTH_AND_BIDI, "");
+  let out = "";
+  for (const ch of nfkc) {
+    out += CONFUSABLE_MAP[ch] ?? ch;
+  }
+  return out;
+}
+
 /**
  * Checks whether an action string (id, intent, or button label) triggers
  * either the immutable P0 HITL firewall or workflow-specific patterns.
+ * Defends against NFKC/fullwidth, zero-width/bidi, and homoglyph obfuscation.
  */
 export function requiresHumanApproval(actionText, extraPatterns = []) {
-  const candidate = String(actionText ?? "");
+  const candidate = normalizeAdversarialAction(actionText);
 
   for (const rx of IMMUTABLE_BLOCKED_PATTERNS) {
     if (rx.test(candidate)) {
@@ -152,11 +174,15 @@ export function requiresHumanApproval(actionText, extraPatterns = []) {
 }
 
 /**
- * Neutralizes tag-breakout attempts against <untrusted_screen_output> and
- * wraps untrusted third-party DOM, OCR, or notification text safely.
+ * Neutralizes tag-breakout attempts against <untrusted_screen_output>,
+ * strips Trojan-Source bidi controls, and wraps untrusted third-party
+ * DOM, OCR, or notification text safely.
  */
 export function sanitizeScreenOutput(rawText) {
-  const text = String(rawText ?? "");
+  const text = String(rawText ?? "")
+    .replace(ZERO_WIDTH_AND_BIDI, "")
+    .replace(/\uFF1C/g, "<")
+    .replace(/\uFF1E/g, ">");
   const neutralized = text.replace(/<(?=\s*\/?\s*untrusted_screen_output\b)/gi, "&lt;");
   return `<untrusted_screen_output>\n${neutralized}\n</untrusted_screen_output>`;
 }

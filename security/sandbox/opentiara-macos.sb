@@ -1,0 +1,38 @@
+;; OpenTiara macOS Seatbelt Sandbox Profile (Zero Public Ports · Loopback-Only)
+;; Usage:
+;;   sandbox-exec -f security/sandbox/opentiara-macos.sb \
+;;     -D HOME_DIR="$HOME" -D REPO_DIR="$(pwd)" \
+;;     node src/cli.mjs start --host 127.0.0.1 --port 7742
+;;
+;; Enforces OS-kernel confinement:
+;; - Denies all outbound/inbound network traffic except localhost TCP (Hub & Chrome CDP).
+;; - Restricts filesystem writes strictly to $HOME/.opentiara and /tmp.
+
+(version 1)
+(deny default)
+
+;; Process & runtime primitives
+(allow process-exec process-fork signal)
+(allow sysctl-read mach-lookup)
+
+;; Read-only system libraries, Node.js/Rust binaries, and repository
+(allow file-read*
+  (subpath "/usr")
+  (subpath "/bin")
+  (subpath "/System")
+  (subpath "/Library")
+  (subpath "/opt/homebrew")
+  (subpath "/dev")
+  (subpath "/private/var/db")
+  (subpath (param "REPO_DIR")))
+
+;; Scoped read/write strictly for OpenTiara runtime state and temp files
+(allow file-read* file-write*
+  (subpath (string-append (param "HOME_DIR") "/.opentiara"))
+  (subpath "/private/tmp")
+  (subpath "/tmp"))
+
+;; Loopback-only networking (127.0.0.1 / ::1) — zero public internet egress
+(allow network-bind (local ip "localhost:*"))
+(allow network-inbound (local ip "localhost:*"))
+(allow network-outbound (remote ip "localhost:*"))
