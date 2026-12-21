@@ -24,6 +24,10 @@ target/
 *.ipa
 *.jks
 *.keystore
+local.properties
+.gradle/
+mobile/android/build/
+mobile/android/app/build/
 DerivedData/
 xcuserdata/
 
