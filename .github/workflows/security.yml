@@ -48,7 +48,7 @@ jobs:
         run: cargo deny --manifest-path tiara-rs/Cargo.toml check
 
       - name: Run cargo-audit (RustSec advisory database)
-        run: cargo audit --file tiara-rs/Cargo.lock --ignore RUSTSEC-2026-0387
+        run: cargo audit --db /tmp/cargo-audit-db --file tiara-rs/Cargo.lock --ignore RUSTSEC-2026-0387
 
       - name: Build static musl release binary & SHA-256 checksum
         run: |
