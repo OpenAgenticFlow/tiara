@@ -3,7 +3,9 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { HandoffQueue } from "../core/handoff-queue.mjs";
 import { SecurityInvariantError } from "../guard/index.mjs";
+import { SimulatorNode } from "../nodes/simulator.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../..");
@@ -12,6 +14,8 @@ const ICON_PATH = path.join(REPO_ROOT, "docs/assets/opentiara-icon.png");
 
 const LOOPBACK_BIND_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 const MAX_JSON_BODY_BYTES = 64 * 1024;
+const MAX_FAILED_PAIR_ATTEMPTS = 10;
+const PAIR_RATE_WINDOW_MS = 60_000;
 
 function isTailscaleCgnatIp(host) {
   const parts = String(host || "").split(".");
@@ -148,6 +152,8 @@ function renderPairingLockHtml(errorMessage = "") {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/assets/opentiara-icon.png" />
   <title>OpenTiara · Pair Pocket Device</title>
 </head>
 <body style="margin:0;background:#F6F8FB;color:#0F172A;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',Inter,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px;">
@@ -155,12 +161,12 @@ function renderPairingLockHtml(errorMessage = "") {
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
       <img src="/assets/opentiara-icon.png" alt="OpenTiara" width="36" height="36" style="border-radius:10px;" />
       <div>
-        <h1 style="margin:0;font-size:18px;font-weight:700;">OpenTiara Pocket Deck</h1>
-        <p style="margin:2px 0 0;font-size:12px;color:#64748B;">Encrypted Local-First Control Plane</p>
+        <h1 style="margin:0;font-size:18px;font-weight:700;">OpenTiara Pocket Inbox</h1>
+        <p style="margin:2px 0 0;font-size:12px;color:#64748B;">Encrypted Local-First Human Sidecar</p>
       </div>
     </div>
     <p style="font-size:14px;line-height:1.5;color:#334155;margin:0 0 16px;">
-      Enter your pairing token or open the <code>?pair=&lt;token&gt;</code> URL printed by <code>npm start</code>.
+      Scan the terminal QR code or paste the pairing token printed by <code>opentiara start</code>.
     </p>
     ${errBlock}
     <form id="pairForm" style="display:flex;flex-direction:column;gap:10px;">
@@ -182,6 +188,7 @@ function renderPairingLockHtml(errorMessage = "") {
         body: JSON.stringify({ token })
       });
       if (res.ok) location.reload();
+      else if (res.status === 429) alert("Too many failed attempts. Wait 60 seconds.");
       else alert("Invalid pairing token");
     });
   </script>
@@ -195,6 +202,7 @@ function renderPairingLockHtml(errorMessage = "") {
  */
 export function createTiaraServer({
   orchestrator,
+  handoffQueue = null,
   vault,
   chromeCdpNode,
   host = "127.0.0.1",
@@ -202,10 +210,49 @@ export function createTiaraServer({
   token = crypto.randomBytes(24).toString("base64url"),
 } = {}) {
   const safeHost = assertSafeBindHost(host);
-  const sseClients = new Set();
+  const activeHandoffQueue =
+    handoffQueue ||
+    new HandoffQueue({
+      vault,
+      simulatorNode: new SimulatorNode(),
+      chromeCdpNode,
+    });
 
-  const handleUpdate = (event) => {
-    const payload = `event: update\ndata: ${JSON.stringify(event.detail)}\n\n`;
+  const sseClients = new Set();
+  const failedPairAttempts = new Map();
+
+  function getClientKey(req) {
+    return req.socket?.remoteAddress || "local";
+  }
+
+  function isRateLimited(req) {
+    const key = getClientKey(req);
+    const rec = failedPairAttempts.get(key);
+    if (!rec) return false;
+    if (Date.now() > rec.resetAt) {
+      failedPairAttempts.delete(key);
+      return false;
+    }
+    return rec.count >= MAX_FAILED_PAIR_ATTEMPTS;
+  }
+
+  function recordFailedPair(req) {
+    const key = getClientKey(req);
+    const now = Date.now();
+    const rec = failedPairAttempts.get(key);
+    if (!rec || now > rec.resetAt) {
+      failedPairAttempts.set(key, { count: 1, resetAt: now + PAIR_RATE_WINDOW_MS });
+    } else {
+      rec.count += 1;
+    }
+  }
+
+  function clearFailedPair(req) {
+    failedPairAttempts.delete(getClientKey(req));
+  }
+
+  function broadcastSse(eventName, detail) {
+    const payload = `event: ${eventName}\ndata: ${JSON.stringify(detail)}\n\n`;
     for (const client of sseClients) {
       try {
         client.write(payload);
@@ -213,8 +260,13 @@ export function createTiaraServer({
         sseClients.delete(client);
       }
     }
-  };
-  orchestrator.addEventListener("update", handleUpdate);
+  }
+
+  const handleRunUpdate = (event) => broadcastSse("update", event.detail);
+  const handleHandoffUpdate = (event) => broadcastSse("handoff", event.detail);
+
+  orchestrator.addEventListener("update", handleRunUpdate);
+  activeHandoffQueue.addEventListener("update", handleHandoffUpdate);
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -232,11 +284,42 @@ export function createTiaraServer({
         return;
       }
 
+      if (req.method === "GET" && pathname === "/manifest.webmanifest") {
+        return sendJson(
+          res,
+          200,
+          {
+            name: "OpenTiara Pocket Inbox",
+            short_name: "OpenTiara",
+            start_url: "/",
+            display: "standalone",
+            background_color: "#F6F8FB",
+            theme_color: "#4F46E5",
+            icons: [
+              {
+                src: "/assets/opentiara-icon.png",
+                sizes: "512x512",
+                type: "image/png",
+              },
+            ],
+          },
+          { "Content-Type": "application/manifest+json; charset=utf-8" },
+        );
+      }
+
       if (req.method === "POST" && pathname === "/auth/pair") {
+        if (isRateLimited(req)) {
+          return sendJson(res, 429, {
+            error: "Too many failed pairing attempts; retry in 60s.",
+            code: "RATE_LIMITED",
+          });
+        }
         const body = await readJsonBody(req);
         if (!isTokenValid(body.token, token)) {
+          recordFailedPair(req);
           return sendJson(res, 401, { error: "Invalid pairing token" });
         }
+        clearFailedPair(req);
         return sendJson(
           res,
           200,
@@ -250,12 +333,20 @@ export function createTiaraServer({
       if (req.method === "GET" && pathname === "/") {
         const pairParam = url.searchParams.get("pair");
         if (pairParam !== null) {
+          if (isRateLimited(req)) {
+            applySecurityHeaders(res);
+            res.writeHead(429, { "Content-Type": "text/html; charset=utf-8" });
+            res.end(renderPairingLockHtml("Too many failed pairing attempts. Try again in 60s."));
+            return;
+          }
           if (!isTokenValid(pairParam, token)) {
+            recordFailedPair(req);
             applySecurityHeaders(res);
             res.writeHead(401, { "Content-Type": "text/html; charset=utf-8" });
             res.end(renderPairingLockHtml("Invalid or expired pairing token."));
             return;
           }
+          clearFailedPair(req);
           applySecurityHeaders(res);
           res.writeHead(302, {
             Location: "/",
@@ -294,6 +385,7 @@ export function createTiaraServer({
             cdp,
             workflows: orchestrator.listWorkflows(),
             runs: orchestrator.listRuns(),
+            handoffs: activeHandoffQueue.listTickets(),
           });
         }
 
@@ -307,6 +399,7 @@ export function createTiaraServer({
           const snapshot = {
             workflows: orchestrator.listWorkflows(),
             runs: orchestrator.listRuns(),
+            handoffs: activeHandoffQueue.listTickets(),
           };
           res.write(`event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`);
           sseClients.add(res);
@@ -336,7 +429,8 @@ export function createTiaraServer({
 
         if (req.method === "POST" && pathname === "/api/kill-all") {
           const stoppedIds = orchestrator.killAll();
-          return sendJson(res, 200, { ok: true, stoppedIds });
+          const stoppedHandoffIds = activeHandoffQueue.killAll();
+          return sendJson(res, 200, { ok: true, stoppedIds, stoppedHandoffIds });
         }
 
         if (req.method === "POST" && pathname === "/api/otp/webhook") {
@@ -348,6 +442,105 @@ export function createTiaraServer({
             source: body.source || "webhook",
           });
           return sendJson(res, 200, receipt);
+        }
+
+        // HHP v0.1 Multi-Agent Handoff routes
+        if (req.method === "GET" && pathname === "/api/handoffs") {
+          return sendJson(res, 200, { handoffs: activeHandoffQueue.listTickets() });
+        }
+
+        if (req.method === "POST" && pathname === "/api/handoffs") {
+          const body = await readJsonBody(req);
+          let created;
+          if (body.kind === "blind_otp") {
+            created = await activeHandoffQueue.requestBlindOtp({
+              agent: body.agent,
+              origin: body.origin,
+              selector: body.selector,
+              tabUrl: body.tabUrl || body.tab_url,
+              serviceHint: body.serviceHint || body.service_hint,
+              timeoutSec: body.timeoutSec || body.timeout_sec,
+            });
+          } else if (body.kind === "blind_fill") {
+            created = await activeHandoffQueue.requestBlindFill({
+              agent: body.agent,
+              origin: body.origin,
+              vaultRef: body.vaultRef || body.vault_ref,
+              selector: body.selector,
+              tabUrl: body.tabUrl || body.tab_url,
+              requireApproval: body.requireApproval ?? body.require_approval,
+              timeoutSec: body.timeoutSec || body.timeout_sec,
+            });
+          } else if (body.kind === "approval") {
+            created = await activeHandoffQueue.requestApproval({
+              agent: body.agent,
+              action: body.action,
+              summary: body.summary,
+              origin: body.origin,
+              riskLevel: body.riskLevel || body.risk_level,
+              tabUrl: body.tabUrl || body.tab_url,
+              timeoutSec: body.timeoutSec || body.timeout_sec,
+            });
+          } else if (body.kind === "takeover") {
+            created = await activeHandoffQueue.requestTakeover({
+              agent: body.agent,
+              reason: body.reason,
+              tabUrl: body.tabUrl || body.tab_url,
+              maxDurationSec: body.maxDurationSec || body.max_duration_sec,
+            });
+          } else {
+            return sendJson(res, 400, {
+              error: `Unsupported handoff kind: ${body.kind}`,
+              code: "INVALID_HANDOFF_KIND",
+            });
+          }
+
+          if (body.wait === true) {
+            const result = await created.wait();
+            return sendJson(res, 200, {
+              ticket: activeHandoffQueue.getTicket(created.ticket.id),
+              result,
+            });
+          }
+          return sendJson(res, 201, { ticket: created.ticket });
+        }
+
+        const handoffMatch = pathname.match(
+          /^\/api\/handoffs\/([^/]+)(?:\/(approve|reject|kill|takeover\/action|takeover\/handback))?$/,
+        );
+        if (handoffMatch) {
+          const ticketId = decodeURIComponent(handoffMatch[1]);
+          const action = handoffMatch[2] || null;
+
+          if (!action && req.method === "GET") {
+            const ticket = activeHandoffQueue.getTicket(ticketId);
+            if (!ticket) return sendJson(res, 404, { error: "Handoff ticket not found" });
+            return sendJson(res, 200, { ticket });
+          }
+          if (action === "approve" && req.method === "POST") {
+            const body = await readJsonBody(req);
+            const ticket = await activeHandoffQueue.approve(ticketId, { note: body.note });
+            return sendJson(res, 200, { ticket });
+          }
+          if (action === "reject" && req.method === "POST") {
+            const body = await readJsonBody(req);
+            const ticket = activeHandoffQueue.reject(ticketId, { note: body.note });
+            return sendJson(res, 200, { ticket });
+          }
+          if (action === "takeover/action" && req.method === "POST") {
+            const body = await readJsonBody(req);
+            const ticket = await activeHandoffQueue.handleTakeoverAction(ticketId, body);
+            return sendJson(res, 200, { ticket });
+          }
+          if (action === "takeover/handback" && req.method === "POST") {
+            const body = await readJsonBody(req);
+            const ticket = await activeHandoffQueue.handBack(ticketId, { note: body.note });
+            return sendJson(res, 200, { ticket });
+          }
+          if (action === "kill" && req.method === "POST") {
+            const ticket = activeHandoffQueue.killTicket(ticketId);
+            return sendJson(res, 200, { ticket });
+          }
         }
 
         const runMatch = pathname.match(
@@ -403,6 +596,7 @@ export function createTiaraServer({
     server,
     token,
     host: safeHost,
+    handoffQueue: activeHandoffQueue,
     start() {
       return new Promise((resolve, reject) => {
         const onError = (err) => reject(err);
@@ -419,8 +613,10 @@ export function createTiaraServer({
       return { host: safeHost, port: addr.port };
     },
     stop() {
-      orchestrator.removeEventListener("update", handleUpdate);
+      orchestrator.removeEventListener("update", handleRunUpdate);
+      activeHandoffQueue.removeEventListener("update", handleHandoffUpdate);
       orchestrator.killAll();
+      activeHandoffQueue.killAll();
       for (const client of sseClients) {
         try {
           client.end();

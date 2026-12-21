@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>OpenTiara Local 2FA &amp; Takeover Sandbox</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 32px 20px;
+      background: #F6F8FB;
+      color: #0F172A;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, sans-serif;
+    }
+    .wrap { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+    .card {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+    }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    h2 { margin: 0 0 8px; font-size: 16px; }
+    p { margin: 0 0 12px; color: #475569; font-size: 14px; line-height: 1.5; }
+    input[type="password"], input[type="text"] {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 12px 14px;
+      font-size: 16px;
+      border-radius: 10px;
+      border: 1.5px solid #CBD5E1;
+      margin-bottom: 10px;
+    }
+    .slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
+    .slot {
+      padding: 14px 10px;
+      border-radius: 12px;
+      border: 1.5px solid #CBD5E1;
+      background: #F8FAFC;
+      font-weight: 700;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .slot.selected { background: #4F46E5; color: #FFFFFF; border-color: #3730A3; }
+    .btn {
+      padding: 12px 18px;
+      border: none;
+      border-radius: 10px;
+      background: #059669;
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    .status {
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: #F1F5F9;
+      color: #334155;
+    }
+    .status.ok { background: #ECFDF5; color: #047857; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="card">
+      <h1>OpenTiara Sandbox — Kyoto Grand Hotel &amp; Clinic</h1>
+      <p>Loopback-only test harness for verifying real Chrome CDP Blind OTP injection, 5-second Live Touch Takeover from your iPhone or Android, and <code>PAUSED_FOR_HUMAN</code> approvals.</p>
+      <div class="status" id="originBadge">Origin: ...</div>
+    </section>
+
+    <section class="card">
+      <h2>1. Blind SMS 2FA Verification (<code>input[name="otp"]</code>)</h2>
+      <p>Trigger <code>tiara_request_blind_otp</code> targeting this origin and selector <code>input[name="otp"]</code>.</p>
+      <input name="otp" id="otpInput" type="password" inputmode="numeric" autocomplete="one-time-code" placeholder="Waiting for blind OTP injection..." />
+      <div class="status" id="otpStatus">Status: Waiting for 4–8 digit code</div>
+    </section>
+
+    <section class="card">
+      <h2>2. 5-Second Live Touch Takeover</h2>
+      <p>Trigger <code>tiara_request_takeover</code>, then tap a slot and type a note directly from your phone.</p>
+      <div class="slots">
+        <button class="slot" type="button" data-slot="Thu 10:30 AM">Thu 10:30 AM</button>
+        <button class="slot" type="button" data-slot="Thu 2:00 PM">Thu 2:00 PM</button>
+        <button class="slot" type="button" data-slot="Fri 9:15 AM">Fri 9:15 AM</button>
+      </div>
+      <input id="visitNote" type="text" placeholder="Optional note typed from phone during Live Takeover" />
+      <div class="status" id="slotStatus">Selected slot: None</div>
+    </section>
+
+    <section class="card">
+      <h2>3. Final Irreversible Confirmation (<code>PAUSED_FOR_HUMAN</code>)</h2>
+      <p>Confirm booking only after explicit phone approval.</p>
+      <button class="btn" id="confirmBtn" type="button">Confirm &amp; Pay ($0 Sandbox)</button>
+      <div class="status" id="confirmStatus" style="margin-top:10px;">Status: Pending human approval</div>
+    </section>
+  </main>
+
+  <script>
+    document.getElementById("originBadge").textContent = "Origin: " + location.origin;
+
+    const otpInput = document.getElementById("otpInput");
+    const otpStatus = document.getElementById("otpStatus");
+    otpInput.addEventListener("input", () => {
+      const len = otpInput.value.trim().length;
+      if (len >= 4) {
+        otpStatus.className = "status ok";
+        otpStatus.textContent = "Blind OTP verified (" + "•".repeat(len) + " injected directly into DOM)";
+      } else {
+        otpStatus.className = "status";
+        otpStatus.textContent = "Status: Waiting for 4–8 digit code";
+      }
+    });
+
+    const slotStatus = document.getElementById("slotStatus");
+    let chosenSlot = null;
+    for (const btn of document.querySelectorAll(".slot")) {
+      btn.addEventListener("click", () => {
+        for (const other of document.querySelectorAll(".slot")) other.classList.remove("selected");
+        btn.classList.add("selected");
+        chosenSlot = btn.dataset.slot;
+        slotStatus.className = "status ok";
+        slotStatus.textContent = "Selected slot: " + chosenSlot;
+      });
+    }
+
+    document.getElementById("confirmBtn").addEventListener("click", () => {
+      const el = document.getElementById("confirmStatus");
+      el.className = "status ok";
+      el.textContent = "Confirmed at " + new Date().toLocaleTimeString() + (chosenSlot ? " (" + chosenSlot + ")" : "");
+    });
+  </script>
+</body>
+</html>

@@ -3,7 +3,12 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
-  <title>OpenTiara · Pocket Command Deck</title>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#4F46E5" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/assets/opentiara-icon.png" />
+  <title>OpenTiara · Pocket Inbox</title>
   <style>
     :root {
       --bg: #F6F8FB;
@@ -27,18 +32,10 @@
       -webkit-font-smoothing: antialiased;
     }
     .topbar {
-      position: sticky;
-      top: 0;
-      z-index: 20;
-      background: rgba(255,255,255,0.92);
-      backdrop-filter: blur(12px);
+      position: sticky; top: 0; z-index: 20;
+      background: rgba(255,255,255,0.94); backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border);
-      padding: 12px 18px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
+      padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
     }
     .brand { display: flex; align-items: center; gap: 10px; }
     .brand img { width: 34px; height: 34px; border-radius: 10px; }
@@ -47,14 +44,15 @@
     .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .pill {
       display: inline-flex; align-items: center; gap: 6px;
-      padding: 6px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
       background: #F1F5F9; color: #334155; border: 1px solid var(--border);
     }
+    .pill.alert { background: #FEF3C7; color: #92400E; border-color: #FCD34D; }
     .dot { width: 8px; height: 8px; border-radius: 999px; background: var(--emerald); }
     .dot.warn { background: var(--amber); }
     .btn {
-      border: none; border-radius: 10px; padding: 9px 14px; font-size: 13px;
-      font-weight: 600; cursor: pointer; transition: transform 0.1s ease, opacity 0.15s ease;
+      border: none; border-radius: 10px; padding: 9px 13px; font-size: 13px;
+      font-weight: 600; cursor: pointer; transition: transform 0.1s ease;
     }
     .btn:active { transform: scale(0.98); }
     .btn-primary { background: var(--indigo); color: #fff; }
@@ -62,34 +60,35 @@
     .btn-danger { background: var(--crimson); color: #fff; }
     .btn-ghost { background: #F1F5F9; color: var(--text); border: 1px solid var(--border); }
     .btn-cyan { background: var(--cyan); color: #fff; }
-    .container {
-      max-width: 1240px;
-      margin: 0 auto;
-      padding: 18px;
-      display: grid;
-      grid-template-columns: 350px 1fr;
-      gap: 18px;
-    }
-    @media (max-width: 920px) {
-      .container { grid-template-columns: 1fr; padding: 12px; }
-    }
+    .shell { max-width: 1240px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+    .grid { display: grid; grid-template-columns: 350px 1fr; gap: 16px; }
+    @media (max-width: 920px) { .grid { grid-template-columns: 1fr; } .shell { padding: 12px; } }
     .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 16px;
-      box-shadow: 0 6px 20px rgba(15,23,42,0.04);
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+      padding: 16px; box-shadow: 0 6px 20px rgba(15,23,42,0.04);
     }
-    .card h2 { margin: 0 0 10px; font-size: 14px; font-weight: 700; color: #334155; text-transform: uppercase; letter-spacing: 0.04em; }
+    .card h2 {
+      margin: 0 0 10px; font-size: 13px; font-weight: 700; color: #334155;
+      text-transform: uppercase; letter-spacing: 0.04em;
+    }
+    .inbox-list { display: flex; flex-direction: column; gap: 12px; }
+    .ticket-card {
+      border-radius: 14px; padding: 14px; border: 1.5px solid var(--border); background: #F8FAFC;
+    }
+    .ticket-card.AWAITING_OTP { background: #ECFEFF; border-color: #06B6D4; }
+    .ticket-card.PAUSED_FOR_HUMAN { background: #FFFBEB; border-color: #F59E0B; }
+    .ticket-card.LIVE_TAKEOVER { background: #F5F3FF; border-color: #8B5CF6; }
+    .ticket-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    .agent-tag { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: #0F172A; color: #fff; }
+    .takeover-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+    .text-input {
+      flex: 1; min-width: 170px; padding: 9px 11px; border-radius: 9px;
+      border: 1px solid #CBD5E1; font-size: 13px; background: #fff;
+    }
     .wf-list { display: flex; flex-direction: column; gap: 10px; }
     .wf-btn {
-      text-align: left;
-      background: #F8FAFC;
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 12px;
-      cursor: pointer;
-      transition: border-color 0.15s ease, background 0.15s ease;
+      text-align: left; background: #F8FAFC; border: 1px solid var(--border);
+      border-radius: 12px; padding: 12px; cursor: pointer;
     }
     .wf-btn:hover { border-color: var(--indigo); background: #EEF2FF; }
     .wf-title { font-size: 13.5px; font-weight: 700; color: var(--text); margin-bottom: 4px; }
@@ -98,39 +97,27 @@
       width: 100%; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border);
       background: #fff; font-size: 12.5px; margin-bottom: 12px;
     }
-    .run-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .run-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
     .run-chip {
       padding: 6px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
       border: 1px solid var(--border); background: #fff; cursor: pointer;
     }
     .run-chip.active { background: var(--indigo); color: #fff; border-color: var(--indigo); }
-    .banner {
-      border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; border: 1.5px solid;
-    }
+    .banner { border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; border: 1.5px solid; }
     .banner.otp { background: #ECFEFF; border-color: #06B6D4; }
     .banner.hitl { background: #FFFBEB; border-color: #F59E0B; }
     .banner.takeover { background: #F5F3FF; border-color: #8B5CF6; }
     .banner h3 { margin: 0 0 6px; font-size: 14.5px; }
     .banner p { margin: 0 0 10px; font-size: 12.5px; line-height: 1.45; }
-    .sms-row { display: flex; gap: 8px; flex-wrap: wrap; }
-    .sms-input {
-      flex: 1; min-width: 220px; padding: 9px 11px; border-radius: 9px;
-      border: 1px solid #A5F3FC; font-size: 12.5px;
-    }
     .viewport-wrap {
-      position: relative;
-      border-radius: 14px;
-      overflow: hidden;
-      border: 2px solid var(--border);
-      background: #E2E8F0;
+      position: relative; border-radius: 12px; overflow: hidden;
+      border: 2px solid var(--border); background: #E2E8F0;
     }
     .viewport-wrap.takeover-active {
-      border-color: var(--violet);
-      box-shadow: 0 0 0 4px rgba(124, 58, 237, 0.16);
-      cursor: crosshair;
+      border-color: var(--violet); box-shadow: 0 0 0 4px rgba(124, 58, 237, 0.16); cursor: crosshair;
     }
     .viewport-wrap img { display: block; width: 100%; height: auto; user-select: none; }
-    .steps-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
+    .steps-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
     .step-pill {
       font-size: 11.5px; font-weight: 600; padding: 5px 10px; border-radius: 8px;
       border: 1px solid var(--border); background: #F8FAFC; color: #475569;
@@ -138,10 +125,7 @@
     .step-pill.running { background: #EEF2FF; border-color: var(--indigo); color: var(--indigo); }
     .step-pill.completed { background: #ECFDF5; border-color: #6EE7B7; color: #047857; }
     .step-pill.rejected, .step-pill.killed { background: #FEF2F2; border-color: #FCA5A5; color: #B91C1C; }
-    .timeline {
-      display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto;
-      padding-right: 4px;
-    }
+    .timeline { display: flex; flex-direction: column; gap: 8px; max-height: 240px; overflow-y: auto; }
     .log-item {
       font-size: 12px; line-height: 1.45; padding: 8px 10px; border-radius: 10px;
       background: #F8FAFC; border: 1px solid var(--border); white-space: pre-wrap; word-break: break-word;
@@ -151,11 +135,6 @@
     .log-item.success { background: #ECFDF5; border-color: #A7F3D0; }
     .log-item.danger { background: #FEF2F2; border-color: #FCA5A5; }
     .log-item.sanitized { background: #F1F5F9; border-style: dashed; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; }
-    code.inline {
-      display: block; margin-top: 8px; padding: 8px 10px; border-radius: 8px;
-      background: #0F172A; color: #E2E8F0; font-size: 11px; overflow-x: auto;
-      font-family: ui-monospace, SFMono-Regular, monospace;
-    }
   </style>
 </head>
 <body>
@@ -163,56 +142,70 @@
     <div class="brand">
       <img src="/assets/opentiara-icon.png" alt="OpenTiara" />
       <div>
-        <h1>OpenTiara · Pocket Command Deck</h1>
-        <span>Local-First · Zero-Knowledge Blind OTP · Hardcoded PAUSED_FOR_HUMAN</span>
+        <h1>OpenTiara · Pocket Inbox</h1>
+        <span>Human Sidecar (MCP) · Zero-Knowledge Blind OTP · Live Takeover</span>
       </div>
     </div>
     <div class="top-actions">
+      <span class="pill" id="inboxPill">0 waiting</span>
       <span class="pill" id="cdpPill"><span class="dot warn" id="cdpDot"></span><span id="cdpText">Probing Chrome CDP...</span></span>
       <button class="btn btn-ghost" id="refreshBtn" type="button">Refresh</button>
       <button class="btn btn-danger" id="killAllBtn" type="button">Kill Switch</button>
     </div>
   </header>
 
-  <main class="container">
-    <section style="display:flex;flex-direction:column;gap:16px;">
-      <div class="card">
+  <main class="shell">
+    <section class="card" id="inboxSection">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <h2 style="margin:0;">Pocket Inbox — Live Agent Handoffs (MCP / HTTP)</h2>
+        <span style="font-size:12px;color:#64748B;">Works over 5G on iPhone Safari &amp; Android Chrome</span>
+      </div>
+      <div class="inbox-list" id="inboxList">
+        <div class="log-item">No external agents waiting right now. Connect Claude Code, Freefall, DeskDive, OpenClaw, or browser-use via <code>opentiara mcp</code> — tickets appear here live.</div>
+      </div>
+    </section>
+
+    <div class="grid">
+      <section class="card">
         <h2>Target Execution Node</h2>
         <select class="node-select" id="nodeSelect">
-          <option value="simulator">Built-in MacBook Simulator (No setup needed)</option>
+          <option value="simulator">Built-in MacBook Simulator (Zero Setup)</option>
         </select>
-        <h2>Launch Everyday Workflow</h2>
+        <h2>Built-In Everyday Demo Workflows</h2>
         <div class="wf-list" id="workflowList"></div>
-      </div>
-    </section>
+      </section>
 
-    <section class="card" id="stageCard">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-        <h2 style="margin:0;">Live MacBook &amp; Chrome Mirror</h2>
-        <span class="pill" id="runStatusBadge">Idle — Select a workflow</span>
-      </div>
+      <section class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+          <h2 style="margin:0;">Live MacBook &amp; Chrome Mirror</h2>
+          <span class="pill" id="runStatusBadge">Idle — Select a workflow</span>
+        </div>
 
-      <div class="run-tabs" id="runTabs"></div>
-      <div id="actionBanner"></div>
+        <div class="run-tabs" id="runTabs"></div>
+        <div id="actionBanner"></div>
 
-      <div class="viewport-wrap" id="viewportWrap">
-        <img id="viewportImg" alt="Live MacBook / Chrome Viewport" />
-      </div>
+        <div class="viewport-wrap" id="viewportWrap">
+          <img id="viewportImg" alt="Live MacBook / Chrome Viewport" />
+        </div>
 
-      <div class="steps-row" id="stepsRow"></div>
-      <h2 style="margin-top:6px;">Security Audit &amp; Timeline Stream</h2>
-      <div class="timeline" id="timeline"></div>
-    </section>
+        <div class="steps-row" id="stepsRow"></div>
+        <h2 style="margin-top:6px;">Security Audit &amp; Timeline Stream</h2>
+        <div class="timeline" id="timeline"></div>
+      </section>
+    </div>
   </main>
 
   <script>
     const state = {
       workflows: [],
       runs: new Map(),
+      handoffs: new Map(),
       activeRunId: null,
       cdp: { connected: false, tabs: [] },
     };
 
+    const inboxListEl = document.getElementById("inboxList");
+    const inboxPillEl = document.getElementById("inboxPill");
     const workflowListEl = document.getElementById("workflowList");
     const nodeSelectEl = document.getElementById("nodeSelect");
     const runTabsEl = document.getElementById("runTabs");
@@ -239,14 +232,12 @@
       const data = await api("/api/status");
       state.workflows = data.workflows || [];
       state.cdp = data.cdp || { connected: false, tabs: [] };
-      for (const run of data.runs || []) {
-        state.runs.set(run.id, run);
-      }
-      if (!state.activeRunId && data.runs?.length) {
-        state.activeRunId = data.runs[0].id;
-      }
+      for (const run of data.runs || []) state.runs.set(run.id, run);
+      for (const h of data.handoffs || []) state.handoffs.set(h.id, h);
+      if (!state.activeRunId && data.runs?.length) state.activeRunId = data.runs[0].id;
       renderNodeOptions();
       renderWorkflows();
+      renderInbox();
       renderRun();
     }
 
@@ -255,7 +246,7 @@
       nodeSelectEl.innerHTML = `<option value="simulator">Built-in MacBook Simulator (Zero Setup)</option>`;
       if (state.cdp.connected && state.cdp.tabs.length > 0) {
         cdpDotEl.className = "dot";
-        cdpTextEl.textContent = `Chrome CDP Connected (${state.cdp.tabs.length} tabs)`;
+        cdpTextEl.textContent = `Chrome CDP (${state.cdp.tabs.length} tabs)`;
         for (const tab of state.cdp.tabs) {
           const opt = document.createElement("option");
           opt.value = `cdp:${tab.wsUrl}`;
@@ -266,8 +257,173 @@
         cdpDotEl.className = "dot warn";
         cdpTextEl.textContent = "Simulator Mode (Chrome CDP optional)";
       }
-      if ([...nodeSelectEl.options].some((o) => o.value === prev)) {
-        nodeSelectEl.value = prev;
+      if ([...nodeSelectEl.options].some((o) => o.value === prev)) nodeSelectEl.value = prev;
+    }
+
+    function renderInbox() {
+      const tickets = Array.from(state.handoffs.values()).sort((a, b) =>
+        b.createdAt.localeCompare(a.createdAt),
+      );
+      const waiting = tickets.filter((t) =>
+        ["AWAITING_OTP", "PAUSED_FOR_HUMAN", "LIVE_TAKEOVER"].includes(t.status),
+      );
+      inboxPillEl.textContent = `${waiting.length} waiting`;
+      inboxPillEl.className = waiting.length > 0 ? "pill alert" : "pill";
+
+      if (tickets.length === 0) {
+        inboxListEl.innerHTML = `<div class="log-item">No external agents waiting right now. Connect Claude Code, Freefall, DeskDive, OpenClaw, or browser-use via <code>opentiara mcp</code> — tickets appear here live.</div>`;
+        return;
+      }
+
+      inboxListEl.innerHTML = "";
+      for (const ticket of tickets.slice(0, 8)) {
+        const card = document.createElement("div");
+        card.className = `ticket-card ${ticket.status}`;
+
+        let bodyHtml = `<div class="ticket-head">
+          <div><span class="agent-tag">${escapeHtml(ticket.agent)}</span> <strong style="margin-left:6px;font-size:13.5px;">${escapeHtml(ticket.summary || ticket.action)}</strong></div>
+          <span class="pill">${escapeHtml(ticket.status)}</span>
+        </div>`;
+
+        if (ticket.status === "AWAITING_OTP") {
+          bodyHtml += `
+            <p style="margin:0 0 8px;font-size:12.5px;">Scoped origin: <strong>${escapeHtml(ticket.origin)}</strong> · Selector: <code>${escapeHtml(ticket.selector)}</code> (0 bytes sent to LLM)</p>
+            <div class="takeover-bar">
+              <input class="text-input" id="otp-${ticket.id}" type="password" inputmode="numeric" autocomplete="one-time-code" placeholder="Tap iOS / Android SMS OTP chip or enter 6 digits" />
+              <button class="btn btn-cyan" data-otp-send="${ticket.id}" type="button">Inject Blindly</button>
+              <button class="btn btn-ghost" data-otp-wrong="${ticket.id}" type="button">Test Wrong Origin (403)</button>
+            </div>
+            <div id="otp-msg-${ticket.id}" style="font-size:12px;margin-top:6px;font-weight:600;"></div>`;
+        } else if (ticket.status === "PAUSED_FOR_HUMAN") {
+          bodyHtml += `
+            <p style="margin:0 0 8px;font-size:12.5px;">Action: <code>${escapeHtml(ticket.action)}</code> · Risk: <strong>${escapeHtml(ticket.riskLevel)}</strong>${ticket.origin ? ` · Origin: <code>${escapeHtml(ticket.origin)}</code>` : ""}</p>
+            ${ticket.viewport ? `<div class="viewport-wrap" style="max-height:220px;margin-bottom:10px;"><img src="${ticket.viewport}" alt="Approval preview" /></div>` : ""}
+            <div class="takeover-bar">
+              <button class="btn btn-emerald" data-h-approve="${ticket.id}" type="button">Approve &amp; Continue</button>
+              <button class="btn btn-danger" data-h-reject="${ticket.id}" type="button">Reject &amp; Halt</button>
+            </div>`;
+        } else if (ticket.status === "LIVE_TAKEOVER") {
+          bodyHtml += `
+            <p style="margin:0 0 8px;font-size:12.5px;">Tap anywhere on the mirrored screen below (${ticket.actionsPerformed} action(s) performed), type if needed, then tap <strong>Hand Back to Agent</strong>.</p>
+            ${ticket.viewport ? `<div class="viewport-wrap takeover-active"><img data-h-viewport="${ticket.id}" src="${ticket.viewport}" alt="Live Takeover Mirror" /></div>` : ""}
+            <div class="takeover-bar">
+              <input class="text-input" id="type-${ticket.id}" type="text" placeholder="Type text to send to focused input..." />
+              <button class="btn btn-primary" data-h-type="${ticket.id}" type="button">Type</button>
+              <button class="btn btn-ghost" data-h-key="${ticket.id}:Enter" type="button">Enter</button>
+              <button class="btn btn-ghost" data-h-key="${ticket.id}:Backspace" type="button">⌫</button>
+              <button class="btn btn-ghost" data-h-scroll="${ticket.id}:320" type="button">Scroll ↓</button>
+              <button class="btn btn-emerald" data-h-handback="${ticket.id}" type="button">Hand Back to Agent</button>
+            </div>`;
+        } else {
+          const lastLog = ticket.timeline?.[ticket.timeline.length - 1]?.message || ticket.status;
+          bodyHtml += `<div style="font-size:12px;color:#475569;">${escapeHtml(lastLog)}</div>`;
+        }
+
+        card.innerHTML = bodyHtml;
+        inboxListEl.appendChild(card);
+      }
+
+      // Wire interactive handlers
+      for (const btn of inboxListEl.querySelectorAll("[data-otp-send]")) {
+        btn.onclick = async () => {
+          const id = btn.dataset.otpSend;
+          const ticket = state.handoffs.get(id);
+          const input = document.getElementById(`otp-${id}`);
+          const msg = input.value;
+          input.value = "";
+          try {
+            const receipt = await api("/api/otp/webhook", {
+              method: "POST",
+              body: JSON.stringify({
+                runId: id,
+                origin: ticket.origin,
+                message: `Verification code ${msg}`,
+                source: "pocket_blind_input",
+              }),
+            });
+            document.getElementById(`otp-msg-${id}`).textContent =
+              `Injected ${receipt.masked} into ${receipt.origin} (0 bytes exposed to LLM).`;
+          } catch (err) {
+            const el = document.getElementById(`otp-msg-${id}`);
+            el.style.color = "#DC2626";
+            el.textContent = `Blocked: ${err.message}`;
+          }
+        };
+      }
+
+      for (const btn of inboxListEl.querySelectorAll("[data-otp-wrong]")) {
+        btn.onclick = async () => {
+          const id = btn.dataset.otpWrong;
+          try {
+            await api("/api/otp/webhook", {
+              method: "POST",
+              body: JSON.stringify({
+                runId: id,
+                origin: "https://evil.example.com",
+                message: "Verification code 492817",
+                source: "origin_test",
+              }),
+            });
+          } catch (err) {
+            const el = document.getElementById(`otp-msg-${id}`);
+            el.style.color = "#DC2626";
+            el.textContent = `Security Gate Triggered (403): ${err.message}`;
+          }
+        };
+      }
+
+      for (const btn of inboxListEl.querySelectorAll("[data-h-approve]")) {
+        btn.onclick = () => api(`/api/handoffs/${btn.dataset.hApprove}/approve`, { method: "POST" });
+      }
+      for (const btn of inboxListEl.querySelectorAll("[data-h-reject]")) {
+        btn.onclick = () => api(`/api/handoffs/${btn.dataset.hReject}/reject`, { method: "POST" });
+      }
+      for (const img of inboxListEl.querySelectorAll("[data-h-viewport]")) {
+        img.onclick = async (event) => {
+          const id = img.dataset.hViewport;
+          const rect = img.getBoundingClientRect();
+          const x = (event.clientX - rect.left) / rect.width;
+          const y = (event.clientY - rect.top) / rect.height;
+          await api(`/api/handoffs/${id}/takeover/action`, {
+            method: "POST",
+            body: JSON.stringify({ type: "click", x, y }),
+          });
+        };
+      }
+      for (const btn of inboxListEl.querySelectorAll("[data-h-type]")) {
+        btn.onclick = async () => {
+          const id = btn.dataset.hType;
+          const input = document.getElementById(`type-${id}`);
+          const text = input.value;
+          if (!text) return;
+          input.value = "";
+          await api(`/api/handoffs/${id}/takeover/action`, {
+            method: "POST",
+            body: JSON.stringify({ type: "type", text }),
+          });
+        };
+      }
+      for (const btn of inboxListEl.querySelectorAll("[data-h-key]")) {
+        btn.onclick = async () => {
+          const [id, key] = btn.dataset.hKey.split(":");
+          await api(`/api/handoffs/${id}/takeover/action`, {
+            method: "POST",
+            body: JSON.stringify({ type: "key", key }),
+          });
+        };
+      }
+      for (const btn of inboxListEl.querySelectorAll("[data-h-scroll]")) {
+        btn.onclick = async () => {
+          const [id, delta] = btn.dataset.hScroll.split(":");
+          await api(`/api/handoffs/${id}/takeover/action`, {
+            method: "POST",
+            body: JSON.stringify({ type: "scroll", deltaY: Number(delta) }),
+          });
+        };
+      }
+      for (const btn of inboxListEl.querySelectorAll("[data-h-handback]")) {
+        btn.onclick = () =>
+          api(`/api/handoffs/${btn.dataset.hHandback}/takeover/handback`, { method: "POST" });
       }
     }
 
@@ -313,7 +469,7 @@
       if (!run) {
         actionBannerEl.innerHTML = "";
         stepsRowEl.innerHTML = "";
-        timelineEl.innerHTML = `<div class="log-item">Launch any workflow on the left to watch live MacBook/Chrome mirroring, scoped Blind OTP relay, and PAUSED_FOR_HUMAN approvals.</div>`;
+        timelineEl.innerHTML = `<div class="log-item">Launch any workflow on the left to test live MacBook/Chrome mirroring, scoped Blind OTP relay, and PAUSED_FOR_HUMAN approvals.</div>`;
         return;
       }
 
@@ -321,19 +477,17 @@
       if (run.viewport) viewportImgEl.src = run.viewport;
       viewportWrapEl.classList.toggle("takeover-active", run.status === "TAKEOVER");
 
-      // Contextual banner
       if (run.status === "AWAITING_OTP" && run.pendingOtp) {
         actionBannerEl.innerHTML = `
           <div class="banner otp">
             <h3>Zero-Knowledge Blind SMS OTP Requested</h3>
-            <p>Scoped exclusively to <strong>${escapeHtml(run.pendingOtp.origin)}</strong> (<code>${escapeHtml(run.pendingOtp.selector)}</code>). Plaintext codes are never stored or sent to any LLM.</p>
-            <div class="sms-row">
-              <input class="sms-input" id="smsInput" value="${escapeHtml(run.pendingOtp.sampleSms)}" />
+            <p>Scoped exclusively to <strong>${escapeHtml(run.pendingOtp.origin)}</strong> (<code>${escapeHtml(run.pendingOtp.selector)}</code>).</p>
+            <div class="takeover-bar">
+              <input class="text-input" id="smsInput" value="${escapeHtml(run.pendingOtp.sampleSms)}" />
               <button class="btn btn-cyan" id="sendOtpBtn" type="button">Deliver Blind OTP</button>
               <button class="btn btn-ghost" id="wrongOriginBtn" type="button">Test Wrong Origin (403)</button>
             </div>
             <div id="otpFeedback" style="font-size:12px;margin-top:8px;font-weight:600;"></div>
-            <code class="inline">curl -X POST ${location.origin}/api/otp/webhook -H "Content-Type: application/json" --cookie "..." -d '{"runId":"${run.id}","origin":"${run.pendingOtp.origin}","message":"Your code is 492817","source":"ios_shortcut"}'</code>
           </div>`;
         document.getElementById("sendOtpBtn").onclick = async () => {
           const msg = document.getElementById("smsInput").value;
@@ -381,8 +535,8 @@
         actionBannerEl.innerHTML = `
           <div class="banner hitl">
             <h3>PAUSED_FOR_HUMAN — Explicit Tap Required</h3>
-            <p><strong>${escapeHtml(run.pendingHitl.title)}</strong> (action: <code>${escapeHtml(run.pendingHitl.action)}</code> · rule: ${escapeHtml(run.pendingHitl.reason)})</p>
-            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <p><strong>${escapeHtml(run.pendingHitl.title)}</strong> (action: <code>${escapeHtml(run.pendingHitl.action)}</code>)</p>
+            <div class="takeover-bar">
               <button class="btn btn-emerald" id="approveBtn" type="button">Approve &amp; Execute</button>
               <button class="btn btn-danger" id="rejectBtn" type="button">Reject &amp; Halt</button>
             </div>
@@ -425,9 +579,7 @@
     });
 
     document.getElementById("refreshBtn").onclick = loadStatus;
-    document.getElementById("killAllBtn").onclick = async () => {
-      await api("/api/kill-all", { method: "POST" });
-    };
+    document.getElementById("killAllBtn").onclick = () => api("/api/kill-all", { method: "POST" });
 
     function escapeHtml(text) {
       return String(text ?? "")
@@ -443,8 +595,10 @@
         const data = JSON.parse(e.data);
         state.workflows = data.workflows || [];
         for (const run of data.runs || []) state.runs.set(run.id, run);
+        for (const h of data.handoffs || []) state.handoffs.set(h.id, h);
         if (!state.activeRunId && data.runs?.length) state.activeRunId = data.runs[0].id;
         renderWorkflows();
+        renderInbox();
         renderRun();
       });
       es.addEventListener("update", (e) => {
@@ -453,6 +607,15 @@
         if (!state.activeRunId) state.activeRunId = run.id;
         renderRun();
       });
+      es.addEventListener("handoff", (e) => {
+        const ticket = JSON.parse(e.data);
+        state.handoffs.set(ticket.id, ticket);
+        renderInbox();
+      });
+      es.onerror = () => {
+        es.close();
+        setTimeout(connectEvents, 2000);
+      };
     }
 
     loadStatus().then(connectEvents);

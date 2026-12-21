@@ -1,15 +1,24 @@
 #!/usr/bin/env node
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { HandoffQueue } from "./core/handoff-queue.mjs";
 import { TiaraOrchestrator } from "./core/orchestrator.mjs";
 import { loadWorkflowsFromDir } from "./core/yaml.mjs";
+import { createMcpBridge } from "./mcp/stdio.mjs";
 import { ChromeCdpNode, SimulatorNode } from "./nodes/index.mjs";
+import { startCloudflareTunnel } from "./tunnel/cloudflare.mjs";
+import { renderTerminalQr } from "./tunnel/qr.mjs";
 import { createTiaraServer } from "./tunnel/server.mjs";
 import { BlindOtpVault } from "./vault/index.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 const WORKFLOWS_DIR = path.join(REPO_ROOT, "workflows");
+const HARNESS_PATH = path.join(REPO_ROOT, "test-harness/login-2fa.html");
+const DEFAULT_RUNTIME_PATH = path.join(os.homedir(), ".opentiara/runtime.json");
 
 function parseArgs(argv) {
   const args = { _: [] };
@@ -34,13 +43,148 @@ function parseArgs(argv) {
 }
 
 function printHelp() {
-  console.log(`OpenTiara v0.1 CLI — Local-first Cross-Device Control Plane
+  console.log(`OpenTiara v0.2 CLI — Open-Source Human Sidecar (MCP) & Pocket Inbox
 
 Usage:
-  opentiara start [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--token <secret>]
+  opentiara start   [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--tunnel cloudflare] [--no-qr]
+  opentiara mcp     [--port 7742] [--cdp-url http://127.0.0.1:9222] [--tunnel cloudflare] [--no-qr]
+  opentiara harness [--port 7743]
   opentiara validate
   opentiara cdp-tabs [--cdp-url http://127.0.0.1:9222]
 `);
+}
+
+function writeRuntimeFile(runtimePath, data) {
+  fs.mkdirSync(path.dirname(runtimePath), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(runtimePath, JSON.stringify(data, null, 2), { mode: 0o600 });
+}
+
+function removeOwnRuntimeFile(runtimePath) {
+  try {
+    if (!fs.existsSync(runtimePath)) return;
+    const raw = JSON.parse(fs.readFileSync(runtimePath, "utf8"));
+    if (raw.pid === process.pid) {
+      fs.unlinkSync(runtimePath);
+    }
+  } catch {
+    // ignore cleanup error
+  }
+}
+
+async function probeRunningHub(runtimePath) {
+  try {
+    if (!fs.existsSync(runtimePath)) return null;
+    const info = JSON.parse(fs.readFileSync(runtimePath, "utf8"));
+    if (!info?.baseUrl || !info?.token) return null;
+    const res = await fetch(`${info.baseUrl}/api/status`, {
+      headers: { Authorization: `Bearer ${info.token}` },
+      signal: AbortSignal.timeout(1000),
+    });
+    if (!res.ok) return null;
+    return info;
+  } catch {
+    return null;
+  }
+}
+
+async function bootHub({
+  host = "127.0.0.1",
+  port = 7742,
+  cdpUrl = "http://127.0.0.1:9222",
+  token = undefined,
+  tunnel = null,
+  persistRuntime = true,
+  runtimePath = DEFAULT_RUNTIME_PATH,
+  log = console.log,
+  showQr = true,
+} = {}) {
+  const workflows = loadWorkflowsFromDir(WORKFLOWS_DIR);
+  const vault = new BlindOtpVault();
+  const simulatorNode = new SimulatorNode();
+  const chromeCdpNode = new ChromeCdpNode({ cdpUrl });
+  const orchestrator = new TiaraOrchestrator({
+    workflows,
+    vault,
+    simulatorNode,
+    chromeCdpNode,
+  });
+  const handoffQueue = new HandoffQueue({
+    vault,
+    simulatorNode,
+    chromeCdpNode,
+  });
+
+  const tiaraServer = createTiaraServer({
+    orchestrator,
+    handoffQueue,
+    vault,
+    chromeCdpNode,
+    host,
+    port,
+    token,
+  });
+
+  const addr = await tiaraServer.start();
+  const cdpProbe = await chromeCdpNode.probe();
+  const displayHost = addr.host.includes(":") ? `[${addr.host}]` : addr.host;
+  const localBaseUrl = `http://${displayHost}:${addr.port}`;
+  let tunnelHandle = null;
+  let publicUrl = null;
+
+  if (tunnel === "cloudflare") {
+    log("Starting outbound Cloudflare Quick Tunnel (cloudflared)...");
+    tunnelHandle = await startCloudflareTunnel({ host: addr.host, port: addr.port });
+    publicUrl = tunnelHandle.publicUrl;
+  }
+
+  const pairBase = publicUrl || localBaseUrl;
+  const pairUrl = `${pairBase}/?pair=${tiaraServer.token}`;
+
+  if (persistRuntime) {
+    writeRuntimeFile(runtimePath, {
+      pid: process.pid,
+      baseUrl: localBaseUrl,
+      publicUrl,
+      token: tiaraServer.token,
+      startedAt: new Date().toISOString(),
+    });
+  }
+
+  log("\nOpenTiara v0.2 Human Sidecar running (local-first, zero telemetry)\n");
+  log(`  Pair Pocket Inbox : ${pairUrl}`);
+  log(`  Local Control Hub : ${localBaseUrl}`);
+  if (publicUrl) {
+    log(`  5G Tunnel Active  : ${publicUrl}`);
+  } else if (addr.host === "127.0.0.1" || addr.host === "localhost") {
+    log(`  5G Phone Access   : npm start -- --tunnel cloudflare`);
+  }
+  log(`  Blind OTP Webhook : POST ${pairBase}/api/otp/webhook`);
+  log(
+    `  Chrome CDP Node   : ${cdpProbe.connected ? `Connected (${cdpProbe.tabs.length} tab(s) @ ${cdpUrl})` : `Not detected (${cdpUrl}) — Simulator ready`}`,
+  );
+
+  if (showQr) {
+    try {
+      log("\nScan with iPhone or Android camera to open Pocket Inbox:\n");
+      log(renderTerminalQr(pairUrl));
+    } catch {
+      // Skip QR if payload exceeds version capacity
+    }
+  }
+
+  return {
+    tiaraServer,
+    handoffQueue,
+    chromeCdpNode,
+    localBaseUrl,
+    publicUrl,
+    token: tiaraServer.token,
+    async stop() {
+      tunnelHandle?.stop();
+      if (persistRuntime) removeOwnRuntimeFile(runtimePath);
+      await tiaraServer.stop();
+    },
+  };
 }
 
 async function cmdValidate() {
@@ -69,55 +213,149 @@ async function cmdCdpTabs(cdpUrl) {
   }
 }
 
+async function cmdHarness(opts) {
+  const port = Number(opts.port ?? 7743);
+  const server = http.createServer((req, res) => {
+    const html = fs.readFileSync(HARNESS_PATH, "utf8");
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    res.end(html);
+  });
+
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", resolve);
+  });
+  const addr = server.address();
+  console.log(`OpenTiara 2FA & Takeover Sandbox running at http://127.0.0.1:${addr.port}`);
+  console.log("Open this URL in Chrome (--remote-debugging-port=9222) for safe real-device tests.");
+
+  const shutdown = () => {
+    server.closeAllConnections?.();
+    server.close(() => process.exit(0));
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+}
+
 async function cmdStart(opts) {
   const host = String(opts.host || process.env.OPENTIARA_HOST || "127.0.0.1");
   const port = Number(opts.port ?? process.env.OPENTIARA_PORT ?? 7742);
   const cdpUrl = String(opts["cdp-url"] || process.env.OPENTIARA_CDP_URL || "http://127.0.0.1:9222");
+  const persistRuntime = !opts["no-runtime-file"] && process.env.OPENTIARA_NO_RUNTIME_FILE !== "1";
 
-  const workflows = loadWorkflowsFromDir(WORKFLOWS_DIR);
-  const vault = new BlindOtpVault();
-  const simulatorNode = new SimulatorNode();
-  const chromeCdpNode = new ChromeCdpNode({ cdpUrl });
-  const orchestrator = new TiaraOrchestrator({
-    workflows,
-    vault,
-    simulatorNode,
-    chromeCdpNode,
-  });
-
-  const tiaraServer = createTiaraServer({
-    orchestrator,
-    vault,
-    chromeCdpNode,
+  const hub = await bootHub({
     host,
     port,
+    cdpUrl,
     token: typeof opts.token === "string" ? opts.token : undefined,
+    tunnel: opts.tunnel === "cloudflare" ? "cloudflare" : null,
+    persistRuntime,
+    showQr: !opts["no-qr"],
+    log: console.log,
   });
 
-  const addr = await tiaraServer.start();
-  const cdpProbe = await chromeCdpNode.probe();
-  const displayHost = addr.host.includes(":") ? `[${addr.host}]` : addr.host;
-  const pairUrl = `http://${displayHost}:${addr.port}/?pair=${tiaraServer.token}`;
-
-  console.log("\nOpenTiara v0.1 Control Hub running (local-first, zero telemetry)\n");
-  console.log(`  Pair Pocket Deck : ${pairUrl}`);
-  console.log(`  Blind OTP Webhook: POST http://${displayHost}:${addr.port}/api/otp/webhook`);
-  console.log(
-    `  Chrome CDP Node  : ${cdpProbe.connected ? `Connected (${cdpProbe.tabs.length} tab(s) @ ${cdpUrl})` : `Not detected (${cdpUrl}) — Simulator ready`}`,
-  );
-  if (addr.host === "127.0.0.1" || addr.host === "localhost") {
-    console.log(
-      `  Cloudflare Tunnel: cloudflared tunnel --url http://${displayHost}:${addr.port}`,
-    );
-  }
   console.log("\nPress Ctrl+C to shut down cleanly.\n");
 
   const shutdown = async () => {
-    await tiaraServer.stop();
+    await hub.stop();
     process.exit(0);
   };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
+}
+
+async function cmdMcp(opts) {
+  // CRITICAL: In MCP stdio mode, stdout is strictly reserved for JSON-RPC 2.0.
+  const runtimePath = DEFAULT_RUNTIME_PATH;
+  const existing = await probeRunningHub(runtimePath);
+
+  let ownedHub = null;
+  let baseUrl;
+  let token;
+
+  if (existing) {
+    baseUrl = existing.baseUrl;
+    token = existing.token;
+    console.error(`[opentiara-mcp] Attached to running Hub at ${baseUrl}`);
+  } else {
+    const requestedPort = Number(opts.port ?? process.env.OPENTIARA_PORT ?? 0);
+    const cdpUrl = String(opts["cdp-url"] || process.env.OPENTIARA_CDP_URL || "http://127.0.0.1:9222");
+    ownedHub = await bootHub({
+      host: "127.0.0.1",
+      port: requestedPort,
+      cdpUrl,
+      tunnel: opts.tunnel === "cloudflare" ? "cloudflare" : null,
+      persistRuntime: false,
+      showQr: !opts["no-qr"],
+      log: (...msg) => console.error(...msg),
+    });
+    baseUrl = ownedHub.localBaseUrl;
+    token = ownedHub.token;
+  }
+
+  async function callHub(method, endpoint, body = null) {
+    const res = await fetch(`${baseUrl}${endpoint}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(data.error || `HTTP ${res.status}`);
+      err.code = data.code || "HUB_ERROR";
+      throw err;
+    }
+    return data;
+  }
+
+  const bridge = createMcpBridge({
+    executeTool: async (name, args) => {
+      if (name === "tiara_status") {
+        const status = await callHub("GET", "/api/status");
+        return {
+          ok: status.ok,
+          cdpConnected: Boolean(status.cdp?.connected),
+          cdpTabs: (status.cdp?.tabs || []).map((t) => ({ title: t.title, url: t.url })),
+          activeHandoffs: (status.handoffs || []).map((h) => ({
+            id: h.id,
+            kind: h.kind,
+            agent: h.agent,
+            status: h.status,
+            origin: h.origin,
+          })),
+        };
+      }
+
+      const kindMap = {
+        tiara_request_blind_otp: "blind_otp",
+        tiara_request_blind_fill: "blind_fill",
+        tiara_request_approval: "approval",
+        tiara_request_takeover: "takeover",
+      };
+      const kind = kindMap[name];
+      const payload = { kind, wait: true, ...args };
+      const data = await callHub("POST", "/api/handoffs", payload);
+      return data.result;
+    },
+  });
+
+  bridge.start();
+
+  const cleanup = async () => {
+    bridge.stop();
+    if (ownedHub) await ownedHub.stop();
+    process.exit(0);
+  };
+
+  process.stdin.on("end", () => void cleanup());
+  process.on("SIGINT", () => void cleanup());
+  process.on("SIGTERM", () => void cleanup());
 }
 
 async function main() {
@@ -132,6 +370,10 @@ async function main() {
     await cmdValidate();
   } else if (command === "cdp-tabs") {
     await cmdCdpTabs(String(args["cdp-url"] || "http://127.0.0.1:9222"));
+  } else if (command === "harness") {
+    await cmdHarness(args);
+  } else if (command === "mcp") {
+    await cmdMcp(args);
   } else if (command === "start") {
     await cmdStart(args);
   } else {

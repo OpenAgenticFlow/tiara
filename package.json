@@ -1,7 +1,7 @@
 {
   "name": "opentiara",
-  "version": "0.1.0",
-  "description": "Local-first cross-device remote control plane, blind OTP broker, and HITL firewall over Computer Use and live Chrome nodes.",
+  "version": "0.2.0",
+  "description": "Open-source Human Sidecar (MCP) for Computer-Use and Coding Agents — Zero-Knowledge Blind SMS OTP, 5-second Mobile Live Takeover, and hardcoded PAUSED_FOR_HUMAN.",
   "type": "module",
   "license": "Apache-2.0",
   "engines": {
@@ -12,6 +12,8 @@
   },
   "scripts": {
     "start": "node src/cli.mjs start",
+    "mcp": "node src/cli.mjs mcp",
+    "harness": "node src/cli.mjs harness",
     "validate": "node src/cli.mjs validate",
     "cdp-tabs": "node src/cli.mjs cdp-tabs",
     "test": "node --test tests/*.test.mjs"

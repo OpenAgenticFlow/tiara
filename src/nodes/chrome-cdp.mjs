@@ -2,6 +2,17 @@ import { SecurityInvariantError, sanitizeScreenOutput } from "../guard/index.mjs
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
+const KEY_DEFINITIONS = {
+  Enter: { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },
+  Backspace: { key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 },
+  Tab: { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 },
+  Escape: { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 },
+  ArrowUp: { key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38 },
+  ArrowDown: { key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 },
+  ArrowLeft: { key: "ArrowLeft", code: "ArrowLeft", windowsVirtualKeyCode: 37 },
+  ArrowRight: { key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 },
+};
+
 /**
  * Ensures Chrome DevTools Protocol endpoints are strictly loopback-bound
  * so unauthenticated browser control is never exposed to a network interface.
@@ -73,6 +84,41 @@ export class ChromeCdpNode {
     }
   }
 
+  async findTabByUrl(targetUrlOrOrigin = null) {
+    const result = await this.probe();
+    if (!result.connected || result.tabs.length === 0) return null;
+
+    const candidates = result.tabs.filter(
+      (tab) => !tab.url.startsWith("devtools://") && !tab.url.startsWith("chrome-extension://"),
+    );
+    const pool = candidates.length > 0 ? candidates : result.tabs;
+
+    if (!targetUrlOrOrigin) {
+      return pool.find((t) => t.url.startsWith("http://") || t.url.startsWith("https://")) || pool[0];
+    }
+
+    let wantedOrigin = null;
+    try {
+      wantedOrigin = new URL(targetUrlOrOrigin).origin;
+    } catch {
+      // treat as substring hint
+    }
+
+    if (wantedOrigin) {
+      const exactOrigin = pool.find((tab) => {
+        try {
+          return new URL(tab.url).origin === wantedOrigin;
+        } catch {
+          return false;
+        }
+      });
+      if (exactOrigin) return exactOrigin;
+    }
+
+    const substr = pool.find((tab) => tab.url.includes(targetUrlOrOrigin));
+    return substr || null;
+  }
+
   async sendCommand(wsUrl, method, params = {}) {
     assertLoopbackCdpUrl(wsUrl);
     return new Promise((resolve, reject) => {
@@ -136,27 +182,28 @@ export class ChromeCdpNode {
   async captureScreenshot(wsUrl) {
     const result = await this.sendCommand(wsUrl, "Page.captureScreenshot", {
       format: "jpeg",
-      quality: 75,
+      quality: 72,
     });
     return `data:image/jpeg;base64,${result.data}`;
   }
 
-  async clickAt(wsUrl, x, y, viewportWidth = 1280, viewportHeight = 800) {
-    let width = viewportWidth;
-    let height = viewportHeight;
+  async #getViewportSize(wsUrl, fallbackW = 1280, fallbackH = 800) {
     try {
       const dims = await this.sendCommand(wsUrl, "Runtime.evaluate", {
         expression: "({ w: window.innerWidth || 1280, h: window.innerHeight || 800 })",
         returnByValue: true,
       });
       if (dims?.result?.value?.w && dims?.result?.value?.h) {
-        width = dims.result.value.w;
-        height = dims.result.value.h;
+        return { width: dims.result.value.w, height: dims.result.value.h };
       }
     } catch {
       // Fallback to default viewport geometry
     }
+    return { width: fallbackW, height: fallbackH };
+  }
 
+  async clickAt(wsUrl, x, y, viewportWidth = 1280, viewportHeight = 800) {
+    const { width, height } = await this.#getViewportSize(wsUrl, viewportWidth, viewportHeight);
     const px = x <= 1 ? Math.round(x * width) : Math.round(x);
     const py = y <= 1 ? Math.round(y * height) : Math.round(y);
 
@@ -175,34 +222,82 @@ export class ChromeCdpNode {
       clickCount: 1,
     });
 
-    return { clicked: true, x: px, y: py, label: `CDP (${px}, ${py})` };
+    return { clicked: true, x: px, y: py, label: `CDP click (${px}, ${py})` };
+  }
+
+  async typeText(wsUrl, text) {
+    const value = String(text ?? "");
+    if (!value) return { typed: false, length: 0 };
+    await this.sendCommand(wsUrl, "Input.insertText", { text: value });
+    return { typed: true, length: value.length };
+  }
+
+  async pressKey(wsUrl, keyName) {
+    const def = KEY_DEFINITIONS[keyName] || { key: String(keyName || "Enter") };
+    await this.sendCommand(wsUrl, "Input.dispatchKeyEvent", {
+      type: "rawKeyDown",
+      key: def.key,
+      code: def.code || def.key,
+      windowsVirtualKeyCode: def.windowsVirtualKeyCode || 0,
+      text: def.text || "",
+    });
+    await this.sendCommand(wsUrl, "Input.dispatchKeyEvent", {
+      type: "keyUp",
+      key: def.key,
+      code: def.code || def.key,
+      windowsVirtualKeyCode: def.windowsVirtualKeyCode || 0,
+    });
+    return { pressed: true, key: def.key };
+  }
+
+  async scrollAt(wsUrl, x = 0.5, y = 0.5, deltaY = 320) {
+    const { width, height } = await this.#getViewportSize(wsUrl);
+    const px = x <= 1 ? Math.round(x * width) : Math.round(x);
+    const py = y <= 1 ? Math.round(y * height) : Math.round(y);
+    const dy = Number(deltaY) || 320;
+
+    await this.sendCommand(wsUrl, "Input.dispatchMouseEvent", {
+      type: "mouseWheel",
+      x: px,
+      y: py,
+      deltaX: 0,
+      deltaY: dy,
+    });
+    return { scrolled: true, deltaY: dy };
   }
 
   /**
    * Injects a sensitive credential or OTP directly into the active DOM element
-   * without logging or returning the plaintext value.
+   * without logging or returning the plaintext value. When expectedOrigin is
+   * provided, atomically verifies location.origin inside the page first so a
+   * mid-flight redirect can never hijack secret injection.
    */
-  async injectBlindSecret(wsUrl, selector, secret) {
-    const payloadJson = JSON.stringify({ selector, secret });
+  async injectBlindSecret(wsUrl, selector, secret, expectedOrigin = null) {
+    const payloadJson = JSON.stringify({ selector, secret, expectedOrigin });
     const expression = `(() => {
-      const { selector, secret } = ${payloadJson};
+      const { selector, secret, expectedOrigin } = ${payloadJson};
+      if (expectedOrigin && location.origin !== expectedOrigin) {
+        return { injected: false, reason: "DOM_ORIGIN_MISMATCH", selector };
+      }
       const el = document.querySelector(selector);
-      if (!el) return { injected: false, selector };
+      if (!el) return { injected: false, reason: "SELECTOR_NOT_FOUND", selector };
       el.focus();
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
       if (setter) setter.call(el, secret);
       else el.value = secret;
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
-      return { injected: true, selector };
+      return { injected: true, reason: null, selector };
     })()`;
 
     const res = await this.sendCommand(wsUrl, "Runtime.evaluate", {
       expression,
       returnByValue: true,
     });
+    const value = res?.result?.value ?? {};
     return {
-      injected: Boolean(res?.result?.value?.injected),
+      injected: Boolean(value.injected),
+      reason: value.reason || null,
       selector,
     };
   }
