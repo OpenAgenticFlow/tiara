@@ -14,6 +14,7 @@ const TERMINAL_STATUSES = new Set([
   "HANDED_BACK",
   "EXPIRED",
   "KILLED",
+  "FAILED",
 ]);
 
 /**
@@ -128,6 +129,7 @@ export class HandoffQueue extends EventTarget {
       runId: ticketId,
       allowedOrigin: normalizedOrigin,
       targetSelector: selector.trim(),
+      serviceHint: ticket.serviceHint,
       ttlMs,
       onInject: async ({ selector: sel, origin: orig, code }) => {
         if (ticket.tabWsUrl) {
@@ -266,29 +268,78 @@ export class HandoffQueue extends EventTarget {
       frameTimer: null,
       onApproveFill: async ({ note }) => {
         this.#clearTimers(ctrl);
-        let secret = null;
+        let rawResult = null;
         if (typeof this.#secretResolver === "function") {
-          secret = await this.#secretResolver({
-            vaultRef: ticket.vaultRef,
-            origin: normalizedOrigin,
-          });
+          try {
+            rawResult = await this.#secretResolver({
+              vaultRef: ticket.vaultRef,
+              origin: normalizedOrigin,
+            });
+          } catch (err) {
+            rawResult = {
+              ok: false,
+              secret: null,
+              code: err?.code || "VAULT_ERROR",
+              message: err?.message || "Vault secret lookup failed.",
+              status: "missing",
+            };
+          }
         }
 
-        if (!secret) {
+        let resolved;
+        if (typeof rawResult === "string" && rawResult.length > 0) {
+          resolved = { ok: true, secret: rawResult };
+        } else if (rawResult == null || rawResult === "") {
+          resolved = {
+            ok: false,
+            secret: null,
+            code: "UNCONFIGURED",
+            status: "unconfigured",
+            message: `Approved blind-fill "${ticket.vaultRef}", but no local vault provider is configured yet.`,
+          };
+        } else if (typeof rawResult === "object") {
+          if (rawResult.ok === true && typeof rawResult.secret === "string" && rawResult.secret.length > 0) {
+            resolved = { ok: true, secret: rawResult.secret };
+          } else {
+            const errCode = rawResult.code || "KEYCHAIN_ITEM_NOT_FOUND";
+            const defaultStatus =
+              errCode === "UNSUPPORTED_PLATFORM"
+                ? "unavailable"
+                : errCode === "UNCONFIGURED"
+                  ? "unconfigured"
+                  : "missing";
+            resolved = {
+              ok: false,
+              secret: null,
+              code: errCode,
+              status: rawResult.status || defaultStatus,
+              message: rawResult.message || `No vault entry matched "${ticket.vaultRef}".`,
+            };
+          }
+        } else {
+          resolved = {
+            ok: false,
+            secret: null,
+            code: "UNCONFIGURED",
+            status: "unconfigured",
+            message: `Approved blind-fill "${ticket.vaultRef}", but no local vault provider is configured yet.`,
+          };
+        }
+
+        if (!resolved.ok) {
           ticket.status = "COMPLETED";
           ticket.decision = "approved";
           ticket.note = note || "";
+          ticket.errorCode = resolved.code;
           ticket.finishedAt = new Date().toISOString();
           ticket.updatedAt = ticket.finishedAt;
-          ticket.timeline.push(
-            this.#entry(
-              "info",
-              `Approved blind-fill "${ticket.vaultRef}", but no local vault provider is configured yet.`,
-            ),
-          );
+          ticket.durationMs = Date.now() - ctrl.startedAtMs;
+          ticket.timeline.push(this.#entry("info", resolved.message));
           this.#emit("update", ticket);
           ctrl.resolveWait?.({
-            status: "unconfigured",
+            status: resolved.status,
+            code: resolved.code,
+            message: resolved.message,
             ticketId: ticket.id,
             origin: normalizedOrigin,
             vaultRef: ticket.vaultRef,
@@ -298,49 +349,83 @@ export class HandoffQueue extends EventTarget {
           return;
         }
 
-        if (ticket.tabWsUrl) {
-          const res = await this.#chromeCdpNode.injectBlindSecret(
-            ticket.tabWsUrl,
-            ticket.selector,
-            secret,
-            normalizedOrigin,
-          );
-          if (!res.injected) {
-            throw new SecurityInvariantError(
-              `Blind fill aborted (${res.reason || "unknown"})`,
-              { code: res.reason || "DOM_INJECT_FAILED", statusCode: 409 },
-            );
-          }
-        } else {
-          await this.#simulatorNode.injectBlindSecret({
-            selector: ticket.selector,
-            origin: normalizedOrigin,
-            code: secret,
-          });
+        let secret = resolved.secret;
+        resolved.secret = null;
+        if (rawResult && typeof rawResult === "object") {
+          rawResult = null;
         }
 
-        ticket.status = "COMPLETED";
-        ticket.decision = "approved";
-        ticket.note = note || "";
-        ticket.masked = "••••••••";
-        ticket.finishedAt = new Date().toISOString();
-        ticket.updatedAt = ticket.finishedAt;
-        ticket.durationMs = Date.now() - ctrl.startedAtMs;
-        ticket.timeline.push(
-          this.#entry(
-            "success",
-            `Blind-filled "${ticket.vaultRef}" into ${normalizedOrigin} — 0 bytes exposed to LLM`,
-          ),
-        );
-        this.#emit("update", ticket);
-        ctrl.resolveWait?.({
-          status: "filled",
-          ticketId: ticket.id,
-          origin: normalizedOrigin,
-          vaultRef: ticket.vaultRef,
-          secretExposedToLlm: false,
-        });
-        ctrl.resolveWait = null;
+        try {
+          if (ticket.tabWsUrl) {
+            const res = await this.#chromeCdpNode.injectBlindSecret(
+              ticket.tabWsUrl,
+              ticket.selector,
+              secret,
+              normalizedOrigin,
+            );
+            if (!res.injected) {
+              throw new SecurityInvariantError(
+                `Blind fill aborted (${res.reason || "unknown"})`,
+                { code: res.reason || "DOM_INJECT_FAILED", statusCode: 409 },
+              );
+            }
+          } else {
+            await this.#simulatorNode.injectBlindSecret({
+              selector: ticket.selector,
+              origin: normalizedOrigin,
+              code: secret,
+            });
+          }
+
+          ticket.status = "COMPLETED";
+          ticket.decision = "approved";
+          ticket.note = note || "";
+          ticket.masked = "••••••••";
+          ticket.finishedAt = new Date().toISOString();
+          ticket.updatedAt = ticket.finishedAt;
+          ticket.durationMs = Date.now() - ctrl.startedAtMs;
+          ticket.timeline.push(
+            this.#entry(
+              "success",
+              `Blind-filled "${ticket.vaultRef}" into ${normalizedOrigin} — 0 bytes exposed to LLM`,
+            ),
+          );
+          this.#emit("update", ticket);
+          ctrl.resolveWait?.({
+            status: "filled",
+            ticketId: ticket.id,
+            origin: normalizedOrigin,
+            vaultRef: ticket.vaultRef,
+            secretExposedToLlm: false,
+          });
+          ctrl.resolveWait = null;
+        } catch (err) {
+          const errorCode = err?.code || "DOM_INJECT_FAILED";
+          const errorMessage = err?.message || "Blind fill injection failed.";
+          ticket.status = "FAILED";
+          ticket.decision = "approved";
+          ticket.note = note || "";
+          ticket.errorCode = errorCode;
+          ticket.finishedAt = new Date().toISOString();
+          ticket.updatedAt = ticket.finishedAt;
+          ticket.durationMs = Date.now() - ctrl.startedAtMs;
+          ticket.timeline.push(
+            this.#entry("danger", `Blind-fill failed (${errorCode}): ${errorMessage}`),
+          );
+          this.#emit("update", ticket);
+          ctrl.resolveWait?.({
+            status: "failed",
+            code: errorCode,
+            message: errorMessage,
+            ticketId: ticket.id,
+            origin: normalizedOrigin,
+            vaultRef: ticket.vaultRef,
+            secretExposedToLlm: false,
+          });
+          ctrl.resolveWait = null;
+        } finally {
+          secret = null;
+        }
       },
     };
 

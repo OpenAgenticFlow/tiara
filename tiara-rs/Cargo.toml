@@ -1,0 +1,22 @@
+[package]
+name = "tiara-rs"
+version = "0.3.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Pure-Rust OpenTiara Human Sidecar daemon with zeroize vault, <100 LOC guard, HTTP control plane, and HHP v0.1 MCP server."
+
+[workspace]
+members = [".", "crates/tiara-guard"]
+default-members = [".", "crates/tiara-guard"]
+
+[dependencies]
+tiara-guard = { path = "crates/tiara-guard" }
+zeroize = "1.8"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

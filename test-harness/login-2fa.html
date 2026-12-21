@@ -73,6 +73,13 @@
     </section>
 
     <section class="card">
+      <h2>0. Blind Vault Password Login (<code>input[name="password"]</code>)</h2>
+      <p>Trigger <code>tiara_request_blind_fill</code> to fill a local Keychain credential after explicit <code>PAUSED_FOR_HUMAN</code> approval.</p>
+      <input name="password" id="passwordInput" type="password" autocomplete="current-password" placeholder="Waiting for blind vault credential fill..." />
+      <div class="status" id="passwordStatus">Status: Waiting for blind vault fill</div>
+    </section>
+
+    <section class="card">
       <h2>1. Blind SMS 2FA Verification (<code>input[name="otp"]</code>)</h2>
       <p>Trigger <code>tiara_request_blind_otp</code> targeting this origin and selector <code>input[name="otp"]</code>.</p>
       <input name="otp" id="otpInput" type="password" inputmode="numeric" autocomplete="one-time-code" placeholder="Waiting for blind OTP injection..." />
@@ -101,6 +108,19 @@
 
   <script>
     document.getElementById("originBadge").textContent = "Origin: " + location.origin;
+
+    const passwordInput = document.getElementById("passwordInput");
+    const passwordStatus = document.getElementById("passwordStatus");
+    passwordInput.addEventListener("input", () => {
+      const len = passwordInput.value.length;
+      if (len >= 4) {
+        passwordStatus.className = "status ok";
+        passwordStatus.textContent = "Blind Vault verified (" + "•".repeat(Math.min(len, 12)) + " filled directly into DOM)";
+      } else {
+        passwordStatus.className = "status";
+        passwordStatus.textContent = "Status: Waiting for blind vault fill";
+      }
+    });
 
     const otpInput = document.getElementById("otpInput");
     const otpStatus = document.getElementById("otpStatus");

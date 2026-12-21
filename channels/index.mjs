@@ -1,0 +1,128 @@
+import { createNtfyChannel } from "./ntfy-push/index.mjs";
+import { createTelegramChannel } from "./telegram-hitl/index.mjs";
+
+export { createNtfyChannel, createTelegramChannel };
+
+/**
+ * Manages outbound alert channels and inbound approval loops attached to a HandoffQueue.
+ */
+export function createChannelManager({
+  handoffQueue,
+  channels = [],
+  logger = console.error,
+} = {}) {
+  const activeChannels = Array.isArray(channels) ? channels.filter(Boolean) : [];
+  let started = false;
+
+  const onTicketUpdate = (event) => {
+    const ticket = event?.detail;
+    if (!ticket) return;
+    for (const ch of activeChannels) {
+      if (typeof ch.notify !== "function") continue;
+      Promise.resolve()
+        .then(() => ch.notify(ticket))
+        .catch((err) => {
+          logger?.(`[channel:${ch.name || "unknown"}] notify failed: ${err?.message || "error"}`);
+        });
+    }
+  };
+
+  if (handoffQueue && typeof handoffQueue.addEventListener === "function") {
+    handoffQueue.addEventListener("update", onTicketUpdate);
+  }
+
+  function start() {
+    if (started) return;
+    started = true;
+    for (const ch of activeChannels) {
+      try {
+        ch.start?.();
+      } catch (err) {
+        logger?.(`[channel:${ch.name || "unknown"}] start failed: ${err?.message || "error"}`);
+      }
+    }
+  }
+
+  async function stop() {
+    started = false;
+    if (handoffQueue && typeof handoffQueue.removeEventListener === "function") {
+      handoffQueue.removeEventListener("update", onTicketUpdate);
+    }
+    for (const ch of activeChannels) {
+      try {
+        await ch.stop?.();
+      } catch (err) {
+        logger?.(`[channel:${ch.name || "unknown"}] stop failed: ${err?.message || "error"}`);
+      }
+    }
+  }
+
+  function getChannel(name) {
+    return activeChannels.find((ch) => ch.name === name) || null;
+  }
+
+  function listChannels() {
+    return [...activeChannels];
+  }
+
+  return {
+    start,
+    stop,
+    getChannel,
+    listChannels,
+  };
+}
+
+/**
+ * Instantiates configured ntfy and Telegram channels from environment variables.
+ */
+export function createChannelsFromEnv({
+  handoffQueue,
+  publicUrl = null,
+  callbackSecret = null,
+  fetchFn = fetch,
+  env = process.env,
+  logger = console.error,
+} = {}) {
+  const channels = [];
+  const resolvedSecret = callbackSecret ?? env.OPENTIARA_CALLBACK_SECRET ?? null;
+
+  const ntfyTopic = String(env.OPENTIARA_NTFY_TOPIC || "").trim();
+  if (ntfyTopic) {
+    channels.push(
+      createNtfyChannel({
+        serverUrl: env.OPENTIARA_NTFY_URL || "https://ntfy.sh",
+        topic: ntfyTopic,
+        token: env.OPENTIARA_NTFY_TOKEN || null,
+        priority: env.OPENTIARA_NTFY_PRIORITY ? Number(env.OPENTIARA_NTFY_PRIORITY) : 4,
+        publicUrl,
+        callbackSecret: resolvedSecret,
+        fetchFn,
+        handoffQueue,
+      }),
+    );
+  }
+
+  const tgToken = String(env.OPENTIARA_TELEGRAM_BOT_TOKEN || "").trim();
+  const tgChatId = String(env.OPENTIARA_TELEGRAM_CHAT_ID || "").trim();
+  if (tgToken && tgChatId) {
+    channels.push(
+      createTelegramChannel({
+        botToken: tgToken,
+        allowedChatId: tgChatId,
+        apiBaseUrl: env.OPENTIARA_TELEGRAM_API_URL || "https://api.telegram.org",
+        publicUrl,
+        callbackSecret: resolvedSecret,
+        fetchFn,
+        handoffQueue,
+        logger,
+      }),
+    );
+  }
+
+  return createChannelManager({
+    handoffQueue,
+    channels,
+    logger,
+  });
+}

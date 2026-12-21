@@ -75,6 +75,10 @@
     .ticket-card {
       border-radius: 14px; padding: 14px; border: 1.5px solid var(--border); background: #F8FAFC;
     }
+    .ticket-card.focused-ticket {
+      border-color: var(--indigo);
+      box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.25);
+    }
     .ticket-card.AWAITING_OTP { background: #ECFEFF; border-color: #06B6D4; }
     .ticket-card.PAUSED_FOR_HUMAN { background: #FFFBEB; border-color: #F59E0B; }
     .ticket-card.LIVE_TAKEOVER { background: #F5F3FF; border-color: #8B5CF6; }
@@ -117,6 +121,12 @@
       border-color: var(--violet); box-shadow: 0 0 0 4px rgba(124, 58, 237, 0.16); cursor: crosshair;
     }
     .viewport-wrap img { display: block; width: 100%; height: auto; user-select: none; }
+    .tap-ripple {
+      position: absolute; width: 28px; height: 28px; margin-left: -14px; margin-top: -14px;
+      border-radius: 999px; border: 3px solid #7C3AED; background: rgba(124, 58, 237, 0.25);
+      pointer-events: none; animation: tiaraTap 0.45s ease-out forwards;
+    }
+    @keyframes tiaraTap { from { transform: scale(0.5); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
     .steps-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
     .step-pill {
       font-size: 11.5px; font-weight: 600; padding: 5px 10px; border-radius: 8px;
@@ -202,7 +212,19 @@
       handoffs: new Map(),
       activeRunId: null,
       cdp: { connected: false, tabs: [] },
+      lastScrolledTicketId: null,
     };
+
+    function getHashTicketId() {
+      const hash = String(window.location.hash || "");
+      const match = hash.match(/^#ticket=([^&]+)/);
+      if (!match) return null;
+      try {
+        return decodeURIComponent(match[1]);
+      } catch {
+        return match[1];
+      }
+    }
 
     const inboxListEl = document.getElementById("inboxList");
     const inboxPillEl = document.getElementById("inboxPill");
@@ -275,10 +297,51 @@
         return;
       }
 
+      const focusedTicketId = getHashTicketId();
+      const visibleTickets = tickets.slice(0, 8);
+      if (
+        focusedTicketId &&
+        state.handoffs.has(focusedTicketId) &&
+        !visibleTickets.some((t) => t.id === focusedTicketId)
+      ) {
+        visibleTickets.unshift(state.handoffs.get(focusedTicketId));
+      }
+
+      // Fast-path in-place update: avoid destroying DOM/inputs during 400ms LIVE_TAKEOVER frame ticks
+      const nextSignature = visibleTickets.map((t) => `${t.id}:${t.status}`).join("|");
+      if (state.lastInboxSignature === nextSignature && inboxListEl.children.length === visibleTickets.length) {
+        for (const ticket of visibleTickets) {
+          if (ticket.status === "LIVE_TAKEOVER") {
+            const img = inboxListEl.querySelector(`img[data-h-viewport="${CSS.escape(ticket.id)}"]`);
+            if (img && ticket.viewport && img.src !== ticket.viewport) {
+              img.src = ticket.viewport;
+            }
+            const countEl = inboxListEl.querySelector(`[data-h-actions-count="${CSS.escape(ticket.id)}"]`);
+            if (countEl) countEl.textContent = String(ticket.actionsPerformed || 0);
+          }
+        }
+        return;
+      }
+
+      // Preserve in-progress mobile input values & focus across full re-renders
+      const savedInputs = new Map();
+      const activeId = document.activeElement?.id || null;
+      const activeSelStart = document.activeElement?.selectionStart ?? null;
+      const activeSelEnd = document.activeElement?.selectionEnd ?? null;
+      for (const inp of inboxListEl.querySelectorAll("input[id^='type-'], input[id^='otp-']")) {
+        if (inp.value) savedInputs.set(inp.id, inp.value);
+      }
+
+      state.lastInboxSignature = nextSignature;
       inboxListEl.innerHTML = "";
-      for (const ticket of tickets.slice(0, 8)) {
+      let focusedCardEl = null;
+      for (const ticket of visibleTickets) {
         const card = document.createElement("div");
-        card.className = `ticket-card ${ticket.status}`;
+        const isFocused = focusedTicketId && ticket.id === focusedTicketId;
+        card.id = `ticket-${ticket.id}`;
+        card.dataset.ticketId = ticket.id;
+        card.className = `ticket-card ${ticket.status}${isFocused ? " focused-ticket" : ""}`;
+        if (isFocused) focusedCardEl = card;
 
         let bodyHtml = `<div class="ticket-head">
           <div><span class="agent-tag">${escapeHtml(ticket.agent)}</span> <strong style="margin-left:6px;font-size:13.5px;">${escapeHtml(ticket.summary || ticket.action)}</strong></div>
@@ -304,7 +367,7 @@
             </div>`;
         } else if (ticket.status === "LIVE_TAKEOVER") {
           bodyHtml += `
-            <p style="margin:0 0 8px;font-size:12.5px;">Tap anywhere on the mirrored screen below (${ticket.actionsPerformed} action(s) performed), type if needed, then tap <strong>Hand Back to Agent</strong>.</p>
+            <p style="margin:0 0 8px;font-size:12.5px;">Tap anywhere on the mirrored screen below (<span data-h-actions-count="${escapeHtml(ticket.id)}">${ticket.actionsPerformed}</span> action(s) performed), type if needed, then tap <strong>Hand Back to Agent</strong>.</p>
             ${ticket.viewport ? `<div class="viewport-wrap takeover-active"><img data-h-viewport="${ticket.id}" src="${ticket.viewport}" alt="Live Takeover Mirror" /></div>` : ""}
             <div class="takeover-bar">
               <input class="text-input" id="type-${ticket.id}" type="text" placeholder="Type text to send to focused input..." />
@@ -384,6 +447,15 @@
           const rect = img.getBoundingClientRect();
           const x = (event.clientX - rect.left) / rect.width;
           const y = (event.clientY - rect.top) / rect.height;
+          const wrap = img.parentElement;
+          if (wrap) {
+            const dot = document.createElement("span");
+            dot.className = "tap-ripple";
+            dot.style.left = `${(x * 100).toFixed(2)}%`;
+            dot.style.top = `${(y * 100).toFixed(2)}%`;
+            wrap.appendChild(dot);
+            setTimeout(() => dot.remove(), 480);
+          }
           await api(`/api/handoffs/${id}/takeover/action`, {
             method: "POST",
             body: JSON.stringify({ type: "click", x, y }),
@@ -424,6 +496,25 @@
       for (const btn of inboxListEl.querySelectorAll("[data-h-handback]")) {
         btn.onclick = () =>
           api(`/api/handoffs/${btn.dataset.hHandback}/takeover/handback`, { method: "POST" });
+      }
+
+      for (const [id, val] of savedInputs.entries()) {
+        const el = document.getElementById(id);
+        if (el) el.value = val;
+      }
+      if (activeId) {
+        const el = document.getElementById(activeId);
+        if (el) {
+          el.focus();
+          if (typeof activeSelStart === "number" && typeof activeSelEnd === "number") {
+            try { el.setSelectionRange(activeSelStart, activeSelEnd); } catch {}
+          }
+        }
+      }
+
+      if (focusedCardEl && state.lastScrolledTicketId !== focusedTicketId) {
+        state.lastScrolledTicketId = focusedTicketId;
+        focusedCardEl.scrollIntoView({ behavior: "smooth", block: "center" });
       }
     }
 
@@ -617,6 +708,11 @@
         setTimeout(connectEvents, 2000);
       };
     }
+
+    window.addEventListener("hashchange", () => {
+      state.lastScrolledTicketId = null;
+      renderInbox();
+    });
 
     loadStatus().then(connectEvents);
   </script>

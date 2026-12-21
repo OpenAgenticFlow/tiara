@@ -325,6 +325,7 @@ export class TiaraOrchestrator extends EventTarget {
       allowedOrigin: step.origin,
       originAllowlist: workflow.auth_bridge.otp_origin_allowlist || [],
       targetSelector: step.selector,
+      serviceHint: step.title || workflow.metadata.name || "",
       onInject: async ({ selector, origin, code }) => {
         if (run.mode === "chrome_cdp" && run.tabWsUrl) {
           await this.#chromeCdpNode.injectBlindSecret(run.tabWsUrl, selector, code);

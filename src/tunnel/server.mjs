@@ -69,13 +69,68 @@ function parseCookies(cookieHeader) {
   return cookies;
 }
 
-function extractAuthToken(req) {
+function extractBearerToken(req) {
   const authHeader = req.headers.authorization;
   if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
     return authHeader.slice(7).trim();
   }
+  return "";
+}
+
+function extractSessionCookie(req) {
   const cookies = parseCookies(req.headers.cookie);
   return cookies.tiara_session || "";
+}
+
+function isHttpsRequest(req) {
+  if (req.socket?.encrypted) return true;
+  const xfp = String(req.headers["x-forwarded-proto"] || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  return xfp === "https";
+}
+
+function buildSessionCookie(sessionToken, req) {
+  const secureFlag = isHttpsRequest(req) ? "; Secure" : "";
+  return `tiara_session=${encodeURIComponent(sessionToken)}; HttpOnly; SameSite=Lax; Path=/${secureFlag}`;
+}
+
+function buildClearCookie(req) {
+  const secureFlag = isHttpsRequest(req) ? "; Secure" : "";
+  return `tiara_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureFlag}`;
+}
+
+function assertSameOriginForCookieMutation(req) {
+  if (req.method === "GET" || req.method === "HEAD") return;
+  const secFetchSite = String(req.headers["sec-fetch-site"] || "")
+    .trim()
+    .toLowerCase();
+  if (secFetchSite === "cross-site") {
+    throw new SecurityInvariantError("Cross-site cookie-authenticated mutation blocked.", {
+      code: "CSRF_CROSS_SITE",
+      statusCode: 403,
+    });
+  }
+  const originHeader = req.headers.origin;
+  if (typeof originHeader === "string" && originHeader.trim().length > 0) {
+    let parsedOrigin;
+    try {
+      parsedOrigin = new URL(originHeader.trim());
+    } catch {
+      throw new SecurityInvariantError("Malformed Origin header on cookie-authenticated request.", {
+        code: "CSRF_ORIGIN_MISMATCH",
+        statusCode: 403,
+      });
+    }
+    const requestHost = String(req.headers.host || "").trim().toLowerCase();
+    if (!requestHost || parsedOrigin.host.toLowerCase() !== requestHost) {
+      throw new SecurityInvariantError(
+        `Cross-origin cookie mutation blocked (Origin ${parsedOrigin.host} != Host ${requestHost}).`,
+        { code: "CSRF_ORIGIN_MISMATCH", statusCode: 403 },
+      );
+    }
+  }
 }
 
 function applySecurityHeaders(res) {
@@ -205,11 +260,13 @@ export function createTiaraServer({
   handoffQueue = null,
   vault,
   chromeCdpNode,
+  ntfyChannel = null,
   host = "127.0.0.1",
   port = 7742,
   token = crypto.randomBytes(24).toString("base64url"),
 } = {}) {
   const safeHost = assertSafeBindHost(host);
+  let activeNtfyChannel = ntfyChannel;
   const activeHandoffQueue =
     handoffQueue ||
     new HandoffQueue({
@@ -220,6 +277,45 @@ export function createTiaraServer({
 
   const sseClients = new Set();
   const failedPairAttempts = new Map();
+  const sessionTokens = new Set();
+  const MAX_ACTIVE_SESSIONS = 32;
+
+  function mintSessionToken() {
+    const minted = crypto.randomBytes(32).toString("base64url");
+    if (sessionTokens.size >= MAX_ACTIVE_SESSIONS) {
+      const oldest = sessionTokens.values().next().value;
+      if (oldest) sessionTokens.delete(oldest);
+    }
+    sessionTokens.add(minted);
+    return minted;
+  }
+
+  function isBearerAuthorized(req) {
+    const bearer = extractBearerToken(req);
+    return isTokenValid(bearer, token);
+  }
+
+  function findMatchingSessionToken(candidate) {
+    if (typeof candidate !== "string" || candidate.length === 0 || sessionTokens.size === 0) {
+      return null;
+    }
+    const candidateDigest = sha256Digest(candidate);
+    let matched = null;
+    for (const active of sessionTokens) {
+      if (crypto.timingSafeEqual(candidateDigest, sha256Digest(active))) {
+        matched = active;
+      }
+    }
+    return matched;
+  }
+
+  function isSessionCookieAuthorized(req) {
+    return findMatchingSessionToken(extractSessionCookie(req)) !== null;
+  }
+
+  function isAuthorized(req) {
+    return isBearerAuthorized(req) || isSessionCookieAuthorized(req);
+  }
 
   function getClientKey(req) {
     return req.socket?.remoteAddress || "local";
@@ -320,12 +416,45 @@ export function createTiaraServer({
           return sendJson(res, 401, { error: "Invalid pairing token" });
         }
         clearFailedPair(req);
+        const sessionToken = mintSessionToken();
         return sendJson(
           res,
           200,
           { ok: true },
           {
-            "Set-Cookie": `tiara_session=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/`,
+            "Set-Cookie": buildSessionCookie(sessionToken, req),
+          },
+        );
+      }
+
+      if (req.method === "POST" && pathname === "/auth/logout") {
+        const matched = findMatchingSessionToken(extractSessionCookie(req));
+        if (matched) sessionTokens.delete(matched);
+        return sendJson(
+          res,
+          200,
+          { ok: true },
+          {
+            "Set-Cookie": buildClearCookie(req),
+          },
+        );
+      }
+
+      if (req.method === "POST" && pathname === "/auth/revoke-sessions") {
+        const bearerOk = isBearerAuthorized(req);
+        const cookieOk = !bearerOk && isSessionCookieAuthorized(req);
+        if (!bearerOk && !cookieOk) {
+          return sendJson(res, 401, { error: "Unauthorized" });
+        }
+        if (cookieOk) assertSameOriginForCookieMutation(req);
+        const revoked = sessionTokens.size;
+        sessionTokens.clear();
+        return sendJson(
+          res,
+          200,
+          { ok: true, revoked },
+          {
+            "Set-Cookie": buildClearCookie(req),
           },
         );
       }
@@ -347,17 +476,17 @@ export function createTiaraServer({
             return;
           }
           clearFailedPair(req);
+          const sessionToken = mintSessionToken();
           applySecurityHeaders(res);
           res.writeHead(302, {
             Location: "/",
-            "Set-Cookie": `tiara_session=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/`,
+            "Set-Cookie": buildSessionCookie(sessionToken, req),
           });
           res.end();
           return;
         }
 
-        const cookieToken = extractAuthToken(req);
-        if (!isTokenValid(cookieToken, token)) {
+        if (!isAuthorized(req)) {
           applySecurityHeaders(res);
           res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
           res.end(renderPairingLockHtml());
@@ -371,10 +500,30 @@ export function createTiaraServer({
         return;
       }
 
+      if (req.method === "POST" && pathname === "/api/channels/ntfy/action") {
+        if (!activeNtfyChannel) {
+          return sendJson(res, 404, {
+            error: "ntfy channel is not configured",
+            code: "NTFY_NOT_CONFIGURED",
+          });
+        }
+        const body = await readJsonBody(req);
+        const result = await activeNtfyChannel.verifyAndHandleAction(body);
+        return sendJson(res, result.statusCode || (result.ok ? 200 : 403), result);
+      }
+
       if (pathname.startsWith("/api/")) {
-        const providedToken = extractAuthToken(req);
-        if (!isTokenValid(providedToken, token)) {
+        const bearerOk = isBearerAuthorized(req);
+        const cookieOk = !bearerOk && isSessionCookieAuthorized(req);
+        if (!bearerOk && !cookieOk) {
           return sendJson(res, 401, { error: "Unauthorized" });
+        }
+        if (cookieOk) {
+          assertSameOriginForCookieMutation(req);
+        }
+
+        if (req.method === "GET" && pathname === "/api/otp/challenges") {
+          return sendJson(res, 200, { challenges: vault.listActiveChallenges() });
         }
 
         if (req.method === "GET" && pathname === "/api/status") {
@@ -597,6 +746,9 @@ export function createTiaraServer({
     token,
     host: safeHost,
     handoffQueue: activeHandoffQueue,
+    setNtfyChannel(channel) {
+      activeNtfyChannel = channel || null;
+    },
     start() {
       return new Promise((resolve, reject) => {
         const onError = (err) => reject(err);

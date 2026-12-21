@@ -17,6 +17,7 @@ build/
 
 # Rust
 target/
+tiara-rs/target/
 
 # Mobile
 *.apk
@@ -26,6 +27,7 @@ target/
 *.keystore
 local.properties
 .gradle/
+mobile/android/.gradle/
 mobile/android/build/
 mobile/android/app/build/
 DerivedData/
@@ -44,6 +46,7 @@ credentials.json
 *service-account*.json
 .opentiara/
 runtime.json
+screenshots/
 
 # OS & Editors
 .DS_Store

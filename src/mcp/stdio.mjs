@@ -90,7 +90,7 @@ export function createMcpBridge({
   executeTool,
   input = process.stdin,
   output = process.stdout,
-  serverVersion = "0.2.0",
+  serverVersion = "0.3.0",
 } = {}) {
   if (typeof executeTool !== "function") {
     throw new Error("createMcpBridge requires an executeTool(name, args) function.");

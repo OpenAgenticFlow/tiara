@@ -82,14 +82,77 @@ test("E2E server enforces auth, blind OTP isolation (zero SSE/state leak), takeo
     });
     assert.equal(unauthOtp.status, 401);
 
-    // 2. Pairing link sets HttpOnly SameSite=Strict cookie
+    // 2. Pairing link mints a rotatable session cookie (distinct from pairing token) with SameSite=Lax
     const pairRes = await fetch(`${baseUrl}/?pair=test-pair-secret-token`, {
       redirect: "manual",
     });
     assert.equal(pairRes.status, 302);
     const setCookie = pairRes.headers.get("set-cookie") || "";
-    assert.equal(setCookie.includes("tiara_session=test-pair-secret-token"), true);
+    const cookieMatch = setCookie.match(/tiara_session=([^;]+)/);
+    assert.ok(cookieMatch, "Expected tiara_session cookie");
+    const mintedSession = decodeURIComponent(cookieMatch[1]);
+    assert.notEqual(mintedSession, "test-pair-secret-token", "Session cookie must be distinct from pairing token");
     assert.equal(setCookie.includes("HttpOnly"), true);
+    assert.equal(setCookie.includes("SameSite=Lax"), true);
+    assert.equal(setCookie.includes("Secure"), false, "Plain HTTP loopback should not set Secure flag");
+
+    // 2b. HTTPS proxy header (Cloudflare Tunnel / Tailscale Serve) sets Secure flag
+    const httpsPairRes = await fetch(`${baseUrl}/auth/pair`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Forwarded-Proto": "https",
+      },
+      body: JSON.stringify({ token: "test-pair-secret-token" }),
+    });
+    assert.equal(httpsPairRes.status, 200);
+    const httpsCookie = httpsPairRes.headers.get("set-cookie") || "";
+    assert.equal(httpsCookie.includes("Secure"), true, "HTTPS pairing must set Secure cookie attribute");
+    assert.equal(httpsCookie.includes("SameSite=Lax"), true);
+
+    // 2c. Minted session cookie opens authenticated Pocket Inbox (not lock screen) & blocks cross-origin CSRF POST
+    const inboxRes = await fetch(`${baseUrl}/`, {
+      headers: { Cookie: `tiara_session=${encodeURIComponent(mintedSession)}` },
+    });
+    assert.equal(inboxRes.status, 200);
+    const inboxHtml = await inboxRes.text();
+    assert.equal(inboxHtml.includes("Pocket Inbox"), true);
+    assert.equal(inboxHtml.includes("Paste pairing token"), false);
+
+    const csrfBlocked = await fetch(`${baseUrl}/api/kill-all`, {
+      method: "POST",
+      headers: {
+        Cookie: `tiara_session=${encodeURIComponent(mintedSession)}`,
+        Origin: "https://evil.example.com",
+      },
+    });
+    assert.equal(csrfBlocked.status, 403);
+    const csrfJson = await csrfBlocked.json();
+    assert.equal(csrfJson.code, "CSRF_ORIGIN_MISMATCH");
+
+    // 2d. Raw pairing token cannot be forged as a session cookie, and logout revokes the minted session
+    const forgedCookieRes = await fetch(`${baseUrl}/api/status`, {
+      headers: { Cookie: "tiara_session=test-pair-secret-token" },
+    });
+    assert.equal(forgedCookieRes.status, 401);
+
+    const logoutRes = await fetch(`${baseUrl}/auth/logout`, {
+      method: "POST",
+      headers: { Cookie: `tiara_session=${encodeURIComponent(mintedSession)}` },
+    });
+    assert.equal(logoutRes.status, 200);
+    const afterLogout = await fetch(`${baseUrl}/api/status`, {
+      headers: { Cookie: `tiara_session=${encodeURIComponent(mintedSession)}` },
+    });
+    assert.equal(afterLogout.status, 401);
+
+    // 2e. Active OTP challenges discovery endpoint returns empty list when idle
+    const emptyChallengesRes = await fetch(`${baseUrl}/api/otp/challenges`, {
+      headers: { Authorization: `Bearer ${serverObj.token}` },
+    });
+    assert.equal(emptyChallengesRes.status, 200);
+    const emptyChallenges = await emptyChallengesRes.json();
+    assert.deepEqual(emptyChallenges.challenges, []);
 
     // 3. Connect SSE stream and capture every emitted byte to assert zero plaintext OTP leakage
     const sseRes = await fetch(`${baseUrl}/api/events`, {

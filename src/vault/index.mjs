@@ -70,6 +70,7 @@ export class BlindOtpVault {
     allowedOrigin,
     originAllowlist = [],
     targetSelector,
+    serviceHint = "",
     ttlMs = 120_000,
     onInject,
   }) {
@@ -103,11 +104,14 @@ export class BlindOtpVault {
       }
     }
 
+    const now = Date.now();
     const challenge = {
       runId,
       allowedOrigin: normalizedOrigin,
       targetSelector: targetSelector.trim(),
-      expiresAt: Date.now() + ttlMs,
+      serviceHint: String(serviceHint || "").trim(),
+      createdAt: now,
+      expiresAt: now + ttlMs,
       consumed: false,
       onInject,
     };
@@ -218,6 +222,8 @@ export class BlindOtpVault {
       runId: challenge.runId,
       allowedOrigin: challenge.allowedOrigin,
       targetSelector: challenge.targetSelector,
+      serviceHint: challenge.serviceHint || "",
+      createdAt: challenge.createdAt || 0,
       expiresAt: challenge.expiresAt,
     };
   }

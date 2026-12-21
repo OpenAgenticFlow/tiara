@@ -1,0 +1,8 @@
+[package]
+name = "tiara-guard"
+version = "0.3.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Hardcoded <100 LOC HITL, bind-host, CDP loopback, and untrusted output guard for OpenTiara."
+
+[dependencies]

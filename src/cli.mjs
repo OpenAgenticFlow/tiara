@@ -13,12 +13,16 @@ import { startCloudflareTunnel } from "./tunnel/cloudflare.mjs";
 import { renderTerminalQr } from "./tunnel/qr.mjs";
 import { createTiaraServer } from "./tunnel/server.mjs";
 import { BlindOtpVault } from "./vault/index.mjs";
+import { createChannelsFromEnv } from "../channels/index.mjs";
+import { createImessageOtpProvider } from "../providers/otp-imessage-macos/index.mjs";
+import { createKeychainSecretResolver } from "../providers/vault-keychain-macos/index.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 const WORKFLOWS_DIR = path.join(REPO_ROOT, "workflows");
 const HARNESS_PATH = path.join(REPO_ROOT, "test-harness/login-2fa.html");
-const DEFAULT_RUNTIME_PATH = path.join(os.homedir(), ".opentiara/runtime.json");
+const DEFAULT_RUNTIME_PATH =
+  process.env.OPENTIARA_RUNTIME_PATH || path.join(os.homedir(), ".opentiara/runtime.json");
 
 function parseArgs(argv) {
   const args = { _: [] };
@@ -43,11 +47,11 @@ function parseArgs(argv) {
 }
 
 function printHelp() {
-  console.log(`OpenTiara v0.2 CLI — Open-Source Human Sidecar (MCP) & Pocket Inbox
+  console.log(`OpenTiara v0.3 CLI — Open-Source Human Sidecar (MCP) & Pocket Inbox
 
 Usage:
-  opentiara start   [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--tunnel cloudflare] [--no-qr]
-  opentiara mcp     [--port 7742] [--cdp-url http://127.0.0.1:9222] [--tunnel cloudflare] [--no-qr]
+  opentiara start   [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--tunnel cloudflare] [--imessage-otp] [--no-qr]
+  opentiara mcp     [--port 7742] [--cdp-url http://127.0.0.1:9222] [--tunnel cloudflare] [--imessage-otp] [--no-qr]
   opentiara harness [--port 7743]
   opentiara validate
   opentiara cdp-tabs [--cdp-url http://127.0.0.1:9222]
@@ -87,12 +91,16 @@ async function probeRunningHub(runtimePath) {
   }
 }
 
-async function bootHub({
+export async function bootHub({
   host = "127.0.0.1",
   port = 7742,
   cdpUrl = "http://127.0.0.1:9222",
   token = undefined,
   tunnel = null,
+  secretResolver = createKeychainSecretResolver(),
+  imessageOtp = process.env.OPENTIARA_IMESSAGE_OTP === "1",
+  callbackSecret = process.env.OPENTIARA_CALLBACK_SECRET || null,
+  env = process.env,
   persistRuntime = true,
   runtimePath = DEFAULT_RUNTIME_PATH,
   log = console.log,
@@ -112,6 +120,7 @@ async function bootHub({
     vault,
     simulatorNode,
     chromeCdpNode,
+    secretResolver,
   });
 
   const tiaraServer = createTiaraServer({
@@ -129,12 +138,35 @@ async function bootHub({
   const displayHost = addr.host.includes(":") ? `[${addr.host}]` : addr.host;
   const localBaseUrl = `http://${displayHost}:${addr.port}`;
   let tunnelHandle = null;
-  let publicUrl = null;
+  let publicUrl = env.OPENTIARA_PUBLIC_URL || null;
 
   if (tunnel === "cloudflare") {
     log("Starting outbound Cloudflare Quick Tunnel (cloudflared)...");
     tunnelHandle = await startCloudflareTunnel({ host: addr.host, port: addr.port });
     publicUrl = tunnelHandle.publicUrl;
+  }
+
+  const channelManager = createChannelsFromEnv({
+    handoffQueue,
+    publicUrl,
+    callbackSecret,
+    env,
+    logger: (...msg) => console.error(...msg),
+  });
+  const ntfyChannel = channelManager.getChannel("ntfy");
+  if (ntfyChannel) {
+    tiaraServer.setNtfyChannel(ntfyChannel);
+  }
+  channelManager.start();
+
+  let imessageProvider = null;
+  if (imessageOtp) {
+    imessageProvider = createImessageOtpProvider({
+      vault,
+      handoffQueue,
+      logger: (...msg) => console.error(...msg),
+    });
+    imessageProvider.start();
   }
 
   const pairBase = publicUrl || localBaseUrl;
@@ -150,7 +182,7 @@ async function bootHub({
     });
   }
 
-  log("\nOpenTiara v0.2 Human Sidecar running (local-first, zero telemetry)\n");
+  log("\nOpenTiara v0.3 Human Sidecar running (local-first, zero telemetry)\n");
   log(`  Pair Pocket Inbox : ${pairUrl}`);
   log(`  Local Control Hub : ${localBaseUrl}`);
   if (publicUrl) {
@@ -162,6 +194,13 @@ async function bootHub({
   log(
     `  Chrome CDP Node   : ${cdpProbe.connected ? `Connected (${cdpProbe.tabs.length} tab(s) @ ${cdpUrl})` : `Not detected (${cdpUrl}) — Simulator ready`}`,
   );
+  if (imessageProvider) {
+    log(`  iMessage OTP      : Active (macOS chat.db scoped reader)`);
+  }
+  const activeChannelNames = channelManager.listChannels().map((ch) => ch.name);
+  if (activeChannelNames.length > 0) {
+    log(`  Push Channels     : ${activeChannelNames.join(", ")}`);
+  }
 
   if (showQr) {
     try {
@@ -176,10 +215,14 @@ async function bootHub({
     tiaraServer,
     handoffQueue,
     chromeCdpNode,
+    channelManager,
+    imessageProvider,
     localBaseUrl,
     publicUrl,
     token: tiaraServer.token,
     async stop() {
+      imessageProvider?.stop();
+      await channelManager?.stop();
       tunnelHandle?.stop();
       if (persistRuntime) removeOwnRuntimeFile(runtimePath);
       await tiaraServer.stop();
@@ -252,6 +295,7 @@ async function cmdStart(opts) {
     cdpUrl,
     token: typeof opts.token === "string" ? opts.token : undefined,
     tunnel: opts.tunnel === "cloudflare" ? "cloudflare" : null,
+    imessageOtp: Boolean(opts["imessage-otp"] || process.env.OPENTIARA_IMESSAGE_OTP === "1"),
     persistRuntime,
     showQr: !opts["no-qr"],
     log: console.log,
@@ -288,6 +332,7 @@ async function cmdMcp(opts) {
       port: requestedPort,
       cdpUrl,
       tunnel: opts.tunnel === "cloudflare" ? "cloudflare" : null,
+      imessageOtp: Boolean(opts["imessage-otp"] || process.env.OPENTIARA_IMESSAGE_OTP === "1"),
       persistRuntime: false,
       showQr: !opts["no-qr"],
       log: (...msg) => console.error(...msg),
@@ -315,6 +360,7 @@ async function cmdMcp(opts) {
   }
 
   const bridge = createMcpBridge({
+    serverVersion: "0.3.0",
     executeTool: async (name, args) => {
       if (name === "tiara_status") {
         const status = await callHub("GET", "/api/status");
@@ -383,7 +429,19 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(`Error: ${err.message}`);
-  process.exit(1);
-});
+const isDirectExecution =
+  typeof process.argv[1] === "string" &&
+  (() => {
+    try {
+      return fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+    } catch {
+      return false;
+    }
+  })();
+
+if (isDirectExecution) {
+  main().catch((err) => {
+    console.error(`Error: ${err.message}`);
+    process.exit(1);
+  });
+}

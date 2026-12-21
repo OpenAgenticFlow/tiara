@@ -1,0 +1,765 @@
+use crate::vault::{generate_token, HandoffStore, HandoffTicket, VaultError};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::hint::black_box;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+use tiara_guard::assert_safe_bind_host;
+
+pub const MAX_JSON_BODY_BYTES: usize = 64 * 1024;
+const MAX_FAILED_PAIR_ATTEMPTS: u32 = 10;
+const PAIR_RATE_WINDOW: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Clone)]
+pub struct ServerConfig {
+    pub host: String,
+    pub port: u16,
+    pub token: String,
+}
+
+impl Default for ServerConfig {
+    fn default() -> Self {
+        Self {
+            host: "127.0.0.1".to_string(),
+            port: 7742,
+            token: generate_token(),
+        }
+    }
+}
+
+pub struct ServerHandle {
+    addr: SocketAddr,
+    host: String,
+    token: String,
+    store: HandoffStore,
+    stop: Arc<AtomicBool>,
+    join: Option<JoinHandle<()>>,
+}
+
+impl ServerHandle {
+    pub fn addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
+    pub fn store(&self) -> &HandoffStore {
+        &self.store
+    }
+
+    pub fn shutdown(&mut self) {
+        if !self.stop.swap(true, Ordering::SeqCst) {
+            let _ = TcpStream::connect(self.addr);
+            if let Some(j) = self.join.take() {
+                let _ = j.join();
+            }
+        }
+    }
+}
+
+impl Drop for ServerHandle {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+#[derive(Default)]
+struct RateLimiter {
+    attempts: HashMap<String, (u32, Instant)>,
+}
+
+impl RateLimiter {
+    fn is_limited(&mut self, key: &str) -> bool {
+        let now = Instant::now();
+        if let Some((count, reset_at)) = self.attempts.get(key) {
+            if now >= *reset_at {
+                self.attempts.remove(key);
+                return false;
+            }
+            return *count >= MAX_FAILED_PAIR_ATTEMPTS;
+        }
+        false
+    }
+
+    fn record_failure(&mut self, key: &str) {
+        let now = Instant::now();
+        if self.attempts.len() > 1024 {
+            self.attempts.retain(|_, (_, reset_at)| now < *reset_at);
+        }
+        match self.attempts.get_mut(key) {
+            Some((count, reset_at)) if now < *reset_at => {
+                *count = count.saturating_add(1);
+            }
+            _ => {
+                self.attempts
+                    .insert(key.to_string(), (1, now + PAIR_RATE_WINDOW));
+            }
+        }
+    }
+
+    fn clear(&mut self, key: &str) {
+        self.attempts.remove(key);
+    }
+}
+
+pub fn constant_time_eq(candidate: &str, expected: &str) -> bool {
+    if expected.is_empty() {
+        return false;
+    }
+    let cb = candidate.as_bytes();
+    let eb = expected.as_bytes();
+    let max_len = cb.len().max(eb.len());
+    let mut diff: usize = cb.len() ^ eb.len();
+    if cb.is_empty() {
+        diff |= 1;
+    }
+    for i in 0..max_len {
+        let a = cb.get(i).copied().unwrap_or(0);
+        let b = eb.get(i).copied().unwrap_or(0);
+        diff |= usize::from(a ^ b);
+    }
+    black_box(diff) == 0
+}
+
+pub fn start_server(
+    config: ServerConfig,
+    store: HandoffStore,
+) -> Result<ServerHandle, VaultError> {
+    let safe_host = assert_safe_bind_host(&config.host)
+        .map_err(|e| VaultError::new(e.code, 403, e.message))?;
+    let bind_addr = if safe_host.contains(':') && !safe_host.starts_with('[') {
+        format!("[{safe_host}]:{}", config.port)
+    } else {
+        format!("{safe_host}:{}", config.port)
+    };
+    let listener = TcpListener::bind(&bind_addr)
+        .map_err(|e| VaultError::new("BIND_FAILED", 500, format!("Failed to bind {bind_addr}: {e}")))?;
+    let local_addr = listener
+        .local_addr()
+        .map_err(|e| VaultError::new("BIND_FAILED", 500, format!("Failed to read local_addr: {e}")))?;
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let rate_limiter = Arc::new(Mutex::new(RateLimiter::default()));
+    let session_tokens: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let token = config.token.clone();
+    let host_clone = safe_host.clone();
+    let store_clone = store.clone();
+    let stop_clone = Arc::clone(&stop);
+
+    let join = thread::spawn(move || {
+        for incoming in listener.incoming() {
+            if stop_clone.load(Ordering::SeqCst) {
+                break;
+            }
+            let Ok(stream) = incoming else { continue };
+            if stop_clone.load(Ordering::SeqCst) {
+                break;
+            }
+            let tok = token.clone();
+            let hst = host_clone.clone();
+            let st = store_clone.clone();
+            let rl = Arc::clone(&rate_limiter);
+            let sess = Arc::clone(&session_tokens);
+            thread::spawn(move || {
+                let _ = handle_connection(stream, &tok, &hst, &st, &rl, &sess);
+            });
+        }
+    });
+
+    Ok(ServerHandle {
+        addr: local_addr,
+        host: safe_host,
+        token: config.token,
+        store,
+        stop,
+        join: Some(join),
+    })
+}
+
+fn handle_connection(
+    mut stream: TcpStream,
+    expected_token: &str,
+    safe_host: &str,
+    store: &HandoffStore,
+    rate_limiter: &Mutex<RateLimiter>,
+    session_tokens: &Mutex<Vec<String>>,
+) -> std::io::Result<()> {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    let peer_key = stream
+        .peer_addr()
+        .map(|a| a.ip().to_string())
+        .unwrap_or_else(|_| "local".to_string());
+
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut request_line = String::new();
+    if reader.read_line(&mut request_line)? == 0 {
+        return Ok(());
+    }
+    let parts: Vec<&str> = request_line.trim_end_matches(['\r', '\n']).split_whitespace().collect();
+    if parts.len() < 2 {
+        return send_json(&mut stream, 400, &json!({ "error": "Malformed HTTP request line" }), None);
+    }
+    let method = parts[0].to_ascii_uppercase();
+    let raw_target = parts[1];
+    let pathname = raw_target.split('?').next().unwrap_or("/");
+
+    let mut headers: HashMap<String, String> = HashMap::new();
+    let mut header_bytes = 0usize;
+    loop {
+        let mut line = String::new();
+        let n = reader.read_line(&mut line)?;
+        if n == 0 {
+            break;
+        }
+        header_bytes += n;
+        if header_bytes > 16 * 1024 {
+            return send_json(&mut stream, 431, &json!({ "error": "Headers too large" }), None);
+        }
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        if trimmed.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = trimmed.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+
+    let content_length: usize = match headers.get("content-length") {
+        Some(v) => match v.parse::<usize>() {
+            Ok(n) => n,
+            Err(_) => {
+                return send_json(
+                    &mut stream,
+                    400,
+                    &json!({ "error": "Invalid Content-Length", "code": "INVALID_CONTENT_LENGTH" }),
+                    None,
+                );
+            }
+        },
+        None => 0,
+    };
+
+    if content_length > MAX_JSON_BODY_BYTES {
+        let to_drain = content_length.min(256 * 1024) as u64;
+        let _ = std::io::copy(&mut reader.by_ref().take(to_drain), &mut std::io::sink());
+        return send_json(
+            &mut stream,
+            413,
+            &json!({ "error": "Request body exceeds 64 KB limit.", "code": "PAYLOAD_TOO_LARGE" }),
+            None,
+        );
+    }
+
+    let is_chunked = headers
+        .get("transfer-encoding")
+        .map(|v| v.to_ascii_lowercase().contains("chunked"))
+        .unwrap_or(false);
+
+    let body_bytes = if is_chunked {
+        match read_chunked_capped(&mut reader, MAX_JSON_BODY_BYTES) {
+            Ok(b) => b,
+            Err(ReadCapError::TooLarge) => {
+                return send_json(
+                    &mut stream,
+                    413,
+                    &json!({ "error": "Request body exceeds 64 KB limit.", "code": "PAYLOAD_TOO_LARGE" }),
+                    None,
+                );
+            }
+            Err(ReadCapError::Io) => {
+                return send_json(
+                    &mut stream,
+                    400,
+                    &json!({ "error": "Malformed chunked request body.", "code": "INVALID_BODY" }),
+                    None,
+                );
+            }
+        }
+    } else if content_length > 0 {
+        let mut buf = vec![0u8; content_length];
+        if reader.read_exact(&mut buf).is_err() {
+            return send_json(
+                &mut stream,
+                400,
+                &json!({ "error": "Incomplete request body." }),
+                None,
+            );
+        }
+        buf
+    } else {
+        Vec::new()
+    };
+
+    // Route: POST /auth/pair
+    if method == "POST" && pathname == "/auth/pair" {
+        if rate_limiter.lock().unwrap().is_limited(&peer_key) {
+            return send_json(
+                &mut stream,
+                429,
+                &json!({
+                    "error": "Too many failed pairing attempts; retry in 60s.",
+                    "code": "RATE_LIMITED"
+                }),
+                None,
+            );
+        }
+        let body = match parse_json_object(&body_bytes) {
+            Ok(v) => v,
+            Err(err) => return send_vault_error(&mut stream, &err),
+        };
+        let candidate = body.get("token").and_then(|v| v.as_str()).unwrap_or("");
+        if !constant_time_eq(candidate, expected_token) {
+            rate_limiter.lock().unwrap().record_failure(&peer_key);
+            return send_json(&mut stream, 401, &json!({ "error": "Invalid pairing token" }), None);
+        }
+        rate_limiter.lock().unwrap().clear(&peer_key);
+        let minted = generate_token();
+        {
+            let mut sessions = session_tokens.lock().unwrap();
+            if sessions.len() >= 32 {
+                sessions.remove(0);
+            }
+            sessions.push(minted.clone());
+        }
+        let cookie = build_session_cookie(&minted, &headers);
+        return send_json(&mut stream, 200, &json!({ "ok": true }), Some(&cookie));
+    }
+
+    // Route: POST /auth/logout
+    if method == "POST" && pathname == "/auth/logout" {
+        let cookie_val = extract_cookie_token(&headers);
+        if !cookie_val.is_empty() {
+            let mut sessions = session_tokens.lock().unwrap();
+            sessions.retain(|s| !constant_time_eq(&cookie_val, s));
+        }
+        let clear = build_clear_cookie(&headers);
+        return send_json(&mut stream, 200, &json!({ "ok": true }), Some(&clear));
+    }
+
+    // All /api/* routes require constant-time Bearer or minted tiara_session cookie auth
+    if pathname.starts_with("/api/") {
+        let bearer = extract_bearer_token(&headers);
+        let bearer_ok = !bearer.is_empty() && constant_time_eq(&bearer, expected_token);
+        let cookie_ok = if bearer_ok {
+            false
+        } else {
+            let cookie_val = extract_cookie_token(&headers);
+            if cookie_val.is_empty() {
+                false
+            } else {
+                let sessions = session_tokens.lock().unwrap();
+                let mut hit = false;
+                for s in sessions.iter() {
+                    if constant_time_eq(&cookie_val, s) {
+                        hit = true;
+                    }
+                }
+                hit
+            }
+        };
+        if !bearer_ok && !cookie_ok {
+            return send_json(&mut stream, 401, &json!({ "error": "Unauthorized" }), None);
+        }
+        if cookie_ok && method != "GET" && method != "HEAD" {
+            if let Err(err) = check_cookie_csrf(&headers) {
+                return send_vault_error(&mut stream, &err);
+            }
+        }
+
+        if method == "GET" && pathname == "/api/otp/challenges" {
+            return send_json(
+                &mut stream,
+                200,
+                &json!({ "challenges": store.list_active_challenges() }),
+                None,
+            );
+        }
+
+        if method == "GET" && pathname == "/api/status" {
+            return send_json(
+                &mut stream,
+                200,
+                &json!({
+                    "ok": true,
+                    "host": safe_host,
+                    "cdpUrl": store.cdp_url,
+                    "handoffs": store.list_tickets(),
+                }),
+                None,
+            );
+        }
+
+        if method == "GET" && pathname == "/api/handoffs" {
+            return send_json(
+                &mut stream,
+                200,
+                &json!({ "handoffs": store.list_tickets() }),
+                None,
+            );
+        }
+
+        if method == "POST" && pathname == "/api/handoffs" {
+            let body = match parse_json_object(&body_bytes) {
+                Ok(v) => v,
+                Err(err) => return send_vault_error(&mut stream, &err),
+            };
+            let kind = body.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+            let agent = body.get("agent").and_then(|v| v.as_str()).unwrap_or("http-agent");
+            let wait = body.get("wait").and_then(|v| v.as_bool()).unwrap_or(false);
+
+            let created: Result<HandoffTicket, VaultError> = match kind {
+                "blind_otp" => {
+                    let origin = body.get("origin").and_then(|v| v.as_str()).unwrap_or("");
+                    let selector = body.get("selector").and_then(|v| v.as_str()).unwrap_or("");
+                    let hint = str_field(&body, "serviceHint", "service_hint");
+                    let timeout = u64_field(&body, "timeoutSec", "timeout_sec");
+                    store.request_blind_otp(agent, origin, selector, hint, timeout)
+                }
+                "blind_fill" => {
+                    let origin = body.get("origin").and_then(|v| v.as_str()).unwrap_or("");
+                    let vault_ref = str_field(&body, "vaultRef", "vault_ref").unwrap_or("");
+                    let selector = body.get("selector").and_then(|v| v.as_str()).unwrap_or("");
+                    let timeout = u64_field(&body, "timeoutSec", "timeout_sec");
+                    store.request_blind_fill(agent, origin, vault_ref, selector, timeout)
+                }
+                "approval" => {
+                    let action = body.get("action").and_then(|v| v.as_str()).unwrap_or("");
+                    let summary = body.get("summary").and_then(|v| v.as_str()).unwrap_or("");
+                    let origin = body.get("origin").and_then(|v| v.as_str());
+                    let risk = str_field(&body, "riskLevel", "risk_level");
+                    let timeout = u64_field(&body, "timeoutSec", "timeout_sec");
+                    store.request_approval(agent, action, summary, origin, risk, timeout)
+                }
+                "takeover" => {
+                    let reason = body.get("reason").and_then(|v| v.as_str()).unwrap_or("");
+                    let origin = str_field(&body, "tabUrl", "tab_url")
+                        .or_else(|| body.get("origin").and_then(|v| v.as_str()));
+                    let max_dur = u64_field(&body, "maxDurationSec", "max_duration_sec");
+                    store.request_takeover(agent, reason, origin, max_dur)
+                }
+                other => Err(VaultError::new(
+                    "INVALID_HANDOFF_KIND",
+                    400,
+                    format!("Unsupported handoff kind: {other}"),
+                )),
+            };
+
+            let ticket = match created {
+                Ok(t) => t,
+                Err(err) => return send_vault_error(&mut stream, &err),
+            };
+
+            if wait {
+                let wait_ms = ticket.expires_at.saturating_sub(crate::vault::now_ms()).max(50);
+                match store.wait_for_ticket(&ticket.id, Duration::from_millis(wait_ms)) {
+                    Ok(final_ticket) => {
+                        return send_json(&mut stream, 200, &json!({ "ticket": final_ticket }), None);
+                    }
+                    Err(err) => return send_vault_error(&mut stream, &err),
+                }
+            }
+            return send_json(&mut stream, 201, &json!({ "ticket": ticket }), None);
+        }
+
+        if method == "POST" && pathname == "/api/otp/webhook" {
+            let body = match parse_json_object(&body_bytes) {
+                Ok(v) => v,
+                Err(err) => return send_vault_error(&mut stream, &err),
+            };
+            let run_id = str_field(&body, "runId", "run_id");
+            let origin = body.get("origin").and_then(|v| v.as_str()).unwrap_or("");
+            let message = body.get("message").and_then(|v| v.as_str()).unwrap_or("");
+            let source = body.get("source").and_then(|v| v.as_str()).unwrap_or("webhook");
+            return match store.vault.deliver_webhook(run_id, origin, message, source) {
+                Ok(receipt) => send_json(&mut stream, 200, &json!(receipt), None),
+                Err(err) => send_vault_error(&mut stream, &err),
+            };
+        }
+
+        if method == "POST" && pathname == "/api/kill-all" {
+            let stopped_handoff_ids = store.kill_all();
+            return send_json(
+                &mut stream,
+                200,
+                &json!({ "ok": true, "stoppedHandoffIds": stopped_handoff_ids }),
+                None,
+            );
+        }
+
+        if let Some(rest) = pathname.strip_prefix("/api/handoffs/") {
+            let mut segs = rest.splitn(2, '/');
+            let ticket_id = segs.next().unwrap_or("");
+            let action = segs.next();
+            if ticket_id.is_empty() {
+                return send_json(&mut stream, 404, &json!({ "error": "Handoff ticket not found" }), None);
+            }
+
+            match (method.as_str(), action) {
+                ("GET", None) => {
+                    return match store.get_ticket(ticket_id) {
+                        Some(t) => send_json(&mut stream, 200, &json!({ "ticket": t }), None),
+                        None => send_json(&mut stream, 404, &json!({ "error": "Handoff ticket not found" }), None),
+                    };
+                }
+                ("POST", Some("approve")) => {
+                    let body = match parse_json_object(&body_bytes) {
+                        Ok(v) => v,
+                        Err(err) => return send_vault_error(&mut stream, &err),
+                    };
+                    let note = body.get("note").and_then(|v| v.as_str()).unwrap_or("");
+                    return match store.approve(ticket_id, note) {
+                        Ok(t) => send_json(&mut stream, 200, &json!({ "ticket": t }), None),
+                        Err(err) => send_vault_error(&mut stream, &err),
+                    };
+                }
+                ("POST", Some("reject")) => {
+                    let body = match parse_json_object(&body_bytes) {
+                        Ok(v) => v,
+                        Err(err) => return send_vault_error(&mut stream, &err),
+                    };
+                    let note = body.get("note").and_then(|v| v.as_str()).unwrap_or("");
+                    return match store.reject(ticket_id, note) {
+                        Ok(t) => send_json(&mut stream, 200, &json!({ "ticket": t }), None),
+                        Err(err) => send_vault_error(&mut stream, &err),
+                    };
+                }
+                ("POST", Some("kill")) => {
+                    return match store.kill_ticket(ticket_id) {
+                        Ok(t) => send_json(&mut stream, 200, &json!({ "ticket": t }), None),
+                        Err(err) => send_vault_error(&mut stream, &err),
+                    };
+                }
+                ("POST", Some("takeover/action")) => {
+                    let body = match parse_json_object(&body_bytes) {
+                        Ok(v) => v,
+                        Err(err) => return send_vault_error(&mut stream, &err),
+                    };
+                    let kind = body.get("type").and_then(|v| v.as_str()).unwrap_or("click");
+                    return match store.takeover_action(ticket_id, &format!("Takeover action: {kind}")) {
+                        Ok(t) => send_json(&mut stream, 200, &json!({ "ticket": t }), None),
+                        Err(err) => send_vault_error(&mut stream, &err),
+                    };
+                }
+                ("POST", Some("takeover/handback")) => {
+                    let body = match parse_json_object(&body_bytes) {
+                        Ok(v) => v,
+                        Err(err) => return send_vault_error(&mut stream, &err),
+                    };
+                    let note = body.get("note").and_then(|v| v.as_str()).unwrap_or("");
+                    let raw_screen = str_field(&body, "rawScreen", "raw_screen");
+                    return match store.hand_back(ticket_id, note, raw_screen) {
+                        Ok(t) => send_json(&mut stream, 200, &json!({ "ticket": t }), None),
+                        Err(err) => send_vault_error(&mut stream, &err),
+                    };
+                }
+                _ => {}
+            }
+        }
+
+        return send_json(&mut stream, 404, &json!({ "error": "API route not found" }), None);
+    }
+
+    send_json(&mut stream, 404, &json!({ "error": "Not found" }), None)
+}
+
+enum ReadCapError {
+    TooLarge,
+    Io,
+}
+
+fn read_chunked_capped<R: BufRead>(reader: &mut R, cap: usize) -> Result<Vec<u8>, ReadCapError> {
+    let mut out = Vec::new();
+    loop {
+        let mut size_line = String::new();
+        if reader.read_line(&mut size_line).map_err(|_| ReadCapError::Io)? == 0 {
+            return Err(ReadCapError::Io);
+        }
+        let hex_part = size_line
+            .trim()
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim();
+        let chunk_size = usize::from_str_radix(hex_part, 16).map_err(|_| ReadCapError::Io)?;
+        if chunk_size == 0 {
+            break;
+        }
+        if out.len().saturating_add(chunk_size) > cap {
+            return Err(ReadCapError::TooLarge);
+        }
+        let start = out.len();
+        out.resize(start + chunk_size, 0);
+        reader
+            .read_exact(&mut out[start..])
+            .map_err(|_| ReadCapError::Io)?;
+        let mut crlf = [0u8; 2];
+        reader.read_exact(&mut crlf).map_err(|_| ReadCapError::Io)?;
+    }
+    Ok(out)
+}
+
+fn parse_json_object(bytes: &[u8]) -> Result<Value, VaultError> {
+    if bytes.is_empty() || bytes.iter().all(|b| b.is_ascii_whitespace()) {
+        return Ok(json!({}));
+    }
+    let val: Value = serde_json::from_slice(bytes)
+        .map_err(|_| VaultError::new("INVALID_JSON", 400, "Malformed JSON payload."))?;
+    if !val.is_object() {
+        return Err(VaultError::new(
+            "INVALID_JSON_BODY",
+            400,
+            "Request body must be a JSON object.",
+        ));
+    }
+    Ok(val)
+}
+
+fn str_field<'a>(obj: &'a Value, camel: &str, snake: &str) -> Option<&'a str> {
+    obj.get(camel)
+        .and_then(|v| v.as_str())
+        .or_else(|| obj.get(snake).and_then(|v| v.as_str()))
+}
+
+fn u64_field(obj: &Value, camel: &str, snake: &str) -> Option<u64> {
+    obj.get(camel)
+        .and_then(|v| v.as_u64())
+        .or_else(|| obj.get(snake).and_then(|v| v.as_u64()))
+}
+
+fn is_https_headers(headers: &HashMap<String, String>) -> bool {
+    headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.split(',').next())
+        .map(|v| v.trim().eq_ignore_ascii_case("https"))
+        .unwrap_or(false)
+}
+
+fn build_session_cookie(session_token: &str, headers: &HashMap<String, String>) -> String {
+    let secure = if is_https_headers(headers) { "; Secure" } else { "" };
+    format!("tiara_session={session_token}; HttpOnly; SameSite=Lax; Path=/{secure}")
+}
+
+fn build_clear_cookie(headers: &HashMap<String, String>) -> String {
+    let secure = if is_https_headers(headers) { "; Secure" } else { "" };
+    format!("tiara_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0{secure}")
+}
+
+fn check_cookie_csrf(headers: &HashMap<String, String>) -> Result<(), VaultError> {
+    if let Some(sfs) = headers.get("sec-fetch-site") {
+        if sfs.trim().eq_ignore_ascii_case("cross-site") {
+            return Err(VaultError::new(
+                "CSRF_CROSS_SITE",
+                403,
+                "Cross-site cookie-authenticated mutation blocked.",
+            ));
+        }
+    }
+    if let Some(origin) = headers.get("origin") {
+        let trimmed = origin.trim();
+        if !trimmed.is_empty() {
+            let origin_host = trimmed
+                .split("://")
+                .nth(1)
+                .map(|rest| rest.split('/').next().unwrap_or(""))
+                .unwrap_or("");
+            let req_host = headers.get("host").map(|s| s.trim()).unwrap_or("");
+            if req_host.is_empty() || !origin_host.eq_ignore_ascii_case(req_host) {
+                return Err(VaultError::new(
+                    "CSRF_ORIGIN_MISMATCH",
+                    403,
+                    format!("Cross-origin cookie mutation blocked ({origin_host} != {req_host})."),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn extract_bearer_token(headers: &HashMap<String, String>) -> String {
+    if let Some(auth) = headers.get("authorization") {
+        if let Some(rest) = auth.strip_prefix("Bearer ").or_else(|| auth.strip_prefix("bearer ")) {
+            return rest.trim().to_string();
+        }
+    }
+    String::new()
+}
+
+fn extract_cookie_token(headers: &HashMap<String, String>) -> String {
+    if let Some(cookie) = headers.get("cookie") {
+        for part in cookie.split(';') {
+            if let Some((k, v)) = part.split_once('=') {
+                if k.trim() == "tiara_session" {
+                    return v.trim().to_string();
+                }
+            }
+        }
+    }
+    String::new()
+}
+
+fn status_reason(code: u16) -> &'static str {
+    match code {
+        200 => "OK",
+        201 => "Created",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        409 => "Conflict",
+        410 => "Gone",
+        413 => "Payload Too Large",
+        422 => "Unprocessable Entity",
+        429 => "Too Many Requests",
+        431 => "Request Header Fields Too Large",
+        _ => "Internal Server Error",
+    }
+}
+
+fn send_vault_error(stream: &mut TcpStream, err: &VaultError) -> std::io::Result<()> {
+    send_json(
+        stream,
+        err.status_code,
+        &json!({ "error": err.message, "code": err.code }),
+        None,
+    )
+}
+
+fn send_json(
+    stream: &mut TcpStream,
+    status: u16,
+    payload: &Value,
+    set_cookie: Option<&str>,
+) -> std::io::Result<()> {
+    let body = serde_json::to_vec(payload).unwrap_or_else(|_| b"{}".to_vec());
+    let reason = status_reason(status);
+    let cookie_line = match set_cookie {
+        Some(c) => format!("Set-Cookie: {c}\r\n"),
+        None => String::new(),
+    };
+    let head = format!(
+        "HTTP/1.1 {status} {reason}\r\n\
+         Content-Type: application/json; charset=utf-8\r\n\
+         Content-Length: {}\r\n\
+         Connection: close\r\n\
+         X-Content-Type-Options: nosniff\r\n\
+         X-Frame-Options: DENY\r\n\
+         Referrer-Policy: no-referrer\r\n\
+         Cache-Control: no-store\r\n\
+         {cookie_line}\r\n",
+        body.len()
+    );
+    stream.write_all(head.as_bytes())?;
+    stream.write_all(&body)?;
+    stream.flush()
+}
