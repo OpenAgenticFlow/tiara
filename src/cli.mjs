@@ -15,7 +15,7 @@ import { createTiaraServer } from "./tunnel/server.mjs";
 import { BlindOtpVault } from "./vault/index.mjs";
 import { createChannelsFromEnv } from "../channels/index.mjs";
 import { createImessageOtpProvider } from "../providers/otp-imessage-macos/index.mjs";
-import { createKeychainSecretResolver } from "../providers/vault-keychain-macos/index.mjs";
+import { createDefaultSecretResolver } from "../providers/vault-router/index.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -98,7 +98,7 @@ export async function bootHub({
   cdpProxyPort = process.env.OPENTIARA_CDP_PROXY_PORT ? Number(process.env.OPENTIARA_CDP_PROXY_PORT) : null,
   token = undefined,
   tunnel = null,
-  secretResolver = createKeychainSecretResolver(),
+  secretResolver = createDefaultSecretResolver(),
   imessageOtp = process.env.OPENTIARA_IMESSAGE_OTP === "1",
   requireE2e = process.env.OPENTIARA_REQUIRE_E2E === "1",
   callbackSecret = process.env.OPENTIARA_CALLBACK_SECRET || null,
