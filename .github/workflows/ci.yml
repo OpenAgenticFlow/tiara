@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 jobs:
-  verify:
-    name: Verify Security Invariants & Tests (Node ${{ matrix.node }})
+  verify-node:
+    name: Verify Node.js & Hygiene (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -39,20 +39,93 @@ jobs:
             console.log("Zero external runtime dependencies verified.");
           '
 
-      - name: Secret hygiene check (zero committed keys or private paths)
+      - name: Repository hygiene check (zero secrets, forbidden files, or local paths)
         run: |
-          if git grep -nE '(BEGIN (RSA|EC|OPENSSH|PRIVATE) KEY|AIza[0-9A-Za-z_-]{35}|ghp_[0-9A-Za-z]{30,}|gho_[0-9A-Za-z]{30,}|sk-proj-[0-9A-Za-z_-]{20,}|sk-ant-[0-9A-Za-z_-]{20,})' -- ':!.github/workflows/ci.yml'; then
-            echo "Potential secret detected in tracked files!"
+          if git grep -nE '(BEGIN (RSA|EC|OPENSSH|PRIVATE|PGP) KEY|AIza[0-9A-Za-z_-]{35}|ghp_[0-9A-Za-z]{30,}|gho_[0-9A-Za-z]{30,}|sk-proj-[0-9A-Za-z_-]{20,}|sk-ant-[0-9A-Za-z_-]{20,}|[0-9]{8,12}:AA[0-9A-Za-z_-]{30,})' -- ':!.github/workflows/ci.yml'; then
+            echo "Potential secret or token detected in tracked files!"
             exit 1
           fi
-          if git ls-files | grep -E '(^|/)(vertexai\.json|\.env|runtime\.json)$'; then
-            echo "Forbidden secret/runtime file tracked in git!"
+          if git grep -nE '(/Users/|/home/|C:\\Users\\)' -- ':!.github/workflows/ci.yml'; then
+            echo "Hardcoded local machine path detected in tracked files!"
             exit 1
           fi
-          echo "Secret hygiene check passed."
+          if git ls-files | grep -E '(^|/)(vertexai\.json|\.env|runtime\.json|local\.properties)$|\.(jks|keystore|apk|aab)$'; then
+            echo "Forbidden secret, keystore, build artifact, or runtime file tracked in git!"
+            exit 1
+          fi
+          echo "Repository hygiene check passed."
+
+      - name: Install sqlite3 CLI for chat.db fixture tests
+        run: sudo apt-get update && sudo apt-get install -y sqlite3
 
       - name: Run unit, MCP zero-leak & E2E tests
         run: npm test
 
       - name: Validate declarative workflow manifests
         run: npm run validate
+
+  verify-rust:
+    name: Verify Rust Daemon (tiara-rs static build & tests)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable + musl target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+
+      - name: Enforce tiara-guard < 100 LOC invariant
+        run: |
+          lines=$(wc -l < tiara-rs/crates/tiara-guard/src/lib.rs)
+          echo "tiara-guard/src/lib.rs line count: $lines"
+          test "$lines" -lt 100
+
+      - name: Run Rust workspace tests
+        run: cargo test --manifest-path tiara-rs/Cargo.toml
+
+      - name: Build static Linux musl release binary
+        run: cargo build --release --target x86_64-unknown-linux-musl --manifest-path tiara-rs/Cargo.toml
+
+      - name: Verify single static binary linkage
+        run: |
+          file tiara-rs/target/x86_64-unknown-linux-musl/release/tiara-rs
+          file tiara-rs/target/x86_64-unknown-linux-musl/release/tiara-rs | grep -qiE "statically linked|static-pie linked"
+
+  verify-android:
+    name: Verify Android Companion (Unit Tests, Lint & APKs)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android API 35 SDK & build-tools
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Run Android unit tests, lint, and build debug/release APKs
+        run: |
+          chmod +x mobile/android/gradlew
+          ./mobile/android/gradlew -p mobile/android testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon
+
+      - name: Upload unsigned Android APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: opentiara-android-apks
+          if-no-files-found: error
+          path: |
+            mobile/android/app/build/outputs/apk/debug/app-debug.apk
+            mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk

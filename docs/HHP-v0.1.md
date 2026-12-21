@@ -7,10 +7,11 @@ The **Human Handoff Protocol (`HHP v0.1`)** defines how any Computer-Use, Browse
 ## 1. Transports
 
 1. **MCP `stdio` (Primary Local Transport)**
-   - Command: `npx opentiara mcp` (or `node src/cli.mjs mcp`).
+   - Command: `npx opentiara mcp` (or `node src/cli.mjs mcp`, or pure-Rust `tiara-rs mcp`).
    - Framing: Newline-delimited UTF-8 JSON-RPC 2.0 (NDJSON).
    - `stdout` is strictly reserved for JSON-RPC 2.0 frames; all diagnostics and QR codes are written to `stderr`.
-   - If a local OpenTiara Control Hub daemon is already running (`~/.opentiara/runtime.json`, `0600`), `opentiara mcp` bridges seamlessly into that daemon so multiple concurrent agents share one **Pocket Inbox**. Otherwise, it boots an in-process Control Hub automatically.
+   - If a local OpenTiara Control Hub daemon is already running (`~/.opentiara/runtime.json`, `0600`), `opentiara mcp` bridges seamlessly into that daemon so multiple concurrent agents share one **Pocket Inbox**. Otherwise, it boots an in-process Control Hub automatically (with optional `--imessage-otp` / `OPENTIARA_IMESSAGE_OTP=1` and `ntfy`/`Telegram` channels via environment variables).
+   - The pure-Rust daemon (`tiara-rs`) additionally exposes `tiara-rs serve`, `tiara-rs mcp`, and `tiara-rs guard-check` backed by a `zeroize` in-RAM vault and a `< 100 LOC` hardcoded `tiara-guard` crate.
 
 2. **Authenticated Loopback HTTP + SSE (For Python / Non-MCP Agents)**
    - Control Plane: strictly bound to loopback (`127.0.0.1` / `localhost` / `::1`) or Tailscale CGNAT (`100.64.0.0/10`), never `0.0.0.0`.
@@ -44,7 +45,7 @@ Requests a single-use 4–8 digit OTP code scoped strictly to `origin` and injec
 - **Security Guarantee:** Before modifying `.value` in Chrome CDP, OpenTiara atomically re-verifies `location.origin === origin` inside the target page to block mid-flight phishing redirects.
 
 ### 2.2 `tiara_request_blind_fill`
-Requests a local vault credential fill (macOS Keychain, 1Password CLI, Bitwarden CLI) gated behind `PAUSED_FOR_HUMAN` approval by default.
+Requests a local vault credential fill (wired by default to `providers/vault-keychain-macos/` via `/usr/bin/security` on macOS, with deterministic error/fallback handling on non-macOS hosts) gated behind `PAUSED_FOR_HUMAN` approval by default.
 
 - **Input Schema:**
   - `origin` (`string`, required)
@@ -124,10 +125,11 @@ QUEUED
 
 ---
 
-## 4. Dual-Device Mobile Model (iOS & Android)
+## 4. Dual-Device Mobile Model & Push Channels (iOS & Android)
 
-- **iOS (iPhone):** Pocket Inbox Safari PWA (`manifest.webmanifest`) works immediately over 5G (`cloudflared` or Tailscale) with native `<input autocomplete="one-time-code">` 1-tap SMS Blind OTP delivery, plus optional silent background relay via iOS Shortcuts or local macOS `~/Library/Messages/chat.db`.
-- **Android:** Pocket Inbox Chrome PWA works immediately over 5G with native keyboard OTP autofill, plus an upcoming thin MIT Kotlin Companion APK (`mobile/android/`) engineered for Android 15/16 (`RECEIVE_SMS` BroadcastReceiver + guided Restricted Settings setup).
+- **iOS (iPhone):** Pocket Inbox Safari PWA (`manifest.webmanifest`) works immediately over 5G (`cloudflared` or `tailscale serve` HTTPS) with native `<input autocomplete="one-time-code">` 1-tap SMS Blind OTP delivery, plus optional silent background relay via iOS Shortcuts or local macOS `~/Library/Messages/chat.db` (`providers/otp-imessage-macos/` via `--imessage-otp` / `OPENTIARA_IMESSAGE_OTP=1`).
+- **Android:** Pocket Inbox Chrome PWA works immediately over 5G, alongside the thin Apache-2.0 Kotlin Companion APK (`mobile/android/`, `dev.opentiara.companion`) engineered for Android 9–17 (API 28–37). Features include QR camera pairing + manual fallback, Android Keystore AES-256-GCM encrypted token storage (`OtpConfigStore.kt`), dynamic active-challenge discovery (`GET /api/otp/challenges`) with on-device SMS/notification PII stripping, `RECEIVE_SMS` + `NotificationListenerService` Blind-OTP relay, an embedded origin-pinned Pocket Inbox WebView authenticated via `POST /auth/pair` (zero token in URL) + Chrome takeover handoff, and strict HTTPS enforcement (`tailscale serve` / Cloudflare Tunnel) for remote hosts or `http://127.0.0.1` via `adb reverse`.
+- **Remote Push & HITL Channels (`channels/`):** Optional `ntfy` (`channels/ntfy-push/`) and `Telegram` (`channels/telegram-hitl/`) adapters wake the user's phone on `PAUSED_FOR_HUMAN`, `AWAITING_OTP`, and `LIVE_TAKEOVER` using sanitized summaries and `/#ticket=<id>` deep links (zero OTPs, passwords, or `pairToken` secrets in push payloads), and accept HMAC-authenticated approval/rejection callbacks.
 
 ---
 

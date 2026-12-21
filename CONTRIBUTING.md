@@ -2,30 +2,31 @@
 
 Thank you for helping build the open-source **Human Sidecar & MCP (`HHP v0.1`)** for Computer-Use and Coding Agents!
 
-OpenTiara keeps its core daemon **compact and zero-dependency (`dependencies: {}`)** so anyone can audit the security boundary in minutes and ship a focused pull request in under an hour.
+OpenTiara keeps its Node.js core **compact and zero-dependency (`dependencies: {}`)** and pairs it with a pure-Rust daemon (`tiara-rs`) featuring a `< 100 LOC` `tiara-guard` crate so anyone can audit the security boundary in minutes.
 
 ---
 
-## 3 Extension Tracks (Best Places to Start)
+## Extension Tracks
 
-| Track | Folder | Examples | Typical PR Size |
+| Track | Folder | Shipped & Extension Examples | Typical PR Size |
 | :--- | :--- | :--- | :---: |
-| **Track A · Secret & OTP Providers** | `providers/` | macOS `chat.db` scoped OTP reader, iOS Shortcuts recipe, Bitwarden CLI (`bw`), 1Password CLI (`op`), Gmail IMAP 2FA extractor | 50–150 LOC |
-| **Track B · Mobile Alert Channels** | `channels/` | Telegram inline Approve/Reject bot, `ntfy` push, Discord bot, Pushover/Gotify, Slack Block Kit | 60–150 LOC |
-| **Track C · External Agent Integrations** | `integrations/` | `Claude Code` PreToolUse hook, `browser-use` Python middleware, `Freefall` / `DeskDive` MCP guides, `OpenClaw` skill, `Playwright MCP`, `Kern Browser` | 40–120 LOC |
-| **Mobile Companions** | `mobile/android/`, `mobile/ios/` | Thin Kotlin Android 15/16 `RECEIVE_SMS` Blind-OTP APK; future SwiftUI Live Activities companion | Focused module |
+| **Track A · Secret & OTP Providers** | `providers/` | Shipped: `providers/otp-imessage-macos/` (`chat.db` scoped reader), `providers/vault-keychain-macos/` (macOS Keychain `secretResolver`); Future: iOS Shortcuts, Bitwarden (`bw`), 1Password (`op`) | 50–250 LOC |
+| **Track B · Mobile Alert Channels** | `channels/` | Shipped: `channels/ntfy-push/` (UTF-8 JSON + HMAC callbacks), `channels/telegram-hitl/` (chat-locked bot + 64B HMAC `callback_data`); Future: Discord, Pushover/Gotify, Slack | 60–250 LOC |
+| **Track C · External Agent Integrations** | `integrations/` | `Claude Code` MCP, `browser-use` middleware, `Freefall` / `DeskDive` / `OpenClaw` / `Playwright MCP` / `Kern` | 40–120 LOC |
+| **Mobile Companion** | `mobile/android/` | Apache-2.0 Kotlin Companion APK (Keystore AES-256-GCM, QR pairing, `RECEIVE_SMS` + `NotificationListener`, origin-pinned Pocket Inbox WebView) | Focused module |
+| **Rust Daemon** | `tiara-rs/` | Pure-Rust `tiara-rs` daemon (`zeroize` vault, `< 100 LOC` `tiara-guard`, static musl binary, HTTP + MCP parity) | Focused crate |
 
 ---
 
 ## Local Development & Verification
 
-Requirements: **Node.js 22+** (zero `npm install` needed).
+### 1. Node.js Core, Providers & Channels (Node.js 22+, zero `npm install` needed)
 
 ```bash
 git clone https://github.com/opencrown/opentiara.git
 cd opentiara
 
-# Run all unit, security invariant, MCP zero-leak, and E2E tests
+# Run all unit, provider, channel, MCP zero-leak, and acceptance tests
 npm test
 
 # Validate workflows/*.yaml against SECURITY.md invariants
@@ -35,22 +36,46 @@ npm run validate
 npm run harness
 ```
 
+### 2. Pure-Rust Daemon (`tiara-rs`)
+
+```bash
+# Enforce < 100 LOC guard boundary
+test "$(wc -l < tiara-rs/crates/tiara-guard/src/lib.rs)" -lt 100
+
+# Run Rust unit, guard, and zeroize memory-wiping tests
+cargo test --manifest-path tiara-rs/Cargo.toml
+
+# Build optimized release binary (use --target x86_64-unknown-linux-musl on Linux for static binary)
+cargo build --release --manifest-path tiara-rs/Cargo.toml
+```
+
+### 3. Android Companion (`mobile/android/`, Java 17 + Android API 35)
+
+```bash
+# Run JVM unit tests, lint, and build debug + unsigned release APKs
+./mobile/android/gradlew -p mobile/android testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon
+
+# Optional: run end-to-end test against a connected USB device or booted emulator
+node scripts/e2e-android-device.mjs
+```
+
 ---
 
-## Mandatory Security Checklist (Every PR)
+## Mandatory Security & Hygiene Checklist (Every PR)
 
-Before opening a pull request, confirm your changes preserve all five P0 invariants in [`SECURITY.md`](SECURITY.md):
+Before opening a pull request, confirm your changes preserve all invariants in [`SECURITY.md`](SECURITY.md) and pass CI (`.github/workflows/ci.yml`):
 
 - [ ] **Zero external runtime dependencies** added to root `package.json` (`"dependencies": {}`).
-- [ ] **Zero plaintext secret leakage:** OTPs, passwords, and raw SMS messages never appear in MCP `stdout`, `stderr`, HTTP responses, SSE events, timeline entries, or disk logs.
-- [ ] **Zero public port exposure:** Control plane binds strictly to loopback (`127.0.0.1` / `localhost` / `::1`) or Tailscale CGNAT (`100.64.0.0/10`); Chrome CDP stays loopback-only.
-- [ ] **Non-overridable `PAUSED_FOR_HUMAN`:** No flag, prompt argument, or provider bypasses explicit human approval for irreversible actions.
+- [ ] **Zero plaintext secret leakage:** OTPs, passwords, and raw SMS/notification messages never appear in MCP `stdout`, `stderr`, HTTP responses, SSE events, push payloads (`ntfy`/`Telegram`), Android `logcat`, timeline entries, or disk logs.
+- [ ] **Zero public port exposure:** Control plane binds strictly to loopback (`127.0.0.1` / `localhost` / `::1`) or Tailscale CGNAT (`100.64.0.0/10`); Chrome CDP stays loopback-only; Android rejects non-loopback `http://`.
+- [ ] **Non-overridable `PAUSED_FOR_HUMAN` & `< 100 LOC` `tiara-guard`:** No flag, prompt argument, or provider bypasses explicit human approval for irreversible actions, and `tiara-rs/crates/tiara-guard/src/lib.rs` remains strictly `< 100` lines.
 - [ ] **Sanitized screen observations & linear-time regexes:** All third-party DOM/OCR/notification text is wrapped via `sanitizeScreenOutput()`, and regexes pass `assertLinearSafeRegex()`.
+- [ ] **Repository hygiene:** Zero committed secrets/tokens/keystores, zero `runtime.json` / `.env` / `local.properties` / APK artifacts, and zero hardcoded local machine paths in tracked files.
 
 ---
 
 ## Commit & License Policy
 
-- Use Conventional Commits (`feat(mcp): ...`, `fix(cdp): ...`, `sec(vault): ...`, `docs(hhp): ...`).
-- All contributions are licensed under the **Apache License 2.0** ([`LICENSE`](LICENSE)).
+- Use Conventional Commits (`feat(mcp): ...`, `fix(android): ...`, `sec(vault): ...`, `docs(hhp): ...`).
+- All contributions are licensed under the **Apache License 2.0** ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)).
 - Report security vulnerabilities privately via [GitHub Security Advisories](https://github.com/opencrown/opentiara/security/advisories/new) — never in public issues or PRs.

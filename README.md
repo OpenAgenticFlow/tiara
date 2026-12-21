@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="#quickstart"><img src="https://img.shields.io/badge/status-v0.2%20%C2%B7%20Human%20Sidecar%20%2B%20MCP-0EA5E9?style=flat-square" alt="Status: v0.2 Human Sidecar + MCP"></a>
+  <a href="#quickstart"><img src="https://img.shields.io/badge/status-v0.3%20%C2%B7%20Human%20Sidecar%20%2B%20MCP%20%2B%20tiara--rs-0EA5E9?style=flat-square" alt="Status: v0.3 Human Sidecar + MCP + tiara-rs"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2563EB?style=flat-square" alt="License: Apache-2.0"></a>
   <a href="docs/HHP-v0.1.md"><img src="https://img.shields.io/badge/protocol-HHP%20v0.1%20%2B%20MCP-8B5CF6?style=flat-square" alt="Protocol: HHP v0.1 + MCP"></a>
   <a href="docs/WHAT_LEAVES_YOUR_MACHINE.md"><img src="https://img.shields.io/badge/security-zero--dep%20%7C%20blind%20OTP%20%7C%20zero%20telemetry-059669?style=flat-square" alt="Zero-Dep | Blind OTP | Zero Telemetry"></a>
@@ -158,20 +158,63 @@ OpenTiara separates **planning**, **blind credential/OTP injection**, **cross-de
 
 ## Quickstart
 
-Run the **zero-dependency OpenTiara `v0.2` Human Sidecar & Pocket Inbox** (Node.js 22+ only — zero `node_modules`, zero central server, zero telemetry):
+Run the **zero-dependency OpenTiara `v0.3` Human Sidecar & Pocket Inbox** (Node.js 22+ only — zero `node_modules`, zero central server, zero telemetry), or build the companion **pure-Rust `tiara-rs` daemon**:
 
 ```bash
 git clone https://github.com/opencrown/opentiara.git
 cd opentiara
 
-# 1. Verify security invariants, MCP zero-leak proofs, QR encoder & E2E tests
+# 1. Verify security invariants, providers, channels, MCP zero-leak proofs & workflows
 npm test && npm run validate
 
 # 2. Start the Pocket Inbox Hub with 1-command 5G QR pairing (via cloudflared)
-npm start -- --tunnel cloudflare
+#    Add --imessage-otp on macOS to enable scoped chat.db SMS OTP reading
+npm start -- --tunnel cloudflare --imessage-otp
 ```
 
-Scan the printed terminal QR code with your **iPhone (Safari PWA)** or **Android (Chrome PWA)** to open your encrypted **Pocket Inbox** over 5G or Wi-Fi (or run `npm start` for loopback `127.0.0.1:7742` / `--host <100.x.y.z>` for Tailscale).
+Scan the printed terminal QR code with the **OpenTiara Android Companion (`mobile/android/`)**, **iPhone (Safari PWA)**, or **Android (Chrome PWA)** to open your encrypted **Pocket Inbox** over 5G or Wi-Fi (or run `npm start` for loopback `127.0.0.1:7742` / `--host <100.x.y.z>` with `tailscale serve` HTTPS).
+
+### Providers & Mobile Push Channels (`v0.3`)
+
+- **macOS `chat.db` Scoped Blind SMS OTP (`providers/otp-imessage-macos/`)**: Opt in via `--imessage-otp` or `OPENTIARA_IMESSAGE_OTP=1`. Queries `~/Library/Messages/chat.db` read-only via `/usr/bin/sqlite3 -readonly -json` **only** while an `AWAITING_OTP` challenge is active, matches origin/service tokens, and never logs or exposes raw SMS text or digits.
+- **macOS Keychain Blind Fill (`providers/vault-keychain-macos/`)**: Wired automatically into `tiara_request_blind_fill` (`secretResolver`) via `/usr/bin/security -w` in ephemeral RAM, with deterministic non-macOS and missing-item handling.
+- **`ntfy` Push & Remote Approval (`channels/ntfy-push/`)**: Configure `OPENTIARA_NTFY_TOPIC` (plus optional `OPENTIARA_NTFY_URL`, `OPENTIARA_NTFY_TOKEN`, `OPENTIARA_NTFY_PRIORITY`, `OPENTIARA_PUBLIC_URL`, `OPENTIARA_CALLBACK_SECRET`). Publishes UTF-8 JSON alerts with `/#ticket=<id>` deep links and HMAC-SHA256 signed Approve/Reject actions (`POST /api/channels/ntfy/action`)—zero OTPs, passwords, or `pairToken` in push payloads.
+- **`Telegram` HITL Bot (`channels/telegram-hitl/`)**: Configure `OPENTIARA_TELEGRAM_BOT_TOKEN` and `OPENTIARA_TELEGRAM_CHAT_ID` (plus optional `OPENTIARA_TELEGRAM_API_URL`, `OPENTIARA_PUBLIC_URL`, `OPENTIARA_CALLBACK_SECRET`). Enforces strict `allowedChatId` isolation, `<= 64`-byte HMAC-signed `callback_data`, `/status` / `/approve` / `/reject`, and zero-leak outbound alerts.
+
+### Android Companion APK (`mobile/android/`)
+
+OpenTiara ships a thin Apache-2.0 Kotlin Companion (`dev.opentiara.companion`) for Android 9–16 (API 28–36) featuring:
+- **QR Camera Pairing & Inline Manual Fallback** (`QrScanActivity.kt`, `MainActivity.kt`)
+- **Android Keystore AES-256-GCM Token Encryption** (`OtpConfigStore.kt`, zero plaintext tokens in `SharedPreferences`)
+- **`RECEIVE_SMS` + `NotificationListenerService` Blind-OTP Relay** with live permission/connection status badges and zero-leak `logcat` discipline
+- **Embedded Origin-Pinned Pocket Inbox WebView & Chrome Takeover** (`PocketInboxActivity.kt`) with actionable error recovery banners
+- **HTTPS Transport Guard**: Remote connections require `https://` (`tailscale serve` or `--tunnel cloudflare`), while `http://127.0.0.1:<port>` works over USB `adb reverse`.
+
+```bash
+# Test, lint, and build debug + unsigned release APKs (Java 17 + Android API 35)
+./mobile/android/gradlew -p mobile/android testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon
+
+# Optional: run end-to-end verification against a USB Android device or emulator
+node scripts/e2e-android-device.mjs
+```
+
+### Pure-Rust Daemon (`tiara-rs`)
+
+Build and run the standalone pure-Rust daemon with a `zeroize`-backed RAM vault and a `< 100 LOC` `tiara-guard` crate:
+
+```bash
+# Enforce < 100 LOC guard invariant & run Rust tests (including zeroize memory wiping)
+test "$(wc -l < tiara-rs/crates/tiara-guard/src/lib.rs)" -lt 100
+cargo test --manifest-path tiara-rs/Cargo.toml
+
+# Build optimized release binary (add --target x86_64-unknown-linux-musl on Linux for static binary)
+cargo build --release --manifest-path tiara-rs/Cargo.toml
+
+# Run Rust HTTP/SSE daemon, stdio MCP server, or guard policy check
+./tiara-rs/target/release/tiara-rs serve --host 127.0.0.1 --port 7742
+./tiara-rs/target/release/tiara-rs mcp --cdp-url http://127.0.0.1:9222
+./tiara-rs/target/release/tiara-rs guard-check --action confirm_booking
+```
 
 ### Plug Into Claude Code, Freefall, DeskDive, OpenClaw, or Cursor (1 Line)
 
@@ -309,14 +352,19 @@ hitl_guard:
 
 ---
 
-## Roadmap
+## Roadmap & Issue Tracking (GitHub-First)
 
-| Milestone | Scope & Deliverables | Status |
-| --- | --- | --- |
-| **`v0.1` · Local MVP & Spec** | Threat model (`SECURITY.md`), zero-dependency 5-layer runtime (`src/`), `opentiara/v0.1` workflows (`workflows/`), Blind OTP Vault, Chrome CDP + Simulator, `PAUSED_FOR_HUMAN` firewall | **Shipped** |
-| **`v0.2` · Human Sidecar MCP + 5G Pocket Inbox** | [`HHP v0.1`](docs/HHP-v0.1.md) `stdio` MCP server (`opentiara mcp`), concurrent `HandoffQueue`, live Chrome CDP touch/type/scroll takeover + atomic origin pinning, 1-command `--tunnel cloudflare` + terminal QR, Pocket Inbox PWA (`autocomplete="one-time-code"`), and local `test-harness/` | **Shipped** |
-| **`v0.3` · Real Providers + Android Companion APK** | macOS `chat.db` scoped OTP reader, iOS Shortcuts recipe, macOS Keychain & 1Password/Bitwarden CLI blind fill, WebAuthn Face ID / Fingerprint approvals, Telegram & `ntfy` channels, and thin Kotlin **Android 15/16 `RECEIVE_SMS` Companion APK** (`mobile/android/`) | **Next** |
-| **`v0.4` · Agent Middleware + iOS Live Activities** | Drop-in `browser-use` Python middleware, `Claude Code` PreToolUse hook, `Freefall` / `DeskDive` / `OpenClaw` / `Kern` recipes, and optional SwiftUI iOS Live Activities companion | Planned |
+OpenTiara manages active milestones, feature proposals, and contributor tasks directly on **GitHub** so external developers can track progress and claim work cleanly:
+
+- **Milestones**: [View all GitHub Milestones](https://github.com/opencrown/opentiara/milestones)
+  - **`v0.1` · Local MVP & Spec** — *Shipped*
+  - **`v0.2` · Human Sidecar MCP + 5G Pocket Inbox** — *Shipped*
+  - **`v0.3` · Real Providers, Alert Channels, `tiara-rs` & Android Companion** — *Shipped*
+  - **`v0.4` · Portability, Cross-Platform Vaults, Drop-in Integrations & Distribution** — [Active Milestone](https://github.com/opencrown/opentiara/milestones)
+  - **`v0.5` · Native OS Capture, iOS Companion & Multi-Device Mesh** — [Planned Milestone](https://github.com/opencrown/opentiara/milestones)
+- **Jump In by Track**:
+  - [`good first issue`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) · [`help wanted`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)
+  - [`track:provider`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Aprovider%22) · [`track:channel`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Achannel%22) · [`track:integration`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Aintegration%22) · [`track:distribution`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Adistribution%22) · [`track:core-rust`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Acore-rust%22) · [`track:mobile-android`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Amobile-android%22) · [`track:mobile-ios`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Amobile-ios%22) · [`security`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22security%22)
 
 ---
 
@@ -339,6 +387,6 @@ OpenTiara is built so external developers can ship focused PRs in under an hour 
 
 ## Security and Licensing
 
-- **License**: All source code, specifications, tooling, and documentation in this repository are licensed under the **Apache License 2.0** ([`LICENSE`](LICENSE)).
+- **License**: All source code, specifications, tooling, and documentation in this repository are licensed under the **Apache License 2.0** ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)).
 - **Vulnerability Disclosure**: Do **not** file public issues for security bugs—report privately via [GitHub Security Advisories](https://github.com/opencrown/opentiara/security/advisories/new) ([`SECURITY.md`](SECURITY.md)).
 - **Trademarks & Non-Affiliation**: Independent community open-source project; not affiliated with Anthropic, OpenAI, Google, Apple, Meta, Tailscale, Cloudflare, ByteDance, OpenClaw, Browser Use, Simular, Bytebot, Cua, DroidRun, or Minitap. All product names and trademarks belong to their respective owners.
