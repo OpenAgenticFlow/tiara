@@ -133,32 +133,70 @@ test("Real Headless Chrome + BlindCdpProxy blocks adversarial password/OTP/cooki
     "--disable-gpu",
     "--no-first-run",
     "--no-default-browser-check",
+    "--disable-extensions",
+    "--disable-background-networking",
+    "--disable-sync",
+    "--no-pings",
+    "--mute-audio",
     ...(process.platform === "linux" ? ["--no-sandbox", "--disable-dev-shm-usage"] : []),
     `--remote-debugging-port=${cdpPort}`,
     `--user-data-dir=${userDir}`,
     harnessOrigin,
   ];
-  const chromeProc = spawn(chromeBin, chromeArgs, { stdio: "ignore" });
+  const chromeProc = spawn(chromeBin, chromeArgs, { stdio: ["ignore", "ignore", "pipe"] });
+  let chromeStderr = "";
+  chromeProc.stderr?.on("data", (chunk) => {
+    chromeStderr = (chromeStderr + chunk.toString("utf8")).slice(-2048);
+  });
+  let chromeExit = null;
+  chromeProc.once("exit", (code, signal) => {
+    chromeExit = { code, signal };
+  });
 
   const chromeNode = new ChromeCdpNode({ cdpUrl: `http://127.0.0.1:${cdpPort}` });
   const proxy = new BlindCdpProxy({ upstreamCdpUrl: `http://127.0.0.1:${cdpPort}`, port: 0 });
 
   try {
     let tab = null;
-    for (let i = 0; i < 40; i += 1) {
+    let ready = false;
+    let lastProbe = null;
+    let fallbackNavigated = false;
+    const startMs = Date.now();
+    const deadline = startMs + 30_000;
+
+    while (Date.now() < deadline) {
+      if (chromeExit) break;
       tab = await chromeNode.findTabByUrl(harnessOrigin);
       if (tab) {
-        const ready = await chromeNode
+        const evalRes = await chromeNode
           .sendCommand(tab.wsUrl, "Runtime.evaluate", {
-            expression: "document.readyState === 'complete' && Boolean(document.querySelector('input[name=\"password\"]'))",
+            expression:
+              'document.readyState === "complete" && Boolean(document.querySelector(\'input[name="password"]\'))',
             returnByValue: true,
           })
           .catch(() => null);
-        if (ready?.result?.value === true) break;
+        if (evalRes?.result?.value === true) {
+          ready = true;
+          break;
+        }
+      } else {
+        lastProbe = await chromeNode.probe();
+        if (!fallbackNavigated && lastProbe.connected && lastProbe.tabs.length > 0 && Date.now() - startMs >= 2000) {
+          fallbackNavigated = true;
+          await chromeNode
+            .sendCommand(lastProbe.tabs[0].wsUrl, "Page.navigate", { url: harnessOrigin })
+            .catch(() => null);
+        }
       }
-      await new Promise((r) => setTimeout(r, 150));
+      await new Promise((r) => setTimeout(r, 200));
     }
-    assert.ok(tab, "Headless Chrome did not load test harness");
+
+    assert.ok(
+      tab && ready,
+      `Headless Chrome did not load test harness within ${Date.now() - startMs}ms ` +
+        `(exit=${JSON.stringify(chromeExit)}, tabs=${JSON.stringify((lastProbe?.tabs || []).map((t) => t.url))}, ` +
+        `stderr=${JSON.stringify(chromeStderr.trim().slice(-400))})`,
+    );
 
     const proxyAddr = await proxy.start();
 
@@ -197,7 +235,7 @@ test("Real Headless Chrome + BlindCdpProxy blocks adversarial password/OTP/cooki
     const rpc = (method, params = {}) =>
       new Promise((resolve, reject) => {
         const id = nextId++;
-        const timer = setTimeout(() => reject(new Error(`RPC timeout: ${method}`)), 4000);
+        const timer = setTimeout(() => reject(new Error(`RPC timeout: ${method}`)), 8000);
         const onMsg = (ev) => {
           const msg = JSON.parse(String(ev.data));
           if (msg.id !== id) return;
@@ -240,6 +278,7 @@ test("Real Headless Chrome + BlindCdpProxy blocks adversarial password/OTP/cooki
   } finally {
     await proxy.stop();
     try {
+      chromeProc.stderr?.destroy();
       chromeProc.kill("SIGTERM");
     } catch {
       // ignore
