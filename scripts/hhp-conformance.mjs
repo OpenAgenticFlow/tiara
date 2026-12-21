@@ -263,7 +263,32 @@ async function runHhpConformance(label, baseUrl, pairToken) {
   assert.equal(killBody.ok, true);
   assert.equal(killBody.stoppedHandoffIds.length >= 1, true);
 
-  console.log(`  ✓ ${label} PASSED all 6 HHP v1.0 conformance suites!`);
+  // 7. Authenticated Streamable HTTP MCP transport (/mcp)
+  const mcpUnauth = await fetch(`${baseUrl}/mcp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
+  });
+  assert.equal(mcpUnauth.status, 401, `${label}: unauthenticated /mcp must return 401`);
+
+  const mcpInit = await fetch(`${baseUrl}/mcp`, {
+    method: "POST",
+    headers: { ...bearer, "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
+  });
+  assert.equal(mcpInit.status, 200, `${label}: /mcp initialize must return 200`);
+  assert.ok(mcpInit.headers.get("mcp-session-id"), `${label}: /mcp initialize must return Mcp-Session-Id`);
+
+  const mcpTools = await fetch(`${baseUrl}/mcp`, {
+    method: "POST",
+    headers: { ...bearer, "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+  });
+  assert.equal(mcpTools.status, 200);
+  const mcpToolsJson = await mcpTools.json();
+  assert.equal(Array.isArray(mcpToolsJson.result?.tools) && mcpToolsJson.result.tools.length >= 5, true);
+
+  console.log(`  ✓ ${label} PASSED all 7 HHP v1.0 conformance suites!`);
 }
 
 async function main() {

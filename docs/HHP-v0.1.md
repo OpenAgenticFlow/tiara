@@ -141,3 +141,27 @@ All `HHP v0.1` implementations MUST satisfy every P0 invariant in [`SECURITY.md`
 3. **Zero Public Port Exposure** (Loopback or Tailscale CGNAT bind only; outbound Cloudflare Tunnel for 5G)
 4. **Hardcoded `PAUSED_FOR_HUMAN` Firewall**
 5. **`<untrusted_screen_output>` Isolation & Atomic DOM Origin Pinning**
+
+
+---
+
+## Streamable HTTP MCP Transport (`/mcp`) for Docker, VMs & Remote Agents
+
+Agents running inside Docker containers, macOS VMs (`Bytebot`, `Cua`), or workflow engines (`n8n`) can connect directly to OpenTiara's authenticated Streamable HTTP MCP endpoint (`POST /mcp`) without sharing a local `stdio` process:
+
+```json
+{
+  "mcpServers": {
+    "opentiara": {
+      "type": "http",
+      "url": "http://host.docker.internal:7742/mcp",
+      "headers": {
+        "Authorization": "Bearer <YOUR_OPENTIARA_PAIR_TOKEN>"
+      }
+    }
+  }
+}
+```
+
+- Requires constant-time `Authorization: Bearer <token>` (or same-origin `tiara_session` cookie).
+- Issues `Mcp-Session-Id` on `initialize`, returns `202 Accepted` on notifications, supports `application/vnd.opentiara.e2e+json` (`tiara-e2e-v1`) encrypted payloads, and works identically on both the Node.js Hub and the pure-Rust `tiara-rs` daemon.

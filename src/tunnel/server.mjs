@@ -12,6 +12,7 @@ import {
   isE2eContentType,
 } from "../crypto/e2e.mjs";
 import { SecurityInvariantError } from "../guard/index.mjs";
+import { handleMcpJsonRpc } from "../mcp/stdio.mjs";
 import { SimulatorNode } from "../nodes/simulator.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -347,7 +348,70 @@ export function createTiaraServer({
   const sseClients = new Set();
   const failedPairAttempts = new Map();
   const sessionTokens = new Set();
+  const mcpSessions = new Set();
   const MAX_ACTIVE_SESSIONS = 32;
+
+  async function executeMcpTool(name, args = {}) {
+    if (name === "tiara_status") {
+      const cdp = await chromeCdpNode.probe();
+      return {
+        ok: true,
+        cdpConnected: Boolean(cdp?.connected),
+        cdpTabs: (cdp?.tabs || []).map((t) => ({ title: t.title, url: t.url })),
+        activeHandoffs: activeHandoffQueue.listTickets().map((h) => ({
+          id: h.id,
+          kind: h.kind,
+          agent: h.agent,
+          status: h.status,
+          origin: h.origin,
+        })),
+      };
+    }
+    let created;
+    if (name === "tiara_request_blind_otp") {
+      created = await activeHandoffQueue.requestBlindOtp({
+        agent: args.agent,
+        origin: args.origin,
+        selector: args.selector,
+        tabUrl: args.tabUrl || args.tab_url,
+        serviceHint: args.serviceHint || args.service_hint,
+        timeoutSec: args.timeoutSec || args.timeout_sec,
+      });
+    } else if (name === "tiara_request_blind_fill") {
+      created = await activeHandoffQueue.requestBlindFill({
+        agent: args.agent,
+        origin: args.origin,
+        vaultRef: args.vaultRef || args.vault_ref,
+        selector: args.selector,
+        tabUrl: args.tabUrl || args.tab_url,
+        requireApproval: args.requireApproval ?? args.require_approval,
+        timeoutSec: args.timeoutSec || args.timeout_sec,
+      });
+    } else if (name === "tiara_request_approval") {
+      created = await activeHandoffQueue.requestApproval({
+        agent: args.agent,
+        action: args.action,
+        summary: args.summary,
+        origin: args.origin,
+        riskLevel: args.riskLevel || args.risk_level,
+        tabUrl: args.tabUrl || args.tab_url,
+        timeoutSec: args.timeoutSec || args.timeout_sec,
+      });
+    } else if (name === "tiara_request_takeover") {
+      created = await activeHandoffQueue.requestTakeover({
+        agent: args.agent,
+        reason: args.reason,
+        tabUrl: args.tabUrl || args.tab_url,
+        maxDurationSec: args.maxDurationSec || args.max_duration_sec,
+      });
+    } else {
+      throw new SecurityInvariantError(`Unknown MCP tool: ${name}`, {
+        code: "UNKNOWN_TOOL",
+        statusCode: 400,
+      });
+    }
+    return created.wait();
+  }
 
   function mintSessionToken() {
     const minted = crypto.randomBytes(32).toString("base64url");
@@ -579,6 +643,72 @@ export function createTiaraServer({
         const body = await readJsonBody(req);
         const result = await activeNtfyChannel.verifyAndHandleAction(body);
         return sendJson(res, result.statusCode || (result.ok ? 200 : 403), result);
+      }
+
+      // Authenticated Streamable HTTP MCP transport (/mcp) for Docker, VMs & remote agents
+      if (pathname === "/mcp") {
+        const bearerOk = isBearerAuthorized(req);
+        const cookieOk = !bearerOk && isSessionCookieAuthorized(req);
+        if (!bearerOk && !cookieOk) {
+          return sendJson(res, 401, { error: "Unauthorized" });
+        }
+        if (cookieOk) {
+          assertSameOriginForCookieMutation(req);
+        }
+
+        if (req.method === "DELETE") {
+          const sid = String(req.headers["mcp-session-id"] || "").trim();
+          if (sid) mcpSessions.delete(sid);
+          return sendJson(res, 200, { ok: true, terminated: Boolean(sid) });
+        }
+
+        if (req.method !== "POST") {
+          return sendJson(res, 405, { error: "Method Not Allowed (use POST or DELETE for /mcp)" });
+        }
+
+        const mcpBodyOpts = {
+          pathname,
+          keypair: e2eKeypair,
+          replayCache: e2eReplayCache,
+          requireE2e: Boolean(requireE2e),
+        };
+        const msg = await readJsonBody(req, mcpBodyOpts);
+        let sessionId = String(req.headers["mcp-session-id"] || "").trim();
+        if (msg?.method === "initialize") {
+          sessionId = crypto.randomUUID();
+          if (mcpSessions.size >= 64) {
+            const oldest = mcpSessions.values().next().value;
+            if (oldest) mcpSessions.delete(oldest);
+          }
+          mcpSessions.add(sessionId);
+        }
+
+        const { response, isNotification } = await handleMcpJsonRpc(msg, {
+          executeTool: executeMcpTool,
+          serverVersion: "0.3.0",
+        });
+
+        const extraHeaders = sessionId ? { "Mcp-Session-Id": sessionId } : {};
+        if (isNotification || !response) {
+          applySecurityHeaders(res);
+          res.writeHead(202, extraHeaders);
+          res.end();
+          return;
+        }
+
+        const accept = String(req.headers.accept || "").toLowerCase();
+        if (accept.includes("text/event-stream") && !accept.includes("application/json")) {
+          applySecurityHeaders(res);
+          res.writeHead(200, {
+            "Content-Type": "text/event-stream; charset=utf-8",
+            "Cache-Control": "no-store",
+            ...extraHeaders,
+          });
+          res.end(`event: message\ndata: ${JSON.stringify(response)}\n\n`);
+          return;
+        }
+
+        return sendJson(res, 200, response, extraHeaders);
       }
 
       if (pathname.startsWith("/api/")) {
