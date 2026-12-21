@@ -244,7 +244,7 @@ function readJsonBody(req, e2eOpts = null) {
 
 function renderPairingLockHtml(errorMessage = "") {
   const errBlock = errorMessage
-    ? `<p style="color:#DC2626;font-size:13px;font-weight:600;margin:0 0 12px;">${errorMessage}</p>`
+    ? `<p style="color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;border-radius:10px;padding:9px 12px;font-size:12.5px;font-weight:600;margin:0 0 12px;">${errorMessage}</p>`
     : "";
   return `<!doctype html>
 <html lang="en">
@@ -256,23 +256,42 @@ function renderPairingLockHtml(errorMessage = "") {
   <title>OpenTiara · Pair Pocket Device</title>
 </head>
 <body style="margin:0;background:#F4F2EC;color:#151513;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',Inter,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px;">
-  <main style="width:100%;max-width:420px;background:#FFFFFF;border:1px solid #E2DDD3;border-top:3.5px solid #D97706;border-radius:16px;padding:28px;box-shadow:0 12px 30px rgba(21,21,19,0.06);">
+  <main style="width:100%;max-width:440px;background:#FFFFFF;border:1px solid #E2DDD3;border-top:3.5px solid #D97706;border-radius:18px;padding:28px;box-shadow:0 16px 40px rgba(20,20,19,0.07);">
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
-      <img src="/assets/opentiara-icon.png" alt="OpenTiara" width="36" height="36" style="border-radius:10px;border:1px solid #E2DDD3;" />
+      <img src="/assets/opentiara-icon.png" alt="OpenTiara" width="40" height="40" style="border-radius:11px;border:1px solid #E2DDD3;" />
       <div>
-        <h1 style="margin:0;font-size:18px;font-weight:700;letter-spacing:-0.02em;">OpenTiara Pocket Inbox</h1>
-        <p style="margin:2px 0 0;font-size:11.5px;color:#6B665D;font-family:ui-monospace,Menlo,monospace;">v0.3 · HHP v0.1 · Local-First Sidecar</p>
+        <h1 style="margin:0;font-size:18px;font-weight:700;letter-spacing:-0.02em;">OpenTiara · Pocket Inbox</h1>
+        <p style="margin:2px 0 0;font-size:11.5px;color:#6B665D;font-family:ui-monospace,Menlo,monospace;">Human Sidecar (MCP) · HHP v1.0</p>
       </div>
     </div>
-    <p style="font-size:14px;line-height:1.5;color:#44403C;margin:0 0 16px;">
-      Scan the terminal QR code or paste the pairing token printed by <code>opentiara start</code>.
+    <p style="font-size:14px;line-height:1.5;color:#57534E;margin:0 0 14px;">
+      AI handles 90%. Your phone handles the last 10%. Scan the terminal QR code or paste the pairing token from <code>opentiara start</code>.
     </p>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;">
+      <span style="font-family:ui-monospace,Menlo,monospace;font-size:10.5px;font-weight:700;padding:4px 9px;border-radius:999px;background:#ECFDF3;color:#15803D;border:1px solid #BBF7D0;">0 B to LLM</span>
+      <span style="font-family:ui-monospace,Menlo,monospace;font-size:10.5px;font-weight:700;padding:4px 9px;border-radius:999px;background:#FAF8F4;color:#57534E;border:1px solid #E2DDD3;">AES-256-GCM E2E</span>
+      <span style="font-family:ui-monospace,Menlo,monospace;font-size:10.5px;font-weight:700;padding:4px 9px;border-radius:999px;background:#FAF8F4;color:#57534E;border:1px solid #E2DDD3;">Zero Public Ports</span>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px;">
+      <div style="background:#FAF8F4;border:1px solid #E2DDD3;border-radius:10px;padding:9px;">
+        <div style="font-family:ui-monospace,Menlo,monospace;font-size:10px;font-weight:700;color:#15803D;">01 · OTP</div>
+        <div style="font-size:11.5px;font-weight:600;margin-top:2px;">Blind SMS Fill</div>
+      </div>
+      <div style="background:#FAF8F4;border:1px solid #E2DDD3;border-radius:10px;padding:9px;">
+        <div style="font-family:ui-monospace,Menlo,monospace;font-size:10px;font-weight:700;color:#B45309;">02 · HITL</div>
+        <div style="font-size:11.5px;font-weight:600;margin-top:2px;">1-Tap Approval</div>
+      </div>
+      <div style="background:#FAF8F4;border:1px solid #E2DDD3;border-radius:10px;padding:9px;">
+        <div style="font-family:ui-monospace,Menlo,monospace;font-size:10px;font-weight:700;color:#141413;">03 · 5s</div>
+        <div style="font-size:11.5px;font-weight:600;margin-top:2px;">Live Takeover</div>
+      </div>
+    </div>
     ${errBlock}
     <form id="pairForm" style="display:flex;flex-direction:column;gap:10px;">
       <input id="tokenInput" type="password" placeholder="Paste pairing token" autocomplete="off" required
-        style="padding:11px 13px;border:1px solid #D1CBC0;border-radius:10px;font-size:14px;background:#FAF8F4;color:#151513;" />
+        style="padding:11px 13px;border:1.5px solid #D1CBC0;border-radius:10px;font-size:14px;background:#FAF8F4;color:#151513;" />
       <button type="submit"
-        style="padding:11px 14px;border:none;border-radius:10px;background:#141413;color:#FFFFFF;font-weight:600;font-size:14px;cursor:pointer;">
+        style="padding:12px 14px;border:none;border-radius:10px;background:#141413;color:#FFFFFF;font-weight:700;font-size:14px;cursor:pointer;">
         Pair This Device
       </button>
     </form>
