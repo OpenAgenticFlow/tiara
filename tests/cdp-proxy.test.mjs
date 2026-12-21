@@ -149,7 +149,15 @@ test("Real Headless Chrome + BlindCdpProxy blocks adversarial password/OTP/cooki
     let tab = null;
     for (let i = 0; i < 40; i += 1) {
       tab = await chromeNode.findTabByUrl(harnessOrigin);
-      if (tab) break;
+      if (tab) {
+        const ready = await chromeNode
+          .sendCommand(tab.wsUrl, "Runtime.evaluate", {
+            expression: "document.readyState === 'complete' && Boolean(document.querySelector('input[name=\"password\"]'))",
+            returnByValue: true,
+          })
+          .catch(() => null);
+        if (ready?.result?.value === true) break;
+      }
       await new Promise((r) => setTimeout(r, 150));
     }
     assert.ok(tab, "Headless Chrome did not load test harness");
