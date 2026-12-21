@@ -38,6 +38,8 @@ vertexai.json
 credentials.json
 *.credentials.json
 *service-account*.json
+.opentiara/
+runtime.json
 
 # OS & Editors
 .DS_Store

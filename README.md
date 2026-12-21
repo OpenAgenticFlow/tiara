@@ -1,14 +1,14 @@
-# OpenTiara — Securely automate your PC, Chrome & Phone from anywhere
+# OpenTiara — The Open-Source Human Sidecar (MCP) for Every Computer-Use Agent
 
 <p align="center">
   <img src="docs/assets/opentiara-hero-banner.png" alt="OpenTiara — Control your PC, Chrome & Phone securely from anywhere" width="100%">
 </p>
 
 <p align="center">
-  <a href="#quickstart"><img src="https://img.shields.io/badge/status-v0.1%20MVP%20%C2%B7%20runnable-0EA5E9?style=flat-square" alt="Status: v0.1 MVP runnable"></a>
+  <a href="#quickstart"><img src="https://img.shields.io/badge/status-v0.2%20%C2%B7%20Human%20Sidecar%20%2B%20MCP-0EA5E9?style=flat-square" alt="Status: v0.2 Human Sidecar + MCP"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2563EB?style=flat-square" alt="License: Apache-2.0"></a>
-  <a href="#declarative-workflow-spec"><img src="https://img.shields.io/badge/spec-opentiara%2Fv0.1-8B5CF6?style=flat-square" alt="Spec opentiara/v0.1"></a>
-  <a href="SECURITY.md"><img src="https://img.shields.io/badge/security-local--first%20%7C%20blind%20auth%20%7C%20zero%20telemetry-059669?style=flat-square" alt="Local-First | Blind Auth | Zero Telemetry"></a>
+  <a href="docs/HHP-v0.1.md"><img src="https://img.shields.io/badge/protocol-HHP%20v0.1%20%2B%20MCP-8B5CF6?style=flat-square" alt="Protocol: HHP v0.1 + MCP"></a>
+  <a href="docs/WHAT_LEAVES_YOUR_MACHINE.md"><img src="https://img.shields.io/badge/security-zero--dep%20%7C%20blind%20OTP%20%7C%20zero%20telemetry-059669?style=flat-square" alt="Zero-Dep | Blind OTP | Zero Telemetry"></a>
 </p>
 
 <p align="center">
@@ -27,14 +27,14 @@
 
 ---
 
-Real-world workflows never stay inside a single browser tab. Your work lives across **logged-in Chrome profiles**, **local desktop files and apps**, and **SMS/push 2FA codes or mobile-only apps on your phone**. Cloud browser agents stall the moment they hit corporate SSO, local files, or phone OTPs; local Chrome extensions keep you chained to your desk and drop the ball the second a task steps outside the browser.
+**Your AI agents handle 90% of the work, then die at OTP, CAPTCHA, Passkey, or Checkout.**
 
-**OpenTiara** is a **local-first, cross-device automation and remote command hub** (the desktop-and-mobile execution companion to [**OpenCrown**](https://github.com/opencrown/opencrown)). It wraps best-in-class Computer Use, live browser CDP, and Phone Use engines on hardware you own, bridges authentication and SMS/push OTPs **blindly without ever exposing secrets to an LLM**, and lets you watch live timelines, steer execution, and tap-approve sensitive actions from your phone anywhere over **WireGuard / Tailscale** or **Zero-Trust encrypted tunnels**.
+**OpenTiara** is the zero-dependency, open-source **Human Sidecar & MCP server (`opentiara mcp`)** for every Computer-Use, Browser, and Coding Agent (`Claude Code`, `Freefall`, `DeskDive`, `OpenClaw`, `browser-use`, `Playwright MCP`, `Kern`, `OpenAI Skydive`)—and the cross-device companion to [**OpenCrown**](https://github.com/opencrown/opencrown). Instead of replacing your favorite agent, OpenTiara plugs in via the **Human Handoff Protocol ([`HHP v0.1`](docs/HHP-v0.1.md))** and wakes your **iPhone or Android** *only* for the last 10%: **Zero-Knowledge Blind SMS OTP**, **5-Second Live Chrome Touch Takeover**, and **hardcoded `PAUSED_FOR_HUMAN`** approvals over **Cloudflare Tunnel (`cloudflared`)** or **Tailscale**.
 
 > [!IMPORTANT]
 > **Zero-Trust Auth & Human-in-the-Loop Boundary**
 >
-> OpenTiara never stores passwords in a central cloud and never streams raw credentials or SMS messages into LLM prompts. Credentials and single-use OTPs are injected locally by a deterministic broker (`tiara-vault`), remote control runs strictly over E2E-encrypted tunnels (`tiara-tunnel`), and every payment, transfer, account change, external send, or biometric check halts in hardcoded **`PAUSED_FOR_HUMAN`** for an explicit phone tap or live takeover (see [`SECURITY.md`](SECURITY.md)).
+> OpenTiara has **zero external runtime dependencies**, **zero central cloud**, and **zero telemetry** (see [`docs/WHAT_LEAVES_YOUR_MACHINE.md`](docs/WHAT_LEAVES_YOUR_MACHINE.md)). Credentials and single-use SMS OTPs are injected locally with atomic DOM origin pinning (`tiara-vault`) and **never** enter LLM prompts, MCP `stdout`, or SSE logs. Irreversible actions always halt in hardcoded **`PAUSED_FOR_HUMAN`** for explicit phone confirmation (see [`SECURITY.md`](SECURITY.md)).
 
 ---
 
@@ -158,52 +158,61 @@ OpenTiara separates **planning**, **blind credential/OTP injection**, **cross-de
 
 ## Quickstart
 
-Run the **zero-dependency OpenTiara `v0.1` local MVP** (Node.js 22+ only — zero `node_modules`, zero central server, zero telemetry):
+Run the **zero-dependency OpenTiara `v0.2` Human Sidecar & Pocket Inbox** (Node.js 22+ only — zero `node_modules`, zero central server, zero telemetry):
 
 ```bash
 git clone https://github.com/opencrown/opentiara.git
 cd opentiara
 
-# 1. Run security invariant, blind OTP vault, and E2E tunnel tests
-npm test
+# 1. Verify security invariants, MCP zero-leak proofs, QR encoder & E2E tests
+npm test && npm run validate
 
-# 2. Validate workflows/*.yaml against SECURITY.md invariants
-npm run validate
-
-# 3. Start the local Hub + Pocket Command Deck (bound strictly to 127.0.0.1:7742)
-npm start
+# 2. Start the Pocket Inbox Hub with 1-command 5G QR pairing (via cloudflared)
+npm start -- --tunnel cloudflare
 ```
 
-### Open the Pocket Command Deck From Your Phone (Zero Public Ports)
+Scan the printed terminal QR code with your **iPhone (Safari PWA)** or **Android (Chrome PWA)** to open your encrypted **Pocket Inbox** over 5G or Wi-Fi (or run `npm start` for loopback `127.0.0.1:7742` / `--host <100.x.y.z>` for Tailscale).
 
-- **Via Tailscale / WireGuard mesh**: pass your `100.x.y.z` Tailscale IP cleanly (`tiara-tunnel` refuses public `0.0.0.0` binds):
-  ```bash
-  npm start -- --host 100.x.y.z --port 7742
-  ```
-- **Via Cloudflare Zero Trust Tunnel**: keep OpenTiara on loopback and expose an authenticated outbound tunnel:
-  ```bash
-  cloudflared tunnel --url http://127.0.0.1:7742
-  ```
+### Plug Into Claude Code, Freefall, DeskDive, OpenClaw, or Cursor (1 Line)
 
-Open the printed `?pair=<token>` URL on your phone to pair immediately, watch the live MacBook / Chrome mirror over SSE, trigger any of the 4 workflows in [`workflows/`](workflows/), tap directly during `TAKEOVER`, and approve/reject `PAUSED_FOR_HUMAN` gates.
-
-### Attach Live Local Chrome (Optional — Simulator Works Out of the Box)
-
-If Chrome is not launched with remote debugging, OpenTiara runs cleanly in deterministic simulator mode. To drive live logged-in tabs over loopback Chrome DevTools Protocol (CDP):
+OpenTiara exposes the 4 standard [`HHP v0.1`](docs/HHP-v0.1.md) MCP tools (`tiara_request_blind_otp`, `tiara_request_blind_fill`, `tiara_request_approval`, `tiara_request_takeover`) plus `tiara_status` over `stdio` JSON-RPC 2.0:
 
 ```bash
-# macOS: launch Chrome with an isolated automation profile (loopback CDP only)
+# Attach directly to Claude Code (shares your running Pocket Inbox automatically)
+claude mcp add opentiara -- node /path/to/opentiara/src/cli.mjs mcp
+```
+
+Generic `mcp.json` entry for `Freefall`, `DeskDive`, `OpenClaw`, or `Cursor`:
+
+```json
+{
+  "mcpServers": {
+    "opentiara": {
+      "command": "node",
+      "args": ["/path/to/opentiara/src/cli.mjs", "mcp"]
+    }
+  }
+}
+```
+
+### 60-Second Real Chrome Test (Zero Risk Sandbox)
+
+Test real Chrome CDP **Blind OTP injection**, **5-second Live Touch Takeover**, and **`PAUSED_FOR_HUMAN`** safely on your own iPhone or Android using the built-in loopback harness:
+
+```bash
+# Terminal 1: launch the local 2FA + Takeover + Checkout sandbox (127.0.0.1:7743)
+npm run harness
+
+# Terminal 2 (macOS): open isolated Chrome with loopback CDP and visit http://127.0.0.1:7743
 /Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome \
   --remote-debugging-port=9222 \
-  --user-data-dir="$HOME/.opentiara-chrome-profile"
-
-# Inspect discoverable Chrome tabs from OpenTiara
-npm run cdp-tabs
+  --user-data-dir="$HOME/.opentiara-chrome-profile" \
+  http://127.0.0.1:7743
 ```
 
 ### Test the Blind SMS OTP Webhook
 
-While a run is paused in `AWAITING_OTP` (for example, Workflow `01 · Hotel Rebooking + Blind SMS OTP`), inject an origin-scoped SMS code without the plaintext OTP ever entering timeline state, LLM prompts, or SSE logs:
+While a handoff or workflow is paused in `AWAITING_OTP`, inject an origin-scoped SMS code without the plaintext OTP ever entering MCP `stdout`, LLM prompts, or SSE logs:
 
 ```bash
 curl -X POST http://127.0.0.1:7742/api/otp/webhook \
@@ -212,7 +221,7 @@ curl -X POST http://127.0.0.1:7742/api/otp/webhook \
   -d '{"origin":"https://booking.example.com","message":"Your Kyoto Grand Hotel verification code is 492817","source":"ios_shortcut"}'
 ```
 
-*(Sending a mismatched origin such as `https://evil.example.com` is blocked immediately with `403 OTP_ORIGIN_MISMATCH`.)*
+*(Sending a mismatched origin such as `https://evil.example.com` is blocked immediately with `403 OTP_ORIGIN_MISMATCH`, and Chrome CDP atomically re-verifies `location.origin` right before injecting.)*
 
 ---
 
@@ -304,10 +313,10 @@ hitl_guard:
 
 | Milestone | Scope & Deliverables | Status |
 | --- | --- | --- |
-| **`v0.1` · Local MVP & Spec** | Threat model (`SECURITY.md`), zero-dependency 5-layer runtime (`src/`), `opentiara/v0.1` workflows (`workflows/`), Blind OTP Vault, Chrome CDP + Simulator, `PAUSED_FOR_HUMAN` firewall, and Pocket Command Deck UI | **Shipped (Local MVP)** |
-| **`v0.2` · OpenClaw / `browser-use` Drivers + Android OTP** | Native `OpenClaw` / `browser-use` / Chrome MCP `--autoConnect` external node adapters, Tailscale native ACL discovery, and Android `NotificationListener` companion | **Next** |
-| **`v0.3` · Desktop Sandboxes + iOS Bridge** | `Bytebot` Docker & `Cua`/`Lume` macOS VM desktop runners (`Agent-S` / `UI-TARS`), Cloudflare Zero Trust mode, and iOS Shortcuts OTP + Takeover handoff | Planned |
-| **`v0.4` · Full Phone Use & Recipe Hub** | End-to-end `DroidRun` / `Mobile-Use` / optional `WebDriverAgent` mobile execution and shareable community workflow recipes | Planned |
+| **`v0.1` · Local MVP & Spec** | Threat model (`SECURITY.md`), zero-dependency 5-layer runtime (`src/`), `opentiara/v0.1` workflows (`workflows/`), Blind OTP Vault, Chrome CDP + Simulator, `PAUSED_FOR_HUMAN` firewall | **Shipped** |
+| **`v0.2` · Human Sidecar MCP + 5G Pocket Inbox** | [`HHP v0.1`](docs/HHP-v0.1.md) `stdio` MCP server (`opentiara mcp`), concurrent `HandoffQueue`, live Chrome CDP touch/type/scroll takeover + atomic origin pinning, 1-command `--tunnel cloudflare` + terminal QR, Pocket Inbox PWA (`autocomplete="one-time-code"`), and local `test-harness/` | **Shipped** |
+| **`v0.3` · Real Providers + Android Companion APK** | macOS `chat.db` scoped OTP reader, iOS Shortcuts recipe, macOS Keychain & 1Password/Bitwarden CLI blind fill, WebAuthn Face ID / Fingerprint approvals, Telegram & `ntfy` channels, and thin Kotlin **Android 15/16 `RECEIVE_SMS` Companion APK** (`mobile/android/`) | **Next** |
+| **`v0.4` · Agent Middleware + iOS Live Activities** | Drop-in `browser-use` Python middleware, `Claude Code` PreToolUse hook, `Freefall` / `DeskDive` / `OpenClaw` / `Kern` recipes, and optional SwiftUI iOS Live Activities companion | Planned |
 
 ---
 
@@ -324,12 +333,7 @@ OpenTiara lives alongside its sibling project in [`github.com/opencrown`](https:
 
 ## Contributing
 
-OpenTiara is in active early design (`v0.1`). Contributions that preserve the five security invariants in [`SECURITY.md`](SECURITY.md) are warmly welcomed:
-
-- **Architecture & Spec RFCs**: Propose schema improvements for `opentiara/v0.1`, threat-model edge cases, or pocket HITL UX flows.
-- **Node Drivers**: Adapters for `browser-use`, Chrome DevTools MCP, `Agent-S`, `UI-TARS`, `Bytebot`, `Cua`, `DroidRun`, or `Mobile-Use`.
-- **Blind Auth & OTP Bridges**: Scoped, non-LLM extractors for OS Keychains, Android `NotificationListener`, iOS Shortcuts, and macOS Messages.
-- **Sandbox Profiles**: Hardened Docker/VNC and macOS/Linux VM templates for zero-blast-radius Desktop Computer Use.
+OpenTiara is built so external developers can ship focused PRs in under an hour across 3 extension tracks (`providers/`, `channels/`, `integrations/`, plus `mobile/android/`). Read [`CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/HHP-v0.1.md`](docs/HHP-v0.1.md), and [`docs/WHAT_LEAVES_YOUR_MACHINE.md`](docs/WHAT_LEAVES_YOUR_MACHINE.md), then pick any [`good first issue`](https://github.com/opencrown/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) that preserves [`SECURITY.md`](SECURITY.md).
 
 ---
 

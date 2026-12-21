@@ -1,0 +1,29 @@
+name: Provider Proposal (OTP / Vault)
+description: Propose or contribute a new zero-knowledge OTP or local secret vault provider
+title: "[Provider]: "
+labels: ["track:provider"]
+body:
+  - type: input
+    id: provider_name
+    attributes:
+      label: Provider Name
+      placeholder: e.g. Bitwarden CLI (bw) blind-fill / macOS Messages chat.db
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Provider Type
+      options:
+        - Scoped Blind OTP Source
+        - Local Secret Vault (Blind Fill)
+        - Hardware / Biometric Approval
+    validations:
+      required: true
+  - type: textarea
+    id: design
+    attributes:
+      label: How It Preserves Zero-Leak Security
+      description: Explain how secrets are scoped to an active origin and kept 100% out of LLM prompts, SSE streams, and logs.
+    validations:
+      required: true

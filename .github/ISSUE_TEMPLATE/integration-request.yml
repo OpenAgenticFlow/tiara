@@ -1,0 +1,19 @@
+name: Agent Integration / Alert Channel
+description: Propose an integration with an AI agent (Claude Code, Freefall, browser-use, etc.) or mobile alert channel
+title: "[Integration]: "
+labels: ["track:integration"]
+body:
+  - type: input
+    id: target
+    attributes:
+      label: Target Agent or Notification Channel
+      placeholder: e.g. browser-use Python middleware / Telegram HITL bot / DeskDive MCP
+    validations:
+      required: true
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Handoff Workflow & HHP v0.1 Tools Used
+      description: Which HHP v0.1 tools (tiara_request_blind_otp, tiara_request_blind_fill, tiara_request_approval, tiara_request_takeover) does this integration connect?
+    validations:
+      required: true

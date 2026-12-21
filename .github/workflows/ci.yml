@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify Security Invariants & Tests (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: ["22", "24"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Enforce zero external runtime dependencies
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const deps = Object.keys(pkg.dependencies || {});
+            if (deps.length > 0) {
+              console.error("Core runtime MUST stay zero-dependency. Found:", deps);
+              process.exit(1);
+            }
+            console.log("Zero external runtime dependencies verified.");
+          '
+
+      - name: Secret hygiene check (zero committed keys or private paths)
+        run: |
+          if git grep -nE '(BEGIN (RSA|EC|OPENSSH|PRIVATE) KEY|AIza[0-9A-Za-z_-]{35}|ghp_[0-9A-Za-z]{30,}|gho_[0-9A-Za-z]{30,}|sk-proj-[0-9A-Za-z_-]{20,}|sk-ant-[0-9A-Za-z_-]{20,})' -- ':!.github/workflows/ci.yml'; then
+            echo "Potential secret detected in tracked files!"
+            exit 1
+          fi
+          if git ls-files | grep -E '(^|/)(vertexai\.json|\.env|runtime\.json)$'; then
+            echo "Forbidden secret/runtime file tracked in git!"
+            exit 1
+          fi
+          echo "Secret hygiene check passed."
+
+      - name: Run unit, MCP zero-leak & E2E tests
+        run: npm test
+
+      - name: Validate declarative workflow manifests
+        run: npm run validate

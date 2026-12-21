@@ -1,0 +1,21 @@
+name: Bug Report
+description: Report a bug in tiara-mcp, tiara-tunnel, Chrome CDP, or Pocket Inbox (do NOT report security vulnerabilities here)
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "**Security bugs:** Do NOT file public issues for credential/OTP leaks or HITL bypasses. Report privately via GitHub Security Advisories (`SECURITY.md`)."
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: e.g. macOS 15, Node 22.x, iPhone iOS 18 Safari / Pixel Android 15 Chrome
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce & Expected Behavior
+    validations:
+      required: true
