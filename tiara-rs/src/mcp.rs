@@ -230,7 +230,7 @@ pub fn handle_jsonrpc_message(msg: &Value, store: &HandoffStore) -> Option<Value
                     "capabilities": { "tools": {} },
                     "serverInfo": {
                         "name": "opentiara",
-                        "version": "0.4.1"
+                        "version": "0.4.2"
                     }
                 }
             }))
