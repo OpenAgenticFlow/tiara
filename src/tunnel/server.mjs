@@ -940,6 +940,14 @@ export function createTiaraServer({
           return sendJson(res, 200, { ok: true, ...delivery });
         }
 
+        if (req.method === "GET" && pathname === "/api/ledger") {
+          const ledger = activeHandoffQueue.getSpendingLedger?.();
+          return sendJson(res, 200, {
+            ok: true,
+            ...(ledger ? ledger.summary() : { rolling24h: { committed: 0, pending: 0, total: 0 }, activePendingCount: 0, merchants: [] }),
+          });
+        }
+
         if (req.method === "GET" && pathname === "/api/status") {
           if (url.searchParams.get("light") === "1") {
             return sendJson(res, 200, {
@@ -1243,6 +1251,7 @@ export function createTiaraServer({
         return sendJson(res, err.statusCode || 400, {
           error: err.message,
           code: err.code,
+          ...(err.details ? { details: err.details } : {}),
         });
       }
       return sendJson(res, 500, { error: "Internal server error" });
