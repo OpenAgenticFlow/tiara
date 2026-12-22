@@ -754,7 +754,7 @@ async function cmdConnect(opts) {
   const target = opts._[1];
 
   if (opts.list || (!target && !opts.all)) {
-    console.log("Supported AI Agents (8):\n");
+    console.log(`Supported AI Agents (${agents.length}):\n`);
     for (const a of agents) {
       console.log(
         `  ${a.detected ? "✓" : "·"} ${a.id.padEnd(15)} ${a.name.padEnd(25)} (${a.detected ? "detected" : "not detected"})`,
@@ -882,7 +882,7 @@ async function cmdSetup(opts) {
     // Step 1/3: Detect and optionally register MCP across all 8 supported AI agents
     const agents = detectInstalledAgents();
     const detected = agents.filter((a) => a.detected);
-    console.log("Step 1/3 · AI Agent Detection (8 supported clients)");
+    console.log(`Step 1/3 · AI Agent Detection (${agents.length} supported clients)`);
     if (detected.length > 0) {
       for (const agent of detected) {
         const shouldConfig = await askYesNo(
