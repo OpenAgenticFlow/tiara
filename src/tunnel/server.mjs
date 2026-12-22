@@ -159,6 +159,29 @@ function sendJson(res, statusCode, payload, extraHeaders = {}) {
   res.end(JSON.stringify(payload));
 }
 
+function readRawBody(req) {
+  return new Promise((resolve, reject) => {
+    let total = 0;
+    const chunks = [];
+    req.on("data", (chunk) => {
+      total += chunk.length;
+      if (total > MAX_JSON_BODY_BYTES) {
+        reject(
+          new SecurityInvariantError("Request body exceeds 64 KB limit.", {
+            code: "PAYLOAD_TOO_LARGE",
+            statusCode: 413,
+          }),
+        );
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", (err) => reject(err));
+  });
+}
+
 function readJsonBody(req, e2eOpts = null) {
   return new Promise((resolve, reject) => {
     let total = 0;
@@ -328,6 +351,8 @@ export function createTiaraServer({
   chromeCdpNode,
   ntfyChannel = null,
   webPushChannel = null,
+  slackChannel = null,
+  discordChannel = null,
   host = "127.0.0.1",
   port = 7742,
   token = crypto.randomBytes(24).toString("base64url"),
@@ -340,6 +365,8 @@ export function createTiaraServer({
   const safeHost = assertSafeBindHost(host);
   let activeNtfyChannel = ntfyChannel;
   let activeWebPushChannel = webPushChannel;
+  let activeSlackChannel = slackChannel;
+  let activeDiscordChannel = discordChannel;
   const e2eKeypair = createE2eKeypair();
   const e2eReplayCache = new E2eReplayCache();
   const deviceKeyRegistry = new DeviceKeyRegistry({ filePath: deviceStorePath });
@@ -664,6 +691,30 @@ export function createTiaraServer({
         const body = await readJsonBody(req);
         const result = await activeNtfyChannel.verifyAndHandleAction(body);
         return sendJson(res, result.statusCode || (result.ok ? 200 : 403), result);
+      }
+
+      if (req.method === "POST" && pathname === "/api/channels/slack/action") {
+        if (!activeSlackChannel) {
+          return sendJson(res, 404, {
+            error: "Slack channel is not configured",
+            code: "SLACK_NOT_CONFIGURED",
+          });
+        }
+        const rawBody = await readRawBody(req);
+        const result = await activeSlackChannel.handleAction({ rawBody, headers: req.headers });
+        return sendJson(res, result.statusCode || 200, result.body || result);
+      }
+
+      if (req.method === "POST" && pathname === "/api/channels/discord/interactions") {
+        if (!activeDiscordChannel) {
+          return sendJson(res, 404, {
+            error: "Discord channel is not configured",
+            code: "DISCORD_NOT_CONFIGURED",
+          });
+        }
+        const rawBody = await readRawBody(req);
+        const result = await activeDiscordChannel.handleInteraction({ rawBody, headers: req.headers });
+        return sendJson(res, result.statusCode || 200, result.body || result);
       }
 
       // Authenticated Streamable HTTP MCP transport (/mcp) for Docker, VMs & remote agents
@@ -1122,6 +1173,12 @@ export function createTiaraServer({
     },
     setWebPushChannel(channel) {
       activeWebPushChannel = channel || null;
+    },
+    setSlackChannel(channel) {
+      activeSlackChannel = channel || null;
+    },
+    setDiscordChannel(channel) {
+      activeDiscordChannel = channel || null;
     },
     start() {
       return new Promise((resolve, reject) => {

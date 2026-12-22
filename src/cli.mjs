@@ -272,6 +272,14 @@ export async function bootHub({
   if (ntfyChannel) {
     tiaraServer.setNtfyChannel(ntfyChannel);
   }
+  const slackChannel = channelManager.getChannel("slack");
+  if (slackChannel) {
+    tiaraServer.setSlackChannel(slackChannel);
+  }
+  const discordChannel = channelManager.getChannel("discord");
+  if (discordChannel) {
+    tiaraServer.setDiscordChannel(discordChannel);
+  }
   channelManager.start();
 
   let imessageProvider = null;

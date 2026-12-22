@@ -1,8 +1,16 @@
+import { createDiscordChannel } from "./discord-hitl/index.mjs";
 import { createNtfyChannel } from "./ntfy-push/index.mjs";
+import { createSlackChannel } from "./slack-hitl/index.mjs";
 import { createTelegramChannel } from "./telegram-hitl/index.mjs";
 import { createWebPushChannel } from "./web-push/index.mjs";
 
-export { createNtfyChannel, createTelegramChannel, createWebPushChannel };
+export {
+  createDiscordChannel,
+  createNtfyChannel,
+  createSlackChannel,
+  createTelegramChannel,
+  createWebPushChannel,
+};
 
 /**
  * Manages outbound alert channels and inbound approval loops attached to a HandoffQueue.
@@ -121,6 +129,34 @@ export function createChannelsFromEnv({
         fetchFn,
         handoffQueue,
         logger,
+      }),
+    );
+  }
+
+  const slackWebhook = String(env.OPENTIARA_SLACK_WEBHOOK_URL || "").trim();
+  const slackSigningSecret = String(env.OPENTIARA_SLACK_SIGNING_SECRET || "").trim();
+  if (slackWebhook || slackSigningSecret) {
+    channels.push(
+      createSlackChannel({
+        webhookUrl: slackWebhook || null,
+        signingSecret: slackSigningSecret || null,
+        publicUrl,
+        fetchFn,
+        handoffQueue,
+      }),
+    );
+  }
+
+  const discordWebhook = String(env.OPENTIARA_DISCORD_WEBHOOK_URL || "").trim();
+  const discordPublicKey = String(env.OPENTIARA_DISCORD_PUBLIC_KEY || "").trim();
+  if (discordWebhook || discordPublicKey) {
+    channels.push(
+      createDiscordChannel({
+        webhookUrl: discordWebhook || null,
+        publicKeyHex: discordPublicKey || null,
+        publicUrl,
+        fetchFn,
+        handoffQueue,
       }),
     );
   }
