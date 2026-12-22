@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -97,7 +98,7 @@ Usage:
   opentiara policy   check [--path <file>] [--action <act>] [--origin <url>] [--amount <num>] [--risk <level>] [--json]
   opentiara extension manifest --extension-id <32-char-id> [--dry-run] [--json]
   opentiara harness  [--port 7743] [--launch-chrome] [--cdp-port 9222]
-  opentiara doctor   [--cdp-url http://127.0.0.1:9222] [--json]
+  opentiara doctor   [--cdp-url http://127.0.0.1:9222] [--leak-check] [--json]
   opentiara validate
   opentiara cdp-tabs [--cdp-url http://127.0.0.1:9222] [--auto-connect]
 `);
@@ -511,9 +512,14 @@ async function cmdDoctor(opts) {
     );
   }
 
+  const pkgVersion = JSON.parse(
+    fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"),
+  ).version;
+  const leakCheck = opts["leak-check"] ? await runLeakSelfCheck() : null;
+
   const report = {
-    ok: nodeMajor >= 22,
-    openTiaraVersion: "0.4.0",
+    ok: nodeMajor >= 22 && (!leakCheck || leakCheck.passed),
+    openTiaraVersion: pkgVersion,
     nodeVersion: process.version,
     nodeSupported: nodeMajor >= 22,
     chromeBinary,
@@ -538,11 +544,15 @@ async function cmdDoctor(opts) {
     persistence,
     service: serviceStatus,
     detectedAgents,
+    ...(leakCheck ? { leakCheck } : {}),
     recommendations,
   };
 
   if (opts.json) {
     console.log(JSON.stringify(report, null, 2));
+    if (leakCheck && !leakCheck.passed) {
+      process.exit(1);
+    }
     return;
   }
 
@@ -571,6 +581,11 @@ async function cmdDoctor(opts) {
   console.log(
     `  Detected AI Agents : ${foundAgentNames.length > 0 ? foundAgentNames.join(", ") : "None yet (run `opentiara connect --list`)"}`,
   );
+  if (leakCheck) {
+    console.log(
+      `  Zero-Leak Canary   : ${leakCheck.passed ? "PASS (0 bytes leaked across MCP, HTTP, SSE & audit log)" : `FAIL (${leakCheck.leakedBytes} leaked byte(s))`}`,
+    );
+  }
   if (report.recommendations.length > 0) {
     console.log("\nRecommended next steps:");
     for (const rec of report.recommendations) {
@@ -579,6 +594,206 @@ async function cmdDoctor(opts) {
   } else {
     console.log("\nAll checks look good — ready for zero-install Phone PWA pairing.");
   }
+  if (leakCheck && !leakCheck.passed) {
+    process.exit(1);
+  }
+}
+
+async function runLeakSelfCheck() {
+  const canaryPassword = `TIARA-CANARY-PW-${crypto.randomBytes(8).toString("hex")}`;
+  const canaryOtp = String(crypto.randomInt(100000, 999999));
+  let passwordInjected = false;
+  let otpInjected = false;
+
+  const vault = new BlindOtpVault();
+  const simulatorNode = new SimulatorNode({
+    onBlindSecretForTest: ({ code }) => {
+      if (code === canaryPassword) passwordInjected = true;
+      if (code === canaryOtp) otpInjected = true;
+    },
+  });
+  const chromeCdpNode = new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:1" });
+  const workflows = loadWorkflowsFromDir(WORKFLOWS_DIR);
+  const orchestrator = new TiaraOrchestrator({
+    workflows,
+    vault,
+    simulatorNode,
+    chromeCdpNode,
+  });
+  const auditLog = new AuditLog({ filePath: null });
+  const secretResolver = async ({ vaultRef }) => {
+    if (vaultRef === "canary.example.com/password") {
+      return { ok: true, secret: canaryPassword, provider: "doctor-canary" };
+    }
+    return { ok: false, secret: null, code: "KEYCHAIN_ITEM_NOT_FOUND" };
+  };
+  const handoffQueue = new HandoffQueue({
+    vault,
+    simulatorNode,
+    chromeCdpNode,
+    secretResolver,
+    auditLog,
+    frameIntervalMs: 0,
+  });
+  const leakToken = crypto.randomBytes(16).toString("hex");
+  const tiaraServer = createTiaraServer({
+    orchestrator,
+    handoffQueue,
+    vault,
+    chromeCdpNode,
+    host: "127.0.0.1",
+    port: 0,
+    token: leakToken,
+  });
+
+  const addr = await tiaraServer.start();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const headers = {
+    Authorization: `Bearer ${leakToken}`,
+    "Content-Type": "application/json",
+    "X-Tiara-Csrf": "1",
+  };
+
+  let observedTranscript = "";
+  let sseTranscript = "";
+  const sseAbort = new AbortController();
+  const ssePromise = fetch(`${baseUrl}/api/events`, {
+    headers: { Authorization: `Bearer ${leakToken}` },
+    signal: sseAbort.signal,
+  })
+    .then(async (res) => {
+      if (!res.body) return;
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        sseTranscript += decoder.decode(value, { stream: true });
+      }
+    })
+    .catch(() => {
+      // Expected on abort
+    });
+
+  const waitForTicketAndRun = async (predicate, action) => {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      const pending = handoffQueue.listTickets().find(predicate);
+      if (pending) {
+        await action(pending);
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    throw new Error("Timed out waiting for canary handoff ticket");
+  };
+
+  try {
+    // 1. Canary Blind Fill via MCP JSON-RPC
+    const fillPromise = fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "tiara_request_blind_fill",
+          arguments: {
+            agent: "doctor-leak-check",
+            origin: "https://canary.example.com",
+            vault_ref: "canary.example.com/password",
+            selector: 'input[type="password"]',
+          },
+        },
+      }),
+    }).then((r) => r.text());
+
+    await waitForTicketAndRun(
+      (t) => t.kind === "blind_fill" && t.status === "PAUSED_FOR_HUMAN",
+      async (t) => {
+        const res = await fetch(`${baseUrl}/api/handoffs/${t.id}/approve`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ note: "Approved in doctor leak-check" }),
+        });
+        observedTranscript += await res.text();
+      },
+    );
+    observedTranscript += await fillPromise;
+
+    // 2. Canary Blind OTP via MCP JSON-RPC
+    const otpPromise = fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: {
+          name: "tiara_request_blind_otp",
+          arguments: {
+            agent: "doctor-leak-check",
+            origin: "https://canary.example.com",
+            selector: 'input[name="otp"]',
+            service_hint: "Canary 2FA",
+          },
+        },
+      }),
+    }).then((r) => r.text());
+
+    await waitForTicketAndRun(
+      (t) => t.kind === "blind_otp" && t.status === "AWAITING_OTP",
+      async (t) => {
+        const res = await fetch(`${baseUrl}/api/otp/webhook`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            runId: t.id,
+            origin: "https://canary.example.com",
+            message: `Canary verification code is ${canaryOtp}`,
+            source: "doctor-canary",
+          }),
+        });
+        observedTranscript += await res.text();
+      },
+    );
+    observedTranscript += await otpPromise;
+
+    // 3. Inspect HTTP status & audit endpoints
+    const statusRes = await fetch(`${baseUrl}/api/status?light=1`, {
+      headers: { Authorization: `Bearer ${leakToken}` },
+    });
+    observedTranscript += await statusRes.text();
+
+    const auditRes = await fetch(`${baseUrl}/api/audit`, {
+      headers: { Authorization: `Bearer ${leakToken}` },
+    });
+    observedTranscript += await auditRes.text();
+  } finally {
+    sseAbort.abort();
+    await ssePromise;
+    await tiaraServer.stop();
+  }
+
+  observedTranscript += sseTranscript;
+  observedTranscript += JSON.stringify(auditLog.list());
+
+  const passwordLeaked = observedTranscript.includes(canaryPassword);
+  const otpLeaked = observedTranscript.includes(canaryOtp);
+  const leakedBytes =
+    (passwordLeaked ? Buffer.byteLength(canaryPassword) : 0) +
+    (otpLeaked ? Buffer.byteLength(canaryOtp) : 0);
+
+  return {
+    passed: passwordInjected && otpInjected && !passwordLeaked && !otpLeaked && leakedBytes === 0,
+    passwordInjected,
+    otpInjected,
+    passwordLeaked,
+    otpLeaked,
+    leakedBytes,
+    checkedSurfaces: ["mcp-jsonrpc", "http-status", "sse-stream", "audit-log"],
+  };
 }
 
 async function cmdStart(opts) {

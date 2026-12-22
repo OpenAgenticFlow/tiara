@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -72,8 +73,11 @@ test("opentiara doctor --json returns structured diagnostics without leaking sec
   });
   assert.equal(res.status, 0, res.stderr);
   const report = JSON.parse(res.stdout);
+  const pkgVersion = JSON.parse(
+    fs.readFileSync(path.resolve(path.dirname(CLI_PATH), "../package.json"), "utf8"),
+  ).version;
   assert.equal(report.ok, true);
-  assert.equal(report.openTiaraVersion, "0.4.0");
+  assert.equal(report.openTiaraVersion, pkgVersion);
   assert.equal(typeof report.cdp.connected, "boolean");
   assert.equal(typeof report.tunnels.cloudflared, "boolean");
   assert.equal(typeof report.tunnels.tailscale, "boolean");
@@ -97,4 +101,24 @@ test("SimulatorNode renders and handles clicks for passkey_turnstile scene", asy
   const click = await sim.clickAt({ x: 0.25, y: 0.6, scene: "passkey_turnstile" });
   assert.equal(click.clicked, true);
   assert.ok(click.label.includes("Turnstile"));
+});
+
+test("opentiara doctor --leak-check --json verifies 0 canary secret bytes across MCP, HTTP, SSE & audit log", () => {
+  const res = spawnSync(
+    process.execPath,
+    [CLI_PATH, "doctor", "--cdp-url", "http://127.0.0.1:19228", "--leak-check", "--json"],
+    {
+      encoding: "utf8",
+      env: { ...process.env, OPENTIARA_RUNTIME_PATH: "/nonexistent/opentiara-runtime.json" },
+    },
+  );
+  assert.equal(res.status, 0, res.stderr);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.ok, true);
+  assert.equal(report.leakCheck.passed, true);
+  assert.equal(report.leakCheck.passwordInjected, true);
+  assert.equal(report.leakCheck.otpInjected, true);
+  assert.equal(report.leakCheck.passwordLeaked, false);
+  assert.equal(report.leakCheck.otpLeaked, false);
+  assert.equal(report.leakCheck.leakedBytes, 0);
 });

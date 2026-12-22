@@ -1,0 +1,47 @@
+# OpenTiara Trust Model & Onboarding FAQ
+
+Practical answers to the security, 2FA, platform, and first-run questions developers ask most before connecting OpenTiara to real accounts.
+
+---
+
+## 1. Is `PAUSED_FOR_HUMAN` enforced outside the agent so prompt injection cannot bypass it?
+
+**Yes — with an important distinction between cooperative MCP calls and hard external interception:**
+
+- **Outside the LLM context**: Every `PAUSED_FOR_HUMAN` ticket lives in the local OpenTiara sidecar (`HandoffQueue` / `tiara-rs`) and can only transition to `APPROVED` via an authenticated action from your paired phone (backed by a single-use `approvalNonce`, optional StrongBox/TEE ECDSA P-256 hardware signature bound to `approvalDigest`, and a SHA-256 hash-chained `audit.jsonl`). An LLM cannot forge or self-approve a ticket.
+- **Hard external interception**:
+  - For **Claude Code**, the fail-closed `PreToolUse` hook ([`integrations/claude-code/pre-tool-use-hook.mjs`](../integrations/claude-code/pre-tool-use-hook.mjs)) intercepts destructive commands (`rm -rf`, `git push --force`, `terraform destroy`, payments/deletes) **outside the model** and exits with code `2` if rejected, expired, malformed, or if the Hub is offline.
+  - For **browser agents** (`browser-use`, Playwright), [`BlindCdpProxy`](../src/nodes/cdp-proxy.mjs) (`--cdp-proxy-port 9223`) sits on loopback between the agent and Chrome CDP, blocking sensitive CDP domains (`Network.*`, `Storage.*`, `DOMStorage.*`, `IndexedDB.*`, `Fetch.*`, `Debugger.*`, `HeapProfiler.*`) and scrubbing any ephemeral secrets from responses.
+- **Untrusted MCP metadata**: Treat third-party MCP tool names, descriptions, and page DOM text as untrusted input. OpenTiara wraps screen/DOM text in `<untrusted_screen_output>`, strips Trojan-Source bidi/homoglyphs in `< 100 LOC` `tiara-guard`, and ignores untrusted `service_hint` strings when routing automatic macOS iMessage OTPs.
+
+---
+
+## 2. What happens when login needs 2FA — Blind OTP vs. Blind TOTP vs. Live Takeover?
+
+| Blocker | OpenTiara Tool | How It Works | Secret Bytes to LLM |
+| :--- | :--- | :--- | :---: |
+| **6-digit SMS / Email / Push Code** | `tiara_request_blind_otp` | Sidecar waits for an origin-pinned code (macOS `chat.db`, iOS Shortcuts, or Android Companion), injects straight into the exact `location.origin` DOM input, and returns `{"masked":"••••••"}`. | **0 B** |
+| **Authenticator App (TOTP)** | `tiara_request_blind_totp` | Generates RFC 6238 code locally from your Keychain / 1Password (`--otp`) / Bitwarden vault, pauses for `PAUSED_FOR_HUMAN` unless pre-bound in `~/.opentiara/policy.yaml`, and injects directly into DOM. | **0 B** |
+| **Passkey, Turnstile, CAPTCHA, App-Push** | `tiara_request_takeover` | Streams your local isolated Chrome tab to your phone for **5-second Tap & Drag/Swipe Live Takeover**. You solve the human gate directly and tap **Hand Back to Agent** — cookies and Passkeys never leave your computer. | **0 B** |
+
+---
+
+## 3. Does Phone Live Takeover work on iPhone, or only Android?
+
+**Both iPhone and Android work out of the box with zero app installation:**
+
+- **iPhone (iOS 16.4+ Safari PWA — Recommended Default)**: Scan the terminal QR code (`/#pair=<code>`), add Pocket Inbox to your Home Screen, and tap **Enable Lock-Screen Push** (native VAPID Web Push). You get lock-screen wakeups, 1-tap `PAUSED_FOR_HUMAN` approvals, and 5-second Tap & Drag/Swipe Live Takeover over 5G (`--tunnel tailscale` or `--tunnel cloudflare`). Optional iOS Shortcuts Blind-OTP automation is in [`mobile/ios/`](../mobile/ios/).
+- **Android (Chrome PWA or 3.4 MB Compose APK)**: Works identically in Chrome PWA with zero install, plus an optional 3.4 MB Jetpack Compose APK ([`mobile/android/`](../mobile/android/README.md)) adding background SMS/notification Blind-OTP relay and StrongBox ECDSA P-256 hardware signing.
+
+---
+
+## 4. How should I safely test OpenTiara on a real account for the first time?
+
+1. **Run the 1-command canary leak self-check first**:
+   ```bash
+   npx -y opentiara doctor --leak-check
+   ```
+   This injects a synthetic fake password and synthetic 6-digit OTP through a local ephemeral Hub and verifies **0 canary bytes** appear in MCP JSON-RPC responses, HTTP receipts, SSE frames, or `audit.jsonl`.
+2. **Start with one read-only job**: Run a read-only workflow on a live account first (e.g., checking an order status) while keeping refunds, payments, deletes, and account changes behind `PAUSED_FOR_HUMAN`.
+3. **Plant a canary test order**: When testing reporting workflows, use a test order containing a fake customer name/address and verify neither string appears in the agent's final summary.
+4. **Keep the gate narrow to avoid approval fatigue**: Gate only irreversible actions (money movement, deletes, external sends, OAuth grants) and configure `~/.opentiara/policy.yaml` for origin blocks, amount-based `critical` escalation, and `vault_bindings` so you never get trained into mindless click-through.

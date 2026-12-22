@@ -15,7 +15,7 @@ This document specifies **exactly** where every byte of data goes when you run O
 | **macOS Keychain Secrets (`providers/vault-keychain-macos/`)** | Read via `/usr/bin/security` into ephemeral RAM only during `blind_fill` DOM injection; wiped immediately | **Never** | **0 bytes (NEVER)** | **0 bytes** |
 | **Scoped Chrome Tab Frames (During `LIVE_TAKEOVER` / Approval)** | Captured from loopback Chrome CDP (`127.0.0.1:9222`) | **Yes** — strictly to your authenticated paired phone while takeover/approval is active | **Never** sent by OpenTiara (agent only gets sanitized text summary wrapped in `<untrusted_screen_output>`) | **0 bytes** |
 | **Untrusted Page DOM Text** | Read locally via loopback CDP | Shown as sanitized audit entries in Pocket Inbox | Returned **only** wrapped inside `<untrusted_screen_output>` with tag-breakout sequences neutralized | **0 bytes** |
-| **Pairing Token & Session Cookie** | Stored locally in RAM + optional `~/.opentiara/runtime.json` (`0600`); encrypted on Android with Keystore AES-256-GCM (`enc_pair_token`); OS CSPRNG fail-closed in `tiara-rs` | Exchanged via `POST /auth/pair` (zero URL token in Android WebView) or `/?pair=<token>` into a distinct rotatable `HttpOnly; SameSite=Lax` (`+ Secure` on HTTPS) session cookie protected by CSRF `Origin`/`Sec-Fetch-Site` checks; revocable via `POST /auth/logout` | **Never** | **0 bytes** |
+| **Pairing Token & Session Cookie** | Stored locally in RAM + optional `~/.opentiara/runtime.json` (`0600`); encrypted on Android with Keystore AES-256-GCM (`enc_pair_token`); OS CSPRNG fail-closed in `tiara-rs` | Exchanged via single-use fragment code (`/#pair=<code>`, never in proxy query logs) and `POST /auth/pair` into a distinct rotatable `HttpOnly; SameSite=Strict` (`+ Secure` on HTTPS) session cookie protected by mandatory `X-Tiara-Csrf: 1` / `Origin` CSRF checks; revocable via `POST /auth/logout` | **Never** | **0 bytes** |
 | **Push Channel Alerts (`channels/ntfy-push/`, `channels/telegram-hitl/`)** | Formatted locally from sanitized ticket metadata (`agent`, `action`, `summary`, `origin`, `/#ticket=<id>` link) | Sent **only** if you opt in via `OPENTIARA_NTFY_TOPIC` or `OPENTIARA_TELEGRAM_BOT_TOKEN` + `OPENTIARA_TELEGRAM_CHAT_ID`; `ntfy` actions carry short-lived HMAC signatures (`OPENTIARA_CALLBACK_SECRET`), never `pairToken` | **Never** | **0 bytes** |
 | **Telemetry / Crash Reports / Usage Metrics** | None | None | None | **0 bytes** |
 
@@ -34,9 +34,15 @@ This document specifies **exactly** where every byte of data goes when you run O
 
 ---
 
-## Proof by Automated CI
+## Proof by Local Self-Check & Automated CI
 
-The Zero-Leak invariant is not a promise—it is enforced in CI on every commit across all runtimes:
+Verify zero leakage on your own machine anytime in 1 command (injects a synthetic canary password and synthetic 6-digit OTP through an isolated ephemeral Hub and checks MCP JSON-RPC, HTTP receipts, SSE frames, and `audit.jsonl`):
+
+```bash
+npx -y opentiara doctor --leak-check
+```
+
+The Zero-Leak invariant is also enforced in CI on every commit across all runtimes:
 - **Node.js (`npm test`):** [`tests/acceptance.test.mjs`](../tests/acceptance.test.mjs), [`tests/providers.test.mjs`](../tests/providers.test.mjs), [`tests/channels.test.mjs`](../tests/channels.test.mjs), [`tests/mcp-and-handoff.test.mjs`](../tests/mcp-and-handoff.test.mjs), and [`tests/e2e-server.test.mjs`](../tests/e2e-server.test.mjs) inject canary OTP codes and Keychain secrets and assert **zero occurrences** across MCP `stdout`, `stderr`, HTTP receipts, SSE event streams, `ntfy`/Telegram payloads, and ticket state snapshots.
 - **Rust (`cargo test`):** [`tiara-rs/tests/vault_zeroize_tests.rs`](../tiara-rs/tests/vault_zeroize_tests.rs) verifies `zeroize` byte-level memory wiping on drop and zero canary leakage across MCP `stdout` and HTTP responses.
 - **Android (`./mobile/android/gradlew testDebugUnitTest` & `scripts/e2e-android-device.mjs`):** Verifies Android Keystore AES-256-GCM encryption (`OtpConfigStoreTest.kt`), HTTPS/loopback URL enforcement (`OtpExtractorTest.kt`), QR parser validation (`PairingQrParserTest.kt`), and zero leakage of `canaryOtp` or `pairToken` in `logcat` (`OpenTiaraOtp:*`).

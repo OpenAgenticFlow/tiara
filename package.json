@@ -51,6 +51,7 @@
     "server.json",
     ".claude-plugin/",
     "docs/COMPARISON.md",
+    "docs/FAQ.md",
     "docs/LAUNCH_DEMO.md",
     "docs/MOBILE_ONBOARDING.md",
     "docs/SECURITY_ARCHITECTURE.md",
