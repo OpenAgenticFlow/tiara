@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { SecurityInvariantError } from "../guard/index.mjs";
 
 export const APPROVE_SIGNING_PROTOCOL = "HHP-APPROVE-V1";
@@ -49,6 +51,63 @@ export class DeviceKeyRegistry {
   #devices = new Map();
   #consumedNonces = new Set();
   #maxConsumedNonces = 4096;
+  #filePath = null;
+
+  constructor({ filePath = null } = {}) {
+    this.#filePath = filePath || null;
+    this.#load();
+  }
+
+  #load() {
+    if (!this.#filePath || !fs.existsSync(this.#filePath)) return;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(this.#filePath, "utf8"));
+      if (!Array.isArray(parsed)) return;
+      for (const item of parsed) {
+        if (!item || typeof item.publicKeySpki !== "string") continue;
+        try {
+          const spkiDer = fromBase64Url(item.publicKeySpki, "publicKeySpki");
+          const keyObject = crypto.createPublicKey({ key: spkiDer, format: "der", type: "spki" });
+          if (keyObject.asymmetricKeyType !== "ec" || keyObject.asymmetricKeyDetails?.namedCurve !== "prime256v1") {
+            continue;
+          }
+          const keyId = crypto.createHash("sha256").update(spkiDer).digest("hex").slice(0, 16);
+          this.#devices.set(keyId, {
+            keyId,
+            publicKeySpki: item.publicKeySpki,
+            keyObject,
+            deviceLabel: String(item.deviceLabel || "Paired Companion").slice(0, 80),
+            hardwareBacked: Boolean(item.hardwareBacked),
+            algorithm: APPROVE_SIGNING_ALGORITHM,
+            registeredAt: String(item.registeredAt || new Date().toISOString()),
+          });
+        } catch {
+          // Skip malformed persisted entry
+        }
+      }
+    } catch {
+      // Ignore corrupt device registry file
+    }
+  }
+
+  #save() {
+    if (!this.#filePath) return;
+    fs.mkdirSync(path.dirname(this.#filePath), { recursive: true, mode: 0o700 });
+    const serialized = Array.from(this.#devices.values()).map((e) => ({
+      keyId: e.keyId,
+      publicKeySpki: e.publicKeySpki,
+      deviceLabel: e.deviceLabel,
+      hardwareBacked: e.hardwareBacked,
+      algorithm: e.algorithm,
+      registeredAt: e.registeredAt,
+    }));
+    fs.writeFileSync(this.#filePath, `${JSON.stringify(serialized, null, 2)}\n`, { mode: 0o600 });
+    try {
+      fs.chmodSync(this.#filePath, 0o600);
+    } catch {
+      // ignore chmod on Windows
+    }
+  }
 
   register({
     publicKeySpki,
@@ -90,6 +149,7 @@ export class DeviceKeyRegistry {
       registeredAt: new Date().toISOString(),
     };
     this.#devices.set(keyId, entry);
+    this.#save();
     return this.#publicEntry(entry);
   }
 

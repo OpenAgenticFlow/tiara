@@ -3,6 +3,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { PersistentSessionStore } from "../core/config.mjs";
 import { HandoffQueue } from "../core/handoff-queue.mjs";
 import { DeviceKeyRegistry } from "../crypto/device-signing.mjs";
 import {
@@ -333,13 +334,15 @@ export function createTiaraServer({
   requireE2e = false,
   requireDeviceSignature = false,
   enforceSignedCritical = false,
+  sessionStorePath = null,
+  deviceStorePath = null,
 } = {}) {
   const safeHost = assertSafeBindHost(host);
   let activeNtfyChannel = ntfyChannel;
   let activeWebPushChannel = webPushChannel;
   const e2eKeypair = createE2eKeypair();
   const e2eReplayCache = new E2eReplayCache();
-  const deviceKeyRegistry = new DeviceKeyRegistry();
+  const deviceKeyRegistry = new DeviceKeyRegistry({ filePath: deviceStorePath });
   const activeHandoffQueue =
     handoffQueue ||
     new HandoffQueue({
@@ -350,9 +353,12 @@ export function createTiaraServer({
 
   const sseClients = new Set();
   const failedPairAttempts = new Map();
-  const sessionTokens = new Set();
-  const mcpSessions = new Set();
   const MAX_ACTIVE_SESSIONS = 32;
+  const sessionStore = new PersistentSessionStore({
+    filePath: sessionStorePath,
+    maxSessions: MAX_ACTIVE_SESSIONS,
+  });
+  const mcpSessions = new Set();
 
   async function executeMcpTool(name, args = {}) {
     if (name === "tiara_status") {
@@ -418,11 +424,7 @@ export function createTiaraServer({
 
   function mintSessionToken() {
     const minted = crypto.randomBytes(32).toString("base64url");
-    if (sessionTokens.size >= MAX_ACTIVE_SESSIONS) {
-      const oldest = sessionTokens.values().next().value;
-      if (oldest) sessionTokens.delete(oldest);
-    }
-    sessionTokens.add(minted);
+    sessionStore.add(minted);
     return minted;
   }
 
@@ -431,22 +433,8 @@ export function createTiaraServer({
     return isTokenValid(bearer, token);
   }
 
-  function findMatchingSessionToken(candidate) {
-    if (typeof candidate !== "string" || candidate.length === 0 || sessionTokens.size === 0) {
-      return null;
-    }
-    const candidateDigest = sha256Digest(candidate);
-    let matched = null;
-    for (const active of sessionTokens) {
-      if (crypto.timingSafeEqual(candidateDigest, sha256Digest(active))) {
-        matched = active;
-      }
-    }
-    return matched;
-  }
-
   function isSessionCookieAuthorized(req) {
-    return findMatchingSessionToken(extractSessionCookie(req)) !== null;
+    return sessionStore.matches(extractSessionCookie(req));
   }
 
   function isAuthorized(req) {
@@ -578,8 +566,8 @@ export function createTiaraServer({
       }
 
       if (req.method === "POST" && pathname === "/auth/logout") {
-        const matched = findMatchingSessionToken(extractSessionCookie(req));
-        if (matched) sessionTokens.delete(matched);
+        const cookieToken = extractSessionCookie(req);
+        if (cookieToken) sessionStore.delete(cookieToken);
         return sendJson(
           res,
           200,
@@ -597,8 +585,7 @@ export function createTiaraServer({
           return sendJson(res, 401, { error: "Unauthorized" });
         }
         if (cookieOk) assertSameOriginForCookieMutation(req);
-        const revoked = sessionTokens.size;
-        sessionTokens.clear();
+        const revoked = sessionStore.clear();
         return sendJson(
           res,
           200,
@@ -830,6 +817,7 @@ export function createTiaraServer({
               subscriptionCount: activeWebPushChannel ? activeWebPushChannel.count() : 0,
             },
             registeredDevices: deviceKeyRegistry.count(),
+            persistentSessions: sessionStore.size(),
             workflows: orchestrator.listWorkflows(),
             runs: orchestrator.listRuns(),
             handoffs: activeHandoffQueue.listTickets(),
@@ -1079,6 +1067,9 @@ export function createTiaraServer({
     host: safeHost,
     handoffQueue: activeHandoffQueue,
     e2ePublicInfo: e2eKeypair.publicInfo(),
+    sessionCount() {
+      return sessionStore.size();
+    },
     setNtfyChannel(channel) {
       activeNtfyChannel = channel || null;
     },

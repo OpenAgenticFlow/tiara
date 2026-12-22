@@ -6,6 +6,15 @@ import os from "node:os";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { fileURLToPath } from "node:url";
+import {
+  DEFAULT_CONFIG_PATH,
+  DEFAULT_DEVICE_STORE_PATH,
+  DEFAULT_HUB_TOKEN_PATH,
+  DEFAULT_SESSION_STORE_PATH,
+  loadConfig,
+  loadOrCreateHubToken,
+  saveConfig,
+} from "./core/config.mjs";
 import { HandoffQueue } from "./core/handoff-queue.mjs";
 import {
   configureAgentMcp,
@@ -13,6 +22,11 @@ import {
   openInDefaultBrowser,
 } from "./core/onboarding.mjs";
 import { TiaraOrchestrator } from "./core/orchestrator.mjs";
+import {
+  getServiceStatus,
+  installService,
+  uninstallService,
+} from "./core/service.mjs";
 import { loadWorkflowsFromDir } from "./core/yaml.mjs";
 import { loadOrCreateVapidKeys } from "./crypto/web-push.mjs";
 import { createMcpBridge } from "./mcp/stdio.mjs";
@@ -24,9 +38,10 @@ import {
   findLocalChromeBinary,
   launchIsolatedChrome,
 } from "./nodes/index.mjs";
-import { startCloudflareTunnel } from "./tunnel/cloudflare.mjs";
+import { startCloudflareTunnel, startNamedCloudflareTunnel } from "./tunnel/cloudflare.mjs";
 import { renderTerminalQr } from "./tunnel/qr.mjs";
 import { createTiaraServer } from "./tunnel/server.mjs";
+import { startTailscaleServe } from "./tunnel/tailscale.mjs";
 import { BlindOtpVault } from "./vault/index.mjs";
 import { createChannelsFromEnv, createWebPushChannel } from "../channels/index.mjs";
 import { createImessageOtpProvider } from "../providers/otp-imessage-macos/index.mjs";
@@ -67,8 +82,10 @@ function printHelp() {
 Usage:
   opentiara          (30-second interactive setup wizard in a terminal)
   opentiara setup    [--yes] [--launch-chrome] [--no-tunnel] [--no-open]
-  opentiara start    [--launch-chrome] [--auto-connect] [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel cloudflare] [--imessage-otp] [--require-e2e] [--no-qr]
-  opentiara mcp      [--launch-chrome] [--auto-connect] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel cloudflare] [--imessage-otp] [--require-e2e] [--no-qr]
+  opentiara start    [--persistent-pair] [--launch-chrome] [--auto-connect] [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel tailscale|cloudflare|cloudflare-named] [--tunnel-token <TOKEN>] [--public-url <HTTPS_URL>] [--imessage-otp] [--require-e2e] [--no-qr]
+  opentiara mcp      [--launch-chrome] [--auto-connect] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel tailscale|cloudflare] [--imessage-otp] [--require-e2e] [--ephemeral] [--no-qr]
+  opentiara connect  [agent-id|--all|--list]
+  opentiara service  <install|status|uninstall> [--tunnel tailscale|cloudflare|none] [--launch-chrome] [--imessage-otp] [--dry-run]
   opentiara harness  [--port 7743] [--launch-chrome] [--cdp-port 9222]
   opentiara doctor   [--cdp-url http://127.0.0.1:9222] [--json]
   opentiara validate
@@ -118,7 +135,10 @@ export async function bootHub({
   chromeProfileDir = path.join(os.homedir(), ".opentiara-chrome-profile"),
   cdpProxyPort = process.env.OPENTIARA_CDP_PROXY_PORT ? Number(process.env.OPENTIARA_CDP_PROXY_PORT) : null,
   token = undefined,
+  persistentPair = process.env.OPENTIARA_PERSISTENT_PAIR === "1",
   tunnel = null,
+  tunnelToken = process.env.OPENTIARA_CLOUDFLARE_TUNNEL_TOKEN || null,
+  publicUrl: explicitPublicUrl = null,
   secretResolver = createDefaultSecretResolver(),
   imessageOtp = process.env.OPENTIARA_IMESSAGE_OTP === "1",
   requireE2e = process.env.OPENTIARA_REQUIRE_E2E === "1",
@@ -129,6 +149,18 @@ export async function bootHub({
   log = console.log,
   showQr = true,
 } = {}) {
+  const stateDir = path.dirname(runtimePath);
+  const resolvedToken =
+    token !== undefined
+      ? token
+      : persistentPair && persistRuntime
+      ? loadOrCreateHubToken({ filePath: path.join(stateDir, "hub-token") })
+      : undefined;
+  const sessionStorePath =
+    persistentPair && persistRuntime ? path.join(stateDir, "sessions.json") : null;
+  const deviceStorePath =
+    persistentPair && persistRuntime ? path.join(stateDir, "devices.json") : null;
+
   const workflows = loadWorkflowsFromDir(WORKFLOWS_DIR);
   const vault = new BlindOtpVault();
   const simulatorNode = new SimulatorNode();
@@ -160,8 +192,10 @@ export async function bootHub({
     chromeCdpNode,
     host,
     port,
-    token,
+    token: resolvedToken,
     requireE2e,
+    sessionStorePath,
+    deviceStorePath,
   });
 
   const addr = await tiaraServer.start();
@@ -187,9 +221,22 @@ export async function bootHub({
   const displayHost = addr.host.includes(":") ? `[${addr.host}]` : addr.host;
   const localBaseUrl = `http://${displayHost}:${addr.port}`;
   let tunnelHandle = null;
-  let publicUrl = env.OPENTIARA_PUBLIC_URL || null;
+  let publicUrl = explicitPublicUrl || env.OPENTIARA_PUBLIC_URL || null;
 
-  if (tunnel === "cloudflare") {
+  if (tunnel === "tailscale") {
+    log("Configuring permanent Tailscale Serve HTTPS forwarding...");
+    tunnelHandle = startTailscaleServe({ port: addr.port });
+    publicUrl = tunnelHandle.publicUrl;
+  } else if (tunnel === "cloudflare-named") {
+    log("Starting permanent Named Cloudflare Tunnel (cloudflared)...");
+    tunnelHandle = await startNamedCloudflareTunnel({
+      host: addr.host,
+      port: addr.port,
+      tunnelToken: tunnelToken || env.OPENTIARA_CLOUDFLARE_TUNNEL_TOKEN,
+      publicUrl,
+    });
+    publicUrl = tunnelHandle.publicUrl;
+  } else if (tunnel === "cloudflare") {
     log("Starting outbound Cloudflare Quick Tunnel (cloudflared)...");
     tunnelHandle = await startCloudflareTunnel({ host: addr.host, port: addr.port });
     publicUrl = tunnelHandle.publicUrl;
@@ -250,9 +297,14 @@ export async function bootHub({
   log(`  Mobile Onboarding : Tier 1 (Default) Phone Browser PWA — zero app install needed`);
   log(`                      Tier 2 (Optional) ntfy / Telegram push alerts | Tier 3 Android Companion APK`);
   if (publicUrl) {
-    log(`  5G Tunnel Active  : ${publicUrl}`);
+    log(
+      `  5G Tunnel Active  : ${publicUrl}${tunnelHandle?.permanent ? " (Permanent HTTPS — phone stays paired across restarts)" : ""}`,
+    );
   } else if (addr.host === "127.0.0.1" || addr.host === "localhost") {
-    log(`  5G Phone Access   : npx -y opentiara start --tunnel cloudflare`);
+    log(`  5G Phone Access   : npx -y opentiara start --tunnel tailscale (permanent) or --tunnel cloudflare`);
+  }
+  if (persistentPair) {
+    log(`  Persistent Pair   : Enabled (${tiaraServer.sessionCount()} saved session(s), hashed-only on disk)`);
   }
   log(`  Blind OTP Webhook : POST ${pairBase}/api/otp/webhook`);
   log(
@@ -384,6 +436,18 @@ async function cmdDoctor(opts) {
   const runningHub = await probeRunningHub(DEFAULT_RUNTIME_PATH);
   const hasCloudflared = hasCliBinary("cloudflared");
   const hasTailscale = hasCliBinary("tailscale");
+  const detectedAgents = detectInstalledAgents().map((a) => ({
+    id: a.id,
+    name: a.name,
+    detected: a.detected,
+  }));
+  const serviceStatus = getServiceStatus({ cliPath: fileURLToPath(import.meta.url) });
+  const persistence = {
+    configExists: fs.existsSync(DEFAULT_CONFIG_PATH),
+    persistentTokenExists: fs.existsSync(DEFAULT_HUB_TOKEN_PATH),
+    sessionStoreExists: fs.existsSync(DEFAULT_SESSION_STORE_PATH),
+    deviceStoreExists: fs.existsSync(DEFAULT_DEVICE_STORE_PATH),
+  };
 
   const recommendations = [];
   if (!cdpProbe.connected) {
@@ -393,7 +457,12 @@ async function cmdDoctor(opts) {
   }
   if (!hasCloudflared && !hasTailscale) {
     recommendations.push(
-      "Install `cloudflared` (or `tailscale`) to pair your phone browser PWA over 5G with zero open ports.",
+      "Install `tailscale` (permanent HTTPS) or `cloudflared` to pair your phone browser PWA over 5G with zero open ports.",
+    );
+  }
+  if (!serviceStatus.installed && serviceStatus.supported) {
+    recommendations.push(
+      "Run `npx -y opentiara service install` to keep your paired Pocket Inbox Hub running in the background across restarts.",
     );
   }
 
@@ -421,6 +490,9 @@ async function cmdDoctor(opts) {
       cloudflared: hasCloudflared,
       tailscale: hasTailscale,
     },
+    persistence,
+    service: serviceStatus,
+    detectedAgents,
     recommendations,
   };
 
@@ -429,6 +501,7 @@ async function cmdDoctor(opts) {
     return;
   }
 
+  const foundAgentNames = detectedAgents.filter((a) => a.detected).map((a) => a.name);
   console.log(`OpenTiara v${report.openTiaraVersion} Doctor\n`);
   console.log(`  Node.js            : ${report.nodeVersion} (${report.nodeSupported ? "OK" : "Requires >= 22"})`);
   console.log(`  Chrome Binary      : ${report.chromeBinary || "Not found (set OPENTIARA_CHROME_BIN)"}`);
@@ -442,7 +515,16 @@ async function cmdDoctor(opts) {
     `  Running Hub        : ${report.runningHub.running ? `Active (${report.runningHub.baseUrl})` : "Stopped"}`,
   );
   console.log(
-    `  5G Tunnels         : cloudflared=${report.tunnels.cloudflared ? "yes" : "no"}, tailscale=${report.tunnels.tailscale ? "yes" : "no"}`,
+    `  5G Tunnels         : tailscale=${report.tunnels.tailscale ? "yes" : "no"}, cloudflared=${report.tunnels.cloudflared ? "yes" : "no"}`,
+  );
+  console.log(
+    `  Persistent Pair    : config=${persistence.configExists ? "yes" : "no"}, sessions=${persistence.sessionStoreExists ? "yes" : "no"}, devices=${persistence.deviceStoreExists ? "yes" : "no"}`,
+  );
+  console.log(
+    `  Background Service : ${serviceStatus.installed ? `Installed (${serviceStatus.servicePath})` : "Not installed"}`,
+  );
+  console.log(
+    `  Detected AI Agents : ${foundAgentNames.length > 0 ? foundAgentNames.join(", ") : "None yet (run `opentiara connect --list`)"}`,
   );
   if (report.recommendations.length > 0) {
     console.log("\nRecommended next steps:");
@@ -455,21 +537,35 @@ async function cmdDoctor(opts) {
 }
 
 async function cmdStart(opts) {
-  const host = String(opts.host || process.env.OPENTIARA_HOST || "127.0.0.1");
-  const port = Number(opts.port ?? process.env.OPENTIARA_PORT ?? 7742);
-  const cdpUrl = String(opts["cdp-url"] || process.env.OPENTIARA_CDP_URL || "http://127.0.0.1:9222");
+  const saved = loadConfig();
+  const host = String(opts.host || process.env.OPENTIARA_HOST || saved.host || "127.0.0.1");
+  const port = Number(opts.port ?? process.env.OPENTIARA_PORT ?? saved.port ?? 7742);
+  const cdpUrl = String(opts["cdp-url"] || process.env.OPENTIARA_CDP_URL || saved.cdpUrl || "http://127.0.0.1:9222");
   const persistRuntime = !opts["no-runtime-file"] && process.env.OPENTIARA_NO_RUNTIME_FILE !== "1";
+  const tunnelVal =
+    opts.tunnel === "none"
+      ? null
+      : typeof opts.tunnel === "string"
+      ? opts.tunnel
+      : saved.tunnel && saved.tunnel !== "none"
+      ? saved.tunnel
+      : null;
 
   const hub = await bootHub({
     host,
     port,
     cdpUrl,
-    autoConnect: Boolean(opts["auto-connect"] || process.env.OPENTIARA_CHROME_AUTOCONNECT === "1"),
-    launchChrome: Boolean(opts["launch-chrome"]),
+    autoConnect: Boolean(opts["auto-connect"] || process.env.OPENTIARA_CHROME_AUTOCONNECT === "1" || saved.autoConnect),
+    launchChrome: Boolean(opts["launch-chrome"] || saved.launchChrome),
     cdpProxyPort: opts["cdp-proxy-port"] !== undefined ? Number(opts["cdp-proxy-port"]) : null,
     token: typeof opts.token === "string" ? opts.token : undefined,
-    tunnel: opts.tunnel === "cloudflare" ? "cloudflare" : null,
-    imessageOtp: Boolean(opts["imessage-otp"] || process.env.OPENTIARA_IMESSAGE_OTP === "1"),
+    persistentPair: Boolean(
+      opts["persistent-pair"] || process.env.OPENTIARA_PERSISTENT_PAIR === "1" || saved.persistentPair,
+    ),
+    tunnel: tunnelVal,
+    tunnelToken: typeof opts["tunnel-token"] === "string" ? opts["tunnel-token"] : undefined,
+    publicUrl: typeof opts["public-url"] === "string" ? opts["public-url"] : saved.publicUrl || null,
+    imessageOtp: Boolean(opts["imessage-otp"] || process.env.OPENTIARA_IMESSAGE_OTP === "1" || saved.imessageOtp),
     requireE2e: Boolean(opts["require-e2e"] || process.env.OPENTIARA_REQUIRE_E2E === "1"),
     persistRuntime,
     showQr: !opts["no-qr"],
@@ -500,22 +596,62 @@ async function cmdMcp(opts) {
     token = existing.token;
     console.error(`[opentiara-mcp] Attached to running Hub at ${baseUrl}`);
   } else {
-    const requestedPort = Number(opts.port ?? process.env.OPENTIARA_PORT ?? 0);
-    const cdpUrl = String(opts["cdp-url"] || process.env.OPENTIARA_CDP_URL || "http://127.0.0.1:9222");
-    ownedHub = await bootHub({
+    const saved = loadConfig();
+    const ephemeral = Boolean(opts.ephemeral || process.env.OPENTIARA_NO_RUNTIME_FILE === "1");
+    const requestedPort = Number(
+      opts.port ?? process.env.OPENTIARA_PORT ?? (ephemeral ? 0 : saved.port ?? 7742),
+    );
+    const cdpUrl = String(opts["cdp-url"] || process.env.OPENTIARA_CDP_URL || saved.cdpUrl || "http://127.0.0.1:9222");
+    const tunnelVal =
+      opts.tunnel === "none"
+        ? null
+        : typeof opts.tunnel === "string"
+        ? opts.tunnel
+        : !ephemeral && saved.tunnel && saved.tunnel !== "none"
+        ? saved.tunnel
+        : null;
+    const persistentPair = !ephemeral && Boolean(
+      opts["persistent-pair"] || process.env.OPENTIARA_PERSISTENT_PAIR === "1" || saved.persistentPair,
+    );
+    const hasSavedPair =
+      persistentPair &&
+      (fs.existsSync(DEFAULT_SESSION_STORE_PATH) ||
+        fs.existsSync(path.join(path.dirname(runtimePath), "push-subscriptions.json")));
+
+    const commonOpts = {
       host: "127.0.0.1",
-      port: requestedPort,
       cdpUrl,
-      autoConnect: Boolean(opts["auto-connect"] || process.env.OPENTIARA_CHROME_AUTOCONNECT === "1"),
+      autoConnect: Boolean(opts["auto-connect"] || process.env.OPENTIARA_CHROME_AUTOCONNECT === "1" || saved.autoConnect),
       launchChrome: Boolean(opts["launch-chrome"]),
-      tunnel: opts.tunnel === "cloudflare" ? "cloudflare" : null,
-      imessageOtp: Boolean(opts["imessage-otp"] || process.env.OPENTIARA_IMESSAGE_OTP === "1"),
-      persistRuntime: false,
-      showQr: !opts["no-qr"],
+      tunnel: tunnelVal,
+      imessageOtp: Boolean(opts["imessage-otp"] || process.env.OPENTIARA_IMESSAGE_OTP === "1" || saved.imessageOtp),
+      persistentPair,
+      persistRuntime: !ephemeral,
+      runtimePath,
+      showQr: !opts["no-qr"] && !hasSavedPair,
       log: (...msg) => console.error(...msg),
-    });
-    baseUrl = ownedHub.localBaseUrl;
-    token = ownedHub.token;
+    };
+
+    try {
+      ownedHub = await bootHub({ ...commonOpts, port: requestedPort });
+      baseUrl = ownedHub.localBaseUrl;
+      token = ownedHub.token;
+    } catch (err) {
+      if (err?.code === "EADDRINUSE") {
+        const raced = await probeRunningHub(runtimePath);
+        if (raced) {
+          baseUrl = raced.baseUrl;
+          token = raced.token;
+          console.error(`[opentiara-mcp] Attached to concurrently started Hub at ${baseUrl}`);
+        } else {
+          ownedHub = await bootHub({ ...commonOpts, port: 0, persistRuntime: false });
+          baseUrl = ownedHub.localBaseUrl;
+          token = ownedHub.token;
+        }
+      } else {
+        throw err;
+      }
+    }
   }
 
   async function callHub(method, endpoint, body = null) {
@@ -589,6 +725,88 @@ async function askYesNo(rl, promptText, defaultYes = true) {
   return answer === "y" || answer === "yes";
 }
 
+async function cmdConnect(opts) {
+  const agents = detectInstalledAgents();
+  const target = opts._[1];
+
+  if (opts.list || (!target && !opts.all)) {
+    console.log("Supported AI Agents (8):\n");
+    for (const a of agents) {
+      console.log(
+        `  ${a.detected ? "✓" : "·"} ${a.id.padEnd(15)} ${a.name.padEnd(25)} (${a.detected ? "detected" : "not detected"})`,
+      );
+    }
+    console.log("\nUsage: opentiara connect <agent-id>  or  opentiara connect --all");
+    return;
+  }
+
+  const targets = opts.all
+    ? agents.filter((a) => a.detected)
+    : agents.filter((a) => a.id === target);
+
+  if (targets.length === 0) {
+    if (opts.all) {
+      console.log("No supported AI agents detected automatically. Run `opentiara connect --list` to configure one explicitly.");
+      return;
+    }
+    throw new Error(`Unknown agent "${target}". Run "opentiara connect --list" to see supported IDs.`);
+  }
+
+  for (const agent of targets) {
+    const res = configureAgentMcp(agent.id);
+    console.log(
+      `  ✓ ${agent.name}: ${res.alreadyConfigured ? "already configured" : `configured (${res.configPath})`}`,
+    );
+  }
+}
+
+async function cmdService(opts) {
+  const action = opts._[1] || "status";
+  const cliPath = fileURLToPath(import.meta.url);
+
+  if (action === "status") {
+    const status = getServiceStatus({ cliPath });
+    if (opts.json) {
+      console.log(JSON.stringify(status, null, 2));
+      return;
+    }
+    console.log(
+      `OpenTiara Background Service (${status.platform}): ${status.installed ? `Installed at ${status.servicePath}` : "Not installed"}`,
+    );
+    return;
+  }
+
+  if (action === "install") {
+    const args = ["start", "--persistent-pair", "--auto-connect", "--no-qr"];
+    if (opts.tunnel && opts.tunnel !== "none") {
+      args.push("--tunnel", String(opts.tunnel));
+    }
+    if (opts["launch-chrome"]) args.push("--launch-chrome");
+    if (opts["imessage-otp"]) args.push("--imessage-otp");
+
+    const res = installService({
+      cliPath,
+      args,
+      dryRun: Boolean(opts["dry-run"]),
+    });
+    if (res.dryRun) {
+      console.log(`# Dry-run (${res.platform}) -> ${res.servicePath}\n${res.content}`);
+      return;
+    }
+    console.log(`Installed OpenTiara background service: ${res.servicePath} (loaded=${res.loaded})`);
+    if (res.loadError) console.log(`Note: ${res.loadError}`);
+    return;
+  }
+
+  if (action === "uninstall") {
+    const res = uninstallService({ cliPath });
+    console.log(`Uninstalled OpenTiara background service (${res.servicePath}, removed=${res.removed}).`);
+    return;
+  }
+
+  throw new Error(`Unknown service action "${action}". Use: install | status | uninstall`);
+}
+
 async function cmdSetup(opts) {
   console.log("\nOpenTiara v0.4 — 30-Second Guided Setup");
   console.log('("AI handles 90%. Your phone handles the last 10%.")\n');
@@ -599,13 +817,13 @@ async function cmdSetup(opts) {
     : null;
 
   let launchChrome = Boolean(opts["launch-chrome"]);
-  let useCloudflare = false;
+  let selectedTunnel = null;
 
   try {
-    // Step 1/3: Detect and optionally register MCP in Claude Code / Cursor
+    // Step 1/3: Detect and optionally register MCP across all 8 supported AI agents
     const agents = detectInstalledAgents();
     const detected = agents.filter((a) => a.detected);
-    console.log("Step 1/3 · AI Agent Detection");
+    console.log("Step 1/3 · AI Agent Detection (8 supported clients)");
     if (detected.length > 0) {
       for (const agent of detected) {
         const shouldConfig = await askYesNo(
@@ -625,11 +843,10 @@ async function cmdSetup(opts) {
         }
       }
     } else {
-      console.log("  No Claude Code or Cursor config detected yet.");
-      console.log("  You can plug in anytime: claude mcp add opentiara -- npx -y opentiara mcp --auto-connect");
+      console.log("  No AI agent config detected yet. Run `npx -y opentiara connect --list` anytime.");
     }
 
-    // Step 2/3: Chrome CDP & 5G Cloudflare Quick Tunnel
+    // Step 2/3: Chrome CDP & Permanent 5G Phone Pairing (Tailscale Serve preferred, Cloudflare fallback)
     console.log("\nStep 2/3 · Chrome CDP & 5G Phone Pairing");
     const cdpUrl = String(opts["cdp-url"] || process.env.OPENTIARA_CDP_URL || "http://127.0.0.1:9222");
     const probe = await new ChromeCdpNode({ cdpUrl, autoConnect: true }).probe();
@@ -643,29 +860,58 @@ async function cmdSetup(opts) {
       );
     }
 
-    if (!opts["no-tunnel"] && hasCliBinary("cloudflared")) {
-      useCloudflare = await askYesNo(
-        rl,
-        "  cloudflared detected. Start a 5G Cloudflare Quick Tunnel for away-from-desk phone pairing?",
-        true,
-      );
-    } else if (!opts["no-tunnel"]) {
-      console.log("  Tip: Install `cloudflared` (or `tailscale`) for away-from-desk 5G phone access.");
+    if (!opts["no-tunnel"]) {
+      if (hasCliBinary("tailscale")) {
+        const useTs = await askYesNo(
+          rl,
+          "  tailscale detected. Use permanent Tailscale Serve HTTPS (recommended — phone stays paired across restarts)?",
+          true,
+        );
+        if (useTs) selectedTunnel = "tailscale";
+      }
+      if (!selectedTunnel && hasCliBinary("cloudflared")) {
+        const useCf = await askYesNo(
+          rl,
+          "  cloudflared detected. Start a 5G Cloudflare Quick Tunnel for away-from-desk phone pairing?",
+          true,
+        );
+        if (useCf) selectedTunnel = "cloudflare";
+      }
+      if (!selectedTunnel && !hasCliBinary("tailscale") && !hasCliBinary("cloudflared")) {
+        console.log("  Tip: Install `tailscale` (permanent HTTPS) or `cloudflared` for away-from-desk 5G phone access.");
+      }
     }
   } finally {
     rl?.close();
   }
 
-  // Step 3/3: Boot Hub with VAPID Web Push, print QR & open 10-second handshake UI
-  console.log("\nStep 3/3 · Launching Pocket Inbox & 10-Second Phone Handshake...");
-  const hub = await bootHub({
-    host: String(opts.host || process.env.OPENTIARA_HOST || "127.0.0.1"),
-    port: Number(opts.port ?? process.env.OPENTIARA_PORT ?? 7742),
-    cdpUrl: String(opts["cdp-url"] || process.env.OPENTIARA_CDP_URL || "http://127.0.0.1:9222"),
+  const host = String(opts.host || process.env.OPENTIARA_HOST || "127.0.0.1");
+  const port = Number(opts.port ?? process.env.OPENTIARA_PORT ?? 7742);
+  const cdpUrl = String(opts["cdp-url"] || process.env.OPENTIARA_CDP_URL || "http://127.0.0.1:9222");
+  const imessageOtp = Boolean(opts["imessage-otp"] || process.env.OPENTIARA_IMESSAGE_OTP === "1");
+
+  saveConfig({
+    host,
+    port,
+    cdpUrl,
     autoConnect: true,
     launchChrome,
-    tunnel: useCloudflare ? "cloudflare" : null,
-    imessageOtp: Boolean(opts["imessage-otp"] || process.env.OPENTIARA_IMESSAGE_OTP === "1"),
+    tunnel: selectedTunnel || "none",
+    imessageOtp,
+    persistentPair: true,
+  });
+
+  // Step 3/3: Boot Hub with Persistent Pairing + VAPID Web Push, print QR & open 10-second handshake UI
+  console.log("\nStep 3/3 · Launching Pocket Inbox & 10-Second Phone Handshake...");
+  const hub = await bootHub({
+    host,
+    port,
+    cdpUrl,
+    autoConnect: true,
+    launchChrome,
+    tunnel: selectedTunnel,
+    imessageOtp,
+    persistentPair: true,
     persistRuntime: true,
     showQr: !opts["no-qr"],
     log: console.log,
@@ -682,6 +928,7 @@ async function cmdSetup(opts) {
   }
 
   console.log("\nNext: Scan the QR code above on your phone -> tap Enable Lock-Screen Push -> run the 10s Test Approval.");
+  console.log("Tip : Run `npx -y opentiara service install` to keep OpenTiara running in the background after closing this terminal.");
   console.log("Press Ctrl+C to shut down cleanly.\n");
 
   const shutdown = async () => {
@@ -704,6 +951,10 @@ async function main() {
   const command = args._[0] || (isBareTty ? "setup" : "start");
   if (command === "setup" || command === "init") {
     await cmdSetup(args);
+  } else if (command === "connect") {
+    await cmdConnect(args);
+  } else if (command === "service") {
+    await cmdService(args);
   } else if (command === "validate") {
     await cmdValidate();
   } else if (command === "cdp-tabs") {
