@@ -25,6 +25,9 @@ OpenTiara enforces a strict zero-knowledge trust boundary across **five layers**
 | **App-Layer E2E (`tiara-e2e-v1`)** | `src/crypto/e2e.mjs` · `tiara-rs/src/crypto.rs` · `TiaraE2eCrypto.kt` | Ephemeral ECDH P-256 + HKDF-SHA256 + AES-256-GCM + AAD + anti-replay; 0 plaintext bytes even across Cloudflare Edge |
 | **Blind CDP Firewall (`tiara-cdp-proxy`)** | `src/nodes/cdp-proxy.mjs` (`--cdp-proxy-port`) | Blocks agent `Runtime.evaluate` secret reads, `Network.getCookies`, `Fetch.enable`, and `Debugger.*` (`-32003`) |
 | **Hardware-Signed Approvals (`HHP-APPROVE-V1`)** | `src/crypto/device-signing.mjs` · `DeviceApprovalSigner.kt` | Android Keystore StrongBox/TEE ECDSA P-256 signatures over single-use `approvalNonce` |
+| **Declarative Policy Engine** | `src/core/policy.mjs` · `~/.opentiara/policy.yaml` | Origin denylists (`403 POLICY_DENIED`), amount/origin `critical` elevation, and channel escalation timers |
+| **Parameter Binding & Audit Chain** | `src/core/binding.mjs` · `src/core/audit-log.mjs` | Single-use SHA-256 `approvalDigest` verification (`tiara_verify_execution`) + tamper-evident `audit.jsonl` |
+| **Zero-CDP Chrome MV3 Companion** | `extensions/chrome/` · `src/nodes/native-messaging.mjs` | Minimal permissions (`activeTab`, `nativeMessaging`, `scripting`) with strict `new URL(tab.url).origin` pinning |
 | **Hardened `< 100 LOC` Guard & Fuzzing** | `tiara-rs/crates/tiara-guard/` · `tests/adversarial-guard.test.mjs` | Unicode NFKC, zero-width/bidi & homoglyph defense + 10k-iter property fuzzing + `cargo-fuzz` |
 | **OS Sandboxing & SLSA CI** | `security/sandbox/` · `.github/workflows/security.yml` | macOS Seatbelt + Linux `systemd` firewall + `cargo-deny` + `cargo-audit` + SLSA provenance |
 | **Cross-Runtime Conformance** | `spec/HHP-1.0.md` · `scripts/hhp-conformance.mjs` | Identical black-box HHP v1.0 verification against both Node.js Hub and Rust `tiara-rs` in CI |
@@ -34,8 +37,8 @@ OpenTiara enforces a strict zero-knowledge trust boundary across **five layers**
 ## Pure-Rust Daemon (`tiara-rs`) & `< 100 LOC` `tiara-guard`
 
 ```bash
-# Install via Homebrew formula or crates.io guard crate
-brew install --formula packaging/homebrew/tiara-rs.rb
+# Install via official Homebrew Tap or crates.io guard crate
+brew tap openkeep/tap && brew install tiara-rs
 cargo add tiara-guard
 
 # Build & verify from source

@@ -2,6 +2,14 @@
 
 All notable changes to **OpenTiara** are documented in this file.
 
+## [Unreleased]
+
+### Phase 4 — Policy Engine, Drag/Swipe Live Takeover & Zero-CDP Chrome Companion
+- **Declarative Policy Engine (`src/core/policy.mjs`, `opentiara policy check`)**: Automatically loads `~/.opentiara/policy.yaml` (YAML or JSON) to enforce `blocked_origins` (`403 POLICY_DENIED` + audit entry), auto-elevate risk via `critical_origins` and `amount_thresholds` (parsing currency strings like `"$250.00"`), and trigger channel escalation timers (`Slack` / `Discord` / `ntfy` / `Telegram`) for unacknowledged approvals.
+- **Drag/Swipe Live Takeover & Binary Frame Endpoint (`GET /api/handoffs/:id/frame`)**: Adds interpolated CDP `dragAt` (`src/nodes/chrome-cdp.mjs`), Simulator `dragAt`, pointer-gesture drag detection (`> 18px`) with `touch-action: none` in Pocket Inbox PWA, and raw binary image frame responses (`Cache-Control: no-store`).
+- **Zero-CDP Chrome Extension MV3 Companion & Native Messaging (`extensions/chrome/`, `src/nodes/native-messaging.mjs`, `opentiara extension manifest`)**: Minimal-permission MV3 extension (`activeTab`, `nativeMessaging`, `scripting`) with strict `new URL(tab.url).origin` pinning and zero plaintext logging.
+- **Official Homebrew Tap & npm Packaging Polish**: Published [`openkeep/homebrew-tap`](https://github.com/openkeep/homebrew-tap) (`brew tap openkeep/tap && brew install opentiara`, closed #43), validated `server.json` against the official MCP Registry, excluded `__pycache__/*.pyc`, and normalized `package.json` `bin`/`repository.url` for zero-warning npm 11 publishing.
+
 ## [v0.4.0] — Open-Source Human Sidecar (`HHP v1.0` + MCP)
 
 ### Zero-Knowledge Security & Sidecar Moat
