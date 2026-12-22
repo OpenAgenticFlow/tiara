@@ -50,11 +50,11 @@ function printHelp() {
   console.log(`OpenTiara v0.3 CLI — Open-Source Human Sidecar (MCP) & Pocket Inbox
 
 Usage:
-  opentiara start   [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel cloudflare] [--imessage-otp] [--require-e2e] [--no-qr]
-  opentiara mcp     [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel cloudflare] [--imessage-otp] [--require-e2e] [--no-qr]
+  opentiara start   [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--auto-connect] [--cdp-proxy-port 9223] [--tunnel cloudflare] [--imessage-otp] [--require-e2e] [--no-qr]
+  opentiara mcp     [--port 7742] [--cdp-url http://127.0.0.1:9222] [--auto-connect] [--cdp-proxy-port 9223] [--tunnel cloudflare] [--imessage-otp] [--require-e2e] [--no-qr]
   opentiara harness [--port 7743]
   opentiara validate
-  opentiara cdp-tabs [--cdp-url http://127.0.0.1:9222]
+  opentiara cdp-tabs [--cdp-url http://127.0.0.1:9222] [--auto-connect]
 `);
 }
 
@@ -95,6 +95,7 @@ export async function bootHub({
   host = "127.0.0.1",
   port = 7742,
   cdpUrl = "http://127.0.0.1:9222",
+  autoConnect = process.env.OPENTIARA_CHROME_AUTOCONNECT === "1",
   cdpProxyPort = process.env.OPENTIARA_CDP_PROXY_PORT ? Number(process.env.OPENTIARA_CDP_PROXY_PORT) : null,
   token = undefined,
   tunnel = null,
@@ -111,7 +112,7 @@ export async function bootHub({
   const workflows = loadWorkflowsFromDir(WORKFLOWS_DIR);
   const vault = new BlindOtpVault();
   const simulatorNode = new SimulatorNode();
-  const chromeCdpNode = new ChromeCdpNode({ cdpUrl });
+  const chromeCdpNode = new ChromeCdpNode({ cdpUrl, autoConnect });
   let cdpProxy = null;
   let cdpProxyAddr = null;
   if (cdpProxyPort !== null && Number.isFinite(Number(cdpProxyPort))) {
@@ -256,17 +257,19 @@ async function cmdValidate() {
   }
 }
 
-async function cmdCdpTabs(cdpUrl) {
-  const cdp = new ChromeCdpNode({ cdpUrl });
+async function cmdCdpTabs(cdpUrl, autoConnect = false) {
+  const cdp = new ChromeCdpNode({ cdpUrl, autoConnect });
   const result = await cdp.probe();
   if (!result.connected) {
     console.log(`No Chrome CDP listener detected at ${result.cdpUrl}.`);
     console.log(
-      'Tip (macOS): /Applications/Google\\ Chrome.app/Contents/MacOS/Google\\ Chrome --remote-debugging-port=9222 --user-data-dir="$HOME/.opentiara-chrome-profile"',
+      'Tip: Enable chrome://inspect/#remote-debugging and run with --auto-connect, or launch Chrome with --remote-debugging-port=9222.',
     );
     return;
   }
-  console.log(`Connected to Chrome CDP at ${result.cdpUrl} (${result.tabs.length} page tab(s)):`);
+  console.log(
+    `Connected to Chrome CDP at ${result.cdpUrl} (${result.tabs.length} page tab(s), mode=${result.discoveryMode || "http"}):`,
+  );
   for (const tab of result.tabs) {
     console.log(`  • ${tab.title} — ${tab.url}`);
   }
@@ -309,6 +312,7 @@ async function cmdStart(opts) {
     host,
     port,
     cdpUrl,
+    autoConnect: Boolean(opts["auto-connect"] || process.env.OPENTIARA_CHROME_AUTOCONNECT === "1"),
     cdpProxyPort: opts["cdp-proxy-port"] !== undefined ? Number(opts["cdp-proxy-port"]) : null,
     token: typeof opts.token === "string" ? opts.token : undefined,
     tunnel: opts.tunnel === "cloudflare" ? "cloudflare" : null,
@@ -349,6 +353,7 @@ async function cmdMcp(opts) {
       host: "127.0.0.1",
       port: requestedPort,
       cdpUrl,
+      autoConnect: Boolean(opts["auto-connect"] || process.env.OPENTIARA_CHROME_AUTOCONNECT === "1"),
       tunnel: opts.tunnel === "cloudflare" ? "cloudflare" : null,
       imessageOtp: Boolean(opts["imessage-otp"] || process.env.OPENTIARA_IMESSAGE_OTP === "1"),
       persistRuntime: false,
@@ -433,7 +438,10 @@ async function main() {
   if (command === "validate") {
     await cmdValidate();
   } else if (command === "cdp-tabs") {
-    await cmdCdpTabs(String(args["cdp-url"] || "http://127.0.0.1:9222"));
+    await cmdCdpTabs(
+      String(args["cdp-url"] || "http://127.0.0.1:9222"),
+      Boolean(args["auto-connect"] || process.env.OPENTIARA_CHROME_AUTOCONNECT === "1"),
+    );
   } else if (command === "harness") {
     await cmdHarness(args);
   } else if (command === "mcp") {

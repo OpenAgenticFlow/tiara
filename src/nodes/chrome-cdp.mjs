@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { SecurityInvariantError, sanitizeScreenOutput } from "../guard/index.mjs";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
@@ -53,22 +56,159 @@ export function assertLoopbackCdpUrl(rawUrl) {
 }
 
 /**
+ * Parses Chrome's `DevToolsActivePort` 2-line file (`<port>\n<wsPath>`) and
+ * validates that both the HTTP and browser WebSocket endpoints are strictly loopback.
+ */
+export function parseDevToolsActivePortFile(content, { host = "127.0.0.1" } = {}) {
+  if (typeof content !== "string") {
+    throw new SecurityInvariantError("DevToolsActivePort content must be a string.", {
+      code: "INVALID_DEVTOOLS_ACTIVE_PORT",
+      statusCode: 400,
+    });
+  }
+
+  const lines = content
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length < 2) {
+    throw new SecurityInvariantError("DevToolsActivePort must contain port and WebSocket path.", {
+      code: "INVALID_DEVTOOLS_ACTIVE_PORT",
+      statusCode: 400,
+    });
+  }
+
+  const port = Number(lines[0]);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new SecurityInvariantError(`Invalid DevToolsActivePort port: ${lines[0]}`, {
+      code: "INVALID_DEVTOOLS_ACTIVE_PORT",
+      statusCode: 400,
+    });
+  }
+
+  const wsPath = lines[1];
+  if (!wsPath.startsWith("/") || /[\s\r\n\0]/.test(wsPath)) {
+    throw new SecurityInvariantError("Invalid DevToolsActivePort WebSocket path.", {
+      code: "INVALID_DEVTOOLS_ACTIVE_PORT",
+      statusCode: 400,
+    });
+  }
+
+  const normalizedHost = String(host || "127.0.0.1").trim();
+  const displayHost = normalizedHost.includes(":") && !normalizedHost.startsWith("[")
+    ? `[${normalizedHost}]`
+    : normalizedHost;
+
+  const httpBaseUrl = assertLoopbackCdpUrl(`http://${displayHost}:${port}`);
+  const browserWsUrl = assertLoopbackCdpUrl(`ws://${displayHost}:${port}${wsPath}`);
+
+  return { port, wsPath, httpBaseUrl, browserWsUrl };
+}
+
+function getDefaultChromeProfileDirs({
+  platform = process.platform,
+  homeDir = os.homedir(),
+  env = process.env,
+} = {}) {
+  const dirs = [];
+  if (homeDir) {
+    dirs.push(path.join(homeDir, ".opentiara-chrome-profile"));
+  }
+
+  if (platform === "darwin" && homeDir) {
+    const appSupport = path.join(homeDir, "Library", "Application Support");
+    dirs.push(
+      path.join(appSupport, "Google", "Chrome"),
+      path.join(appSupport, "Google", "Chrome Canary"),
+      path.join(appSupport, "Chromium"),
+      path.join(appSupport, "BraveSoftware", "Brave-Browser"),
+      path.join(appSupport, "Microsoft Edge"),
+    );
+  } else if (platform === "win32") {
+    const localAppData = env?.LOCALAPPDATA || (homeDir ? path.join(homeDir, "AppData", "Local") : "");
+    if (localAppData) {
+      dirs.push(
+        path.join(localAppData, "Google", "Chrome", "User Data"),
+        path.join(localAppData, "Google", "Chrome SxS", "User Data"),
+        path.join(localAppData, "Chromium", "User Data"),
+        path.join(localAppData, "BraveSoftware", "Brave-Browser", "User Data"),
+        path.join(localAppData, "Microsoft", "Edge", "User Data"),
+      );
+    }
+  } else if (homeDir) {
+    const configHome = env?.XDG_CONFIG_HOME || path.join(homeDir, ".config");
+    dirs.push(
+      path.join(configHome, "google-chrome"),
+      path.join(configHome, "google-chrome-unstable"),
+      path.join(configHome, "chromium"),
+      path.join(configHome, "BraveSoftware", "Brave-Browser"),
+      path.join(configHome, "microsoft-edge"),
+    );
+  }
+
+  return dirs;
+}
+
+/**
+ * Discovers a running local Chromium browser's `DevToolsActivePort` file across
+ * standard OS profile directories (for Chrome 136+ zero-flag `--autoConnect` or
+ * `chrome://inspect/#remote-debugging` sessions). Strictly loopback-validated.
+ */
+export function discoverLocalChromeCdp({
+  platform = process.platform,
+  homeDir = os.homedir(),
+  env = process.env,
+  candidateDirs = null,
+} = {}) {
+  const dirs = Array.isArray(candidateDirs)
+    ? candidateDirs
+    : getDefaultChromeProfileDirs({ platform, homeDir, env });
+
+  for (const profileDir of dirs) {
+    if (typeof profileDir !== "string" || !profileDir) continue;
+    const activePortPath = path.join(profileDir, "DevToolsActivePort");
+    try {
+      if (!fs.existsSync(activePortPath)) continue;
+      const content = fs.readFileSync(activePortPath, "utf8");
+      const parsed = parseDevToolsActivePortFile(content);
+      return {
+        ...parsed,
+        profileDir,
+        sourcePath: activePortPath,
+      };
+    } catch {
+      // Skip unreadable or malformed DevToolsActivePort entries
+    }
+  }
+
+  return null;
+}
+
+/**
  * Layer 4 Live Browser Node driving a local Chromium browser via loopback
  * Chrome DevTools Protocol (using Node's native fetch and WebSocket).
  */
 export class ChromeCdpNode {
-  constructor({ cdpUrl = "http://127.0.0.1:9222" } = {}) {
-    this.cdpUrl = assertLoopbackCdpUrl(cdpUrl);
+  constructor({ cdpUrl = "http://127.0.0.1:9222", autoConnect = false, discoverOptions = null } = {}) {
+    if (cdpUrl === "auto") {
+      this.cdpUrl = "http://127.0.0.1:9222";
+      this.autoConnect = true;
+    } else {
+      this.cdpUrl = assertLoopbackCdpUrl(cdpUrl);
+      this.autoConnect = Boolean(autoConnect);
+    }
+    this.browserWsUrl = null;
+    this.discoveredFrom = null;
+    this.discoverOptions = discoverOptions;
   }
 
-  async probe() {
+  async #probeHttpJsonList(baseUrl) {
     try {
-      const res = await fetch(`${this.cdpUrl}/json/list`, {
+      const res = await fetch(`${baseUrl}/json/list`, {
         signal: AbortSignal.timeout(1500),
       });
-      if (!res.ok) {
-        return { connected: false, cdpUrl: this.cdpUrl, tabs: [] };
-      }
+      if (!res.ok) return null;
       const list = await res.json();
       const tabs = (Array.isArray(list) ? list : [])
         .filter((item) => item?.type === "page" && typeof item.webSocketDebuggerUrl === "string")
@@ -76,12 +216,70 @@ export class ChromeCdpNode {
           id: item.id,
           title: String(item.title || "Untitled Tab"),
           url: String(item.url || "about:blank"),
-          wsUrl: item.webSocketDebuggerUrl,
+          wsUrl: assertLoopbackCdpUrl(item.webSocketDebuggerUrl),
         }));
-      return { connected: true, cdpUrl: this.cdpUrl, tabs };
+      return { connected: true, cdpUrl: baseUrl, tabs, discoveryMode: "http" };
     } catch {
-      return { connected: false, cdpUrl: this.cdpUrl, tabs: [] };
+      return null;
     }
+  }
+
+  async #probeBrowserWsTargets(browserWsUrl, httpBaseUrl) {
+    try {
+      const parsed = new URL(assertLoopbackCdpUrl(browserWsUrl));
+      const result = await this.sendCommand(browserWsUrl, "Target.getTargets", {});
+      const targetInfos = Array.isArray(result?.targetInfos) ? result.targetInfos : [];
+      const tabs = targetInfos
+        .filter((item) => item?.type === "page" && typeof item.targetId === "string" && item.targetId.length > 0)
+        .map((item) => ({
+          id: item.targetId,
+          title: String(item.title || "Untitled Tab"),
+          url: String(item.url || "about:blank"),
+          wsUrl: assertLoopbackCdpUrl(
+            `${parsed.protocol}//${parsed.host}/devtools/page/${encodeURIComponent(item.targetId)}`,
+          ),
+        }));
+      return {
+        connected: true,
+        cdpUrl: httpBaseUrl,
+        browserWsUrl,
+        tabs,
+        discoveryMode: "autoconnect",
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async probe() {
+    const direct = await this.#probeHttpJsonList(this.cdpUrl);
+    if (direct) return direct;
+
+    if (this.autoConnect) {
+      const discovered = discoverLocalChromeCdp(this.discoverOptions || undefined);
+      if (discovered) {
+        this.cdpUrl = discovered.httpBaseUrl;
+        this.browserWsUrl = discovered.browserWsUrl;
+        this.discoveredFrom = discovered.sourcePath;
+
+        const httpDiscovered = await this.#probeHttpJsonList(discovered.httpBaseUrl);
+        if (httpDiscovered) {
+          return {
+            ...httpDiscovered,
+            browserWsUrl: discovered.browserWsUrl,
+            discoveryMode: "autoconnect",
+          };
+        }
+
+        const wsDiscovered = await this.#probeBrowserWsTargets(
+          discovered.browserWsUrl,
+          discovered.httpBaseUrl,
+        );
+        if (wsDiscovered) return wsDiscovered;
+      }
+    }
+
+    return { connected: false, cdpUrl: this.cdpUrl, tabs: [], autoConnect: this.autoConnect };
   }
 
   async findTabByUrl(targetUrlOrOrigin = null) {
