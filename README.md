@@ -1,15 +1,33 @@
-# OpenTiara — The Open-Source Human Sidecar (MCP) for AI Agents
-
 <p align="center">
-  <a href="#quickstart"><img src="https://img.shields.io/badge/version-v0.4.0%20%C2%B7%20MCP%20%2B%20tiara--rs-0EA5E9?style=flat-square" alt="Version: v0.4.0"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2563EB?style=flat-square" alt="License: Apache-2.0"></a>
-  <a href="spec/HHP-1.0.md"><img src="https://img.shields.io/badge/protocol-HHP%20v1.0%20%2B%20MCP-8B5CF6?style=flat-square" alt="Protocol: HHP v1.0 + MCP"></a>
-  <a href="docs/WHAT_LEAVES_YOUR_MACHINE.md"><img src="https://img.shields.io/badge/security-zero--dep%20%7C%200%20B%20to%20LLM%20%7C%20zero%20telemetry-059669?style=flat-square" alt="Zero-Dep | 0 B to LLM | Zero Telemetry"></a>
+  <img src="docs/assets/opentiara-icon.png" width="84" alt="OpenTiara">
 </p>
 
-**AI handles 90%. Your phone handles the last 10%.**
+<h1 align="center">OpenTiara</h1>
 
-OpenTiara is a zero-dependency, local-first **Human Sidecar & MCP server ([`HHP v1.0`](spec/HHP-1.0.md))** that wakes your phone browser *only* when your agent hits a **Passkey, Cloudflare Turnstile, App-Push / SMS 2FA, or irreversible checkout/delete** — with **0 secret bytes to LLMs**, **zero cloud**, and **zero telemetry**.
+<p align="center">
+  <strong>The Open-Source Human Sidecar (MCP) for AI Agents</strong><br>
+  <em>AI handles 90%. Your phone handles the last 10%.</em>
+</p>
+
+<p align="center">
+  <a href="#quickstart"><img src="https://img.shields.io/badge/version-v0.4.0%20%C2%B7%20MCP%20%2B%20tiara--rs-141413?style=flat-square" alt="Version: v0.4.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2563EB?style=flat-square" alt="License: Apache-2.0"></a>
+  <a href="spec/HHP-1.0.md"><img src="https://img.shields.io/badge/protocol-HHP%20v1.0%20%2B%20MCP-D97706?style=flat-square" alt="Protocol: HHP v1.0 + MCP"></a>
+  <a href="docs/WHAT_LEAVES_YOUR_MACHINE.md"><img src="https://img.shields.io/badge/privacy-0%20B%20to%20LLM%20%7C%20zero%20telemetry-15803D?style=flat-square" alt="0 B to LLM | Zero Telemetry"></a>
+  <a href="mobile/android/README.md"><img src="https://img.shields.io/badge/Android%20APK-3.4%20MB%20Compose-15803D?style=flat-square" alt="Android Companion 3.4 MB"></a>
+</p>
+
+<p align="center">
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#mobile-companion--zero-install-pwa">Mobile App</a> ·
+  <a href="#built-for-real-world-web-blockers">Web Blockers</a> ·
+  <a href="#3-core-agent-integrations">Integrations</a> ·
+  <a href="#live-sidecar-studio--security">Security</a>
+</p>
+
+<br>
+
+OpenTiara is a zero-dependency, local-first **Human Sidecar & MCP server ([`HHP v1.0`](spec/HHP-1.0.md))** that wakes your phone *only* when an AI agent hits a **Passkey, Cloudflare Turnstile, App-Push / SMS 2FA, or irreversible checkout/delete** — with **0 secret bytes to LLMs**, **zero cloud**, and **zero telemetry**.
 
 <p align="center">
   <a href="docs/assets/opentiara-demo-15s.mp4">
@@ -25,17 +43,18 @@ OpenTiara is a zero-dependency, local-first **Human Sidecar & MCP server ([`HHP 
 
 ## Quickstart
 
-Zero `git clone`, zero `node_modules`, zero mobile app install (Node.js 22+):
+Zero `git clone`, zero `node_modules`, zero mobile app install required (Node.js 22+):
 
 ```bash
-# 1. 30-second guided setup: auto-connects Claude Code / Cursor, prints QR & runs 10s phone test
+# 1. 30-second guided setup: auto-configures Claude Code / Cursor, prints QR & runs 10s phone test
 npx -y opentiara
 
-# Or run the local 2FA + Passkey/Turnstile + Takeover sandbox directly (auto-launches Chrome)
+# Or try the local 2FA + Passkey/Turnstile + 5s Takeover sandbox (auto-launches isolated Chrome)
 npx -y opentiara harness --launch-chrome
 
-# Or attach directly to Claude Code in 1 line (or browser-use / Playwright MCP)
+# Or attach to Claude Code in 1 line & verify your local environment
 claude mcp add opentiara -- npx -y opentiara mcp --auto-connect
+npx -y opentiara doctor
 ```
 
 **1-Click IDE & Plugin Install:**
@@ -46,13 +65,48 @@ claude mcp add opentiara -- npx -y opentiara mcp --auto-connect
 
 ---
 
-## Built for Real-World Web Blockers (Passkeys · Turnstile · App-Push)
+## Mobile Companion & Zero-Install PWA
 
-Modern sites rarely stop at a 6-digit SMS code. OpenTiara solves the blockers that break headless agents:
+Start in **under 30 seconds** with your phone browser, or install the redesigned **3.4 MB Jetpack Compose Android Companion** for background Blind-OTP relay and StrongBox hardware signing:
 
-- **Passkeys, Cloudflare Turnstile & App-Push (간편인증)** — Reuse your logged-in **isolated local Chrome session** (`--launch-chrome` / `--auto-connect`) and clear human gates in **5 seconds** via scoped **Live Touch Takeover** (`tiara_request_takeover`) from your phone browser. Cookies and Passkey assertions never leave your machine ([`workflows/passkey-turnstile-takeover.yaml`](workflows/passkey-turnstile-takeover.yaml)).
-- **Zero-Knowledge Blind Vault & SMS OTP** — Inject local credentials (`macOS Keychain`, `Bitwarden`, `1Password`, `Linux Secret Service`, `Windows CredMan`) and origin-pinned OTPs directly into Chrome DOM with **0 plaintext bytes** in LLM prompts, MCP `stdout`, or SSE logs.
-- **Hardcoded `PAUSED_FOR_HUMAN` Brake** — Irreversible actions (`pay`, `transfer`, `checkout`, `delete`, `send_email`, `confirm_booking`, `grant_oauth`) freeze automatically until you tap **Approve** on your phone.
+<table>
+  <tr>
+    <td width="25%" align="center">
+      <img src="docs/assets/android-companion-welcome.png" alt="OpenTiara Android — Welcome Onboarding & Interactive Demo" width="100%"><br>
+      <sub><strong>Welcome &amp; Offline Demo</strong><br>Try approvals &amp; 2FA without a PC</sub>
+    </td>
+    <td width="25%" align="center">
+      <img src="docs/assets/android-companion-home-idle.png" alt="OpenTiara Android — Calm Home & Live Chrome Preview Card" width="100%"><br>
+      <sub><strong>Live Chrome Preview</strong><br>1-tap browser mirror on Home</sub>
+    </td>
+    <td width="25%" align="center">
+      <img src="docs/assets/android-companion-approval.png" alt="OpenTiara Android — 1-Tap Hardware ECDSA P-256 Approval Card" width="100%"><br>
+      <sub><strong>1-Tap Approval Gate</strong><br>StrongBox P-256 · 0 B to LLM</sub>
+    </td>
+    <td width="25%" align="center">
+      <img src="docs/assets/android-companion-pair-shield.png" alt="OpenTiara Android — Shield Vault with Hardware Key & Blind 2FA" width="100%"><br>
+      <sub><strong>Shield &amp; Vault Controls</strong><br>Keystore P-256, Blind 2FA &amp; Biometrics</sub>
+    </td>
+  </tr>
+</table>
+
+| Tier | Channel | Setup | Best For |
+| :---: | :--- | :--- | :--- |
+| **1 (Default)** | **Phone Browser PWA + Web Push** | Scan QR → tap **Enable Lock-Screen Push** (zero-dep VAPID) | **Zero app install** — lock-screen wakeup, 5s Live Takeover, 1-tap `PAUSED_FOR_HUMAN` |
+| **2 (Optional)** | **`ntfy` / Telegram** | Set `OPENTIARA_NTFY_TOPIC` or `OPENTIARA_TELEGRAM_BOT_TOKEN` | Instant push alerts + HMAC-signed remote Approve/Reject |
+| **3 (Native)** | **Android Companion APK / iOS** | [`mobile/android/`](mobile/android/README.md) (3.4 MB Compose) or [`mobile/ios/`](mobile/ios/) | Background SMS/Notification Blind-OTP, Interactive Demo, Biometrics & Dynamic Island |
+
+Full guide: [`docs/MOBILE_ONBOARDING.md`](docs/MOBILE_ONBOARDING.md).
+
+---
+
+## Built for Real-World Web Blockers
+
+Modern sites rarely stop at a 6-digit SMS code. OpenTiara handles the gates that break headless browser agents:
+
+- **Passkeys, Cloudflare Turnstile & App-Push (간편인증)** — Reuse your logged-in **isolated local Chrome session** (`--launch-chrome` / `--auto-connect`) and clear human gates in **5 seconds** via scoped **Live Touch Takeover** (`tiara_request_takeover`) from your phone. Cookies and Passkey assertions never leave your machine ([`workflows/passkey-turnstile-takeover.yaml`](workflows/passkey-turnstile-takeover.yaml)).
+- **Zero-Knowledge Blind Vault & 2FA** — Inject local credentials (`macOS Keychain`, `Bitwarden`, `1Password`, `Linux Secret Service`, `Windows CredMan`) and origin-pinned SMS/Notification OTPs straight into Chrome DOM with **0 plaintext bytes** in LLM prompts, MCP `stdout`, or SSE logs.
+- **Hardcoded `PAUSED_FOR_HUMAN` Brake** — Irreversible actions (`pay`, `transfer`, `checkout`, `delete`, `send_email`, `confirm_booking`, `grant_oauth`) freeze automatically until you tap **Approve** on your phone (`HHP-APPROVE-V1`).
 
 ---
 
@@ -64,50 +118,18 @@ Modern sites rarely stop at a 6-digit SMS code. OpenTiara solves the blockers th
 | **`browser-use` (Python)** | Zero-dep Python 3 client + Blind CDP Proxy (`--cdp-proxy-port 9223`) | [`integrations/browser-use/`](integrations/browser-use/README.md) |
 | **Playwright MCP** | Side-by-side MCP sharing isolated local Chrome CDP | [`integrations/playwright-mcp/`](integrations/playwright-mcp/README.md) |
 
-Also compatible with **Cursor, Windsurf, OpenClaw, Freefall, DeskDive, Docker/VM agents (`POST /mcp`), and Ollama** — see [`integrations/README.md`](integrations/README.md) and [`docs/COMPARISON.md`](docs/COMPARISON.md).
+Also works with **Cursor, Windsurf, OpenClaw, Docker/VM agents (`POST /mcp`), and Ollama** — see [`integrations/README.md`](integrations/README.md) and [`docs/COMPARISON.md`](docs/COMPARISON.md).
 
 ---
 
-## Zero-Install Mobile Onboarding
-
-You do **not** need to install an app to start:
-
-| Tier | Channel | Setup | Best For |
-| :---: | :--- | :--- | :--- |
-| **1 (Default)** | **Phone Browser PWA + Lock-Screen Push** | Scan QR → tap **Enable Lock-Screen Push** (VAPID Web Push) | **Zero app install** — lock-screen wakeup, 5s Live Touch Takeover, 1-tap `PAUSED_FOR_HUMAN` approvals |
-| **2 (Optional)** | **`ntfy` / Telegram** | Set `OPENTIARA_NTFY_TOPIC` or `OPENTIARA_TELEGRAM_BOT_TOKEN` | Lock-screen push alerts + HMAC-signed remote Approve/Reject |
-| **3 (Power User)** | **Android APK / iOS Shortcuts & SwiftUI** | Optional [`mobile/android/`](mobile/android/) or [`mobile/ios/`](mobile/ios/) | Background Blind-OTP relay, Dynamic Island Live Activities & hardware-signed approvals |
-
-Full setup guide: [`docs/MOBILE_ONBOARDING.md`](docs/MOBILE_ONBOARDING.md).
-
----
-
-## Zero-Friction Chrome CDP & Diagnostics
-
-Never manually restart your main Chrome with debugging flags again:
-
-```bash
-# Auto-launch an isolated loopback Chrome profile (~/.opentiara-chrome-profile)
-npx -y opentiara start --launch-chrome
-
-# Or attach to Chrome 136+ chrome://inspect/#remote-debugging via DevToolsActivePort
-npx -y opentiara start --auto-connect
-
-# Diagnose Node, Chrome binary, CDP tabs, active Hub & 5G tunnels in 1 command
-npx -y opentiara doctor
-```
-
----
-
-## Live Sidecar Studio & Deep Dives
+## Live Sidecar Studio & Security
 
 <p align="center">
-  <img src="docs/assets/opentiara-desktop-studio.png" alt="OpenTiara Split-Brain Live Sidecar Studio — AI Agent MCP Wire (0 B to LLM), MacBook Chrome Viewport, and Pocket Inbox PAUSED_FOR_HUMAN" width="100%">
+  <img src="docs/assets/opentiara-desktop-studio.png" alt="OpenTiara Split-Brain Live Sidecar Studio — AI Agent MCP Wire (0 B to LLM), Chrome Viewport, and Pocket Inbox" width="100%">
 </p>
 
 - **Normative Protocol Spec**: [`spec/HHP-1.0.md`](spec/HHP-1.0.md) & [`spec/hhp-1.0.schema.json`](spec/hhp-1.0.schema.json) (`npm run conformance` verifies Node.js & Rust `tiara-rs`)
 - **Security Architecture & Pure-Rust `tiara-rs`**: [`docs/SECURITY_ARCHITECTURE.md`](docs/SECURITY_ARCHITECTURE.md) (`tiara-e2e-v1`, `tiara-cdp-proxy`, `HHP-APPROVE-V1`, `< 100 LOC` `tiara-guard`, Homebrew & `cargo add tiara-guard`)
-- **Comparison & Full Compatible Engine List**: [`docs/COMPARISON.md`](docs/COMPARISON.md)
 - **Privacy Guarantee**: [`docs/WHAT_LEAVES_YOUR_MACHINE.md`](docs/WHAT_LEAVES_YOUR_MACHINE.md) & [`SECURITY.md`](SECURITY.md)
 
 ---
@@ -115,5 +137,5 @@ npx -y opentiara doctor
 ## Roadmap, Contributing & License
 
 - **Milestones**: `v0.1`–`v0.4` *Shipped* · **`v0.5`** *Active* ([GitHub Milestones](https://github.com/openkeep/opentiara/milestones))
-- **Contribute**: Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and grab a [`good first issue`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+- **Contribute**: Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and pick a [`good first issue`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 - **License**: **Apache-2.0** ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)) · Report security issues privately via [GitHub Security Advisories](https://github.com/openkeep/opentiara/security/advisories/new)

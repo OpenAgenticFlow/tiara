@@ -633,9 +633,11 @@ async function main() {
       findBoundsCenterByText(mainXml, "Open Live Touch Takeover", {
         classFilter: "android.widget.Button",
       }) ||
+      findBoundsCenterByText(mainXml, "Open Live Touch Takeover") ||
       findBoundsCenterByText(mainXml, "Open Pocket Inbox & Live Takeover", {
         classFilter: "android.widget.Button",
-      });
+      }) ||
+      findBoundsCenterByText(mainXml, "Open Pocket Inbox & Live Takeover");
     assert.ok(openInboxPos, "Expected 'Open Live Touch Takeover' or 'Open Pocket Inbox & Live Takeover' Button visible in MainActivity");
     await execFileAsync(adb, [...adbArgs, "shell", "input", "tap", String(openInboxPos.x), String(openInboxPos.y)]);
     await new Promise((r) => setTimeout(r, 3000));

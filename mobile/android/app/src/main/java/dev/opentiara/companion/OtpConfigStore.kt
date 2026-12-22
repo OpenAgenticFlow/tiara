@@ -18,6 +18,7 @@ data class CompanionConfig(
     val allowedOrigin: String,
     val relayEnabled: Boolean,
     val keyError: String? = null,
+    val biometricCritical: Boolean = false,
 )
 
 interface SecretCipher {
@@ -116,6 +117,7 @@ class OtpConfigStore(
         val hubUrl = prefs.getString(KEY_HUB_URL, DEFAULT_HUB_URL) ?: DEFAULT_HUB_URL
         val allowedOrigin = prefs.getString(KEY_ALLOWED_ORIGIN, DEFAULT_ALLOWED_ORIGIN) ?: ""
         val relayEnabled = prefs.getBoolean(KEY_RELAY_ENABLED, false)
+        val biometricCritical = prefs.getBoolean(KEY_BIOMETRIC_CRITICAL, false)
 
         val encPairToken = prefs.getString(KEY_ENC_PAIR_TOKEN, null)
         val legacyPairToken = prefs.getString(KEY_LEGACY_PAIR_TOKEN, null)
@@ -167,6 +169,7 @@ class OtpConfigStore(
             allowedOrigin = allowedOrigin,
             relayEnabled = relayEnabled,
             keyError = keyError,
+            biometricCritical = biometricCritical,
         )
     }
 
@@ -177,6 +180,7 @@ class OtpConfigStore(
             .putString(KEY_HUB_URL, validatedHub)
             .putString(KEY_ALLOWED_ORIGIN, config.allowedOrigin.trim())
             .putBoolean(KEY_RELAY_ENABLED, config.relayEnabled)
+            .putBoolean(KEY_BIOMETRIC_CRITICAL, config.biometricCritical)
             .remove(KEY_LEGACY_PAIR_TOKEN)
 
         if (trimmedToken.isNotEmpty()) {
@@ -201,6 +205,7 @@ class OtpConfigStore(
         const val KEY_LEGACY_PAIR_TOKEN = "pair_token"
         const val KEY_ALLOWED_ORIGIN = "allowed_origin"
         const val KEY_RELAY_ENABLED = "relay_enabled"
+        const val KEY_BIOMETRIC_CRITICAL = "biometric_critical"
         const val DEFAULT_HUB_URL = "http://127.0.0.1:7742"
         const val DEFAULT_ALLOWED_ORIGIN = ""
     }
