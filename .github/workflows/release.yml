@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.4.0) for dry-run dispatch"
+        description: "Release tag (e.g. v0.4.1) for dry-run dispatch"
         required: false
-        default: "v0.4.0"
+        default: "v0.4.1"
 
 permissions:
   contents: write
@@ -248,13 +248,15 @@ jobs:
           node-version: "22"
 
       - name: Wait for live npm package in server.json
+        id: check-npm
         run: |
           node --input-type=module <<'JS'
-          import { readFileSync } from "node:fs";
+          import { appendFileSync, readFileSync } from "node:fs";
           import { setTimeout as sleep } from "node:timers/promises";
 
           const srv = JSON.parse(readFileSync("server.json", "utf8"));
           const npmBase = "https://registry.npmjs.org";
+          const outFile = process.env.GITHUB_OUTPUT;
           for (const entry of srv.packages || []) {
             if (entry.registryType !== "npm") continue;
             const url = `${npmBase}/${encodeURIComponent(entry.identifier)}/${encodeURIComponent(entry.version)}`;
@@ -275,15 +277,19 @@ jobs:
             }
             if (!ready) {
               console.log(`npm ${entry.identifier}@${entry.version} not live yet; skipping MCP Registry publish.`);
+              if (outFile) appendFileSync(outFile, "ready=false\n");
               process.exit(0);
             }
           }
+          if (outFile) appendFileSync(outFile, "ready=true\n");
           JS
 
       - name: Install cosign
+        if: steps.check-npm.outputs.ready == 'true'
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
 
       - name: Download and Sigstore-verify mcp-publisher
+        if: steps.check-npm.outputs.ready == 'true'
         run: |
           set -euo pipefail
           os="$(uname -s | tr '[:upper:]' '[:lower:]')"
@@ -303,6 +309,7 @@ jobs:
           rm -f "$archive" "$archive.sigstore.json"
 
       - name: Validate, login via OIDC & publish to Official MCP Registry
+        if: steps.check-npm.outputs.ready == 'true'
         run: |
           ./mcp-publisher validate server.json
           ./mcp-publisher login github-oidc
@@ -352,8 +359,19 @@ jobs:
           name: opentiara-python-sdk
           path: dist
 
+      - name: Check PyPI token availability
+        id: check-token
+        env:
+          PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+        run: |
+          if [ -n "$PYPI_API_TOKEN" ]; then
+            echo "has_token=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_token=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Publish to PyPI via PYPI_API_TOKEN (when configured)
-        if: ${{ secrets.PYPI_API_TOKEN != '' }}
+        if: steps.check-token.outputs.has_token == 'true'
         env:
           TWINE_USERNAME: __token__
           TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
@@ -362,7 +380,7 @@ jobs:
           python -m twine upload --skip-existing --non-interactive dist/*
 
       - name: Publish to PyPI via OIDC Trusted Publishing (zero-secret)
-        if: ${{ secrets.PYPI_API_TOKEN == '' }}
+        if: steps.check-token.outputs.has_token != 'true'
         continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
