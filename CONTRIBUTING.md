@@ -1,6 +1,6 @@
 # Contributing to OpenTiara
 
-Thank you for helping build the open-source **Human Sidecar & MCP (`HHP v0.1`)** for Computer-Use and Coding Agents!
+Thank you for helping build the open-source **Human Sidecar & MCP (`HHP v1.0`)** for Computer-Use and Coding Agents!
 
 OpenTiara keeps its Node.js core **compact and zero-dependency (`dependencies: {}`)** and pairs it with a pure-Rust daemon (`tiara-rs`) featuring a `< 100 LOC` `tiara-guard` crate so anyone can audit the security boundary in minutes.
 
@@ -10,9 +10,9 @@ OpenTiara keeps its Node.js core **compact and zero-dependency (`dependencies: {
 
 | Track | Folder | Shipped & Extension Examples | Typical PR Size |
 | :--- | :--- | :--- | :---: |
-| **Track A · Secret & OTP Providers** | `providers/` | Shipped: `providers/otp-imessage-macos/` (`chat.db` scoped reader), `providers/vault-keychain-macos/` (macOS Keychain `secretResolver`); Future: iOS Shortcuts, Bitwarden (`bw`), 1Password (`op`) | 50–250 LOC |
-| **Track B · Mobile Alert Channels** | `channels/` | Shipped: `channels/ntfy-push/` (UTF-8 JSON + HMAC callbacks), `channels/telegram-hitl/` (chat-locked bot + 64B HMAC `callback_data`); Future: Discord, Pushover/Gotify, Slack | 60–250 LOC |
-| **Track C · External Agent Integrations** | `integrations/` | `Claude Code` MCP, `browser-use` middleware, `Freefall` / `DeskDive` / `OpenClaw` / `Playwright MCP` / `Kern` | 40–120 LOC |
+| **Track A · Secret & OTP Providers** | `providers/` | Shipped: `otp-imessage-macos`, `vault-keychain-macos`, `vault-bitwarden-cli`, `vault-1password-cli`, `vault-secret-service-linux`, `vault-wincred-windows`, `vault-router`; Next: KeePassXC, `pass` (GPG) | 50–250 LOC |
+| **Track B · Mobile Alert Channels** | `channels/` | Shipped: `channels/ntfy-push/` (UTF-8 JSON + HMAC callbacks), `channels/telegram-hitl/` (chat-locked bot + 64B HMAC `callback_data`); Next: Discord, Slack, Pushover/Gotify | 60–250 LOC |
+| **Track C · External Agent Integrations** | `integrations/` | Shipped: `Claude Code` MCP + `PreToolUse` hook, `browser-use` Python client, `Playwright MCP` guide; Next: live E2E example scripts | 40–120 LOC |
 | **Mobile Companion** | `mobile/android/` | Apache-2.0 Kotlin Companion APK (Keystore AES-256-GCM, QR pairing, `RECEIVE_SMS` + `NotificationListener`, origin-pinned Pocket Inbox WebView) | Focused module |
 | **Rust Daemon** | `tiara-rs/` | Pure-Rust `tiara-rs` daemon (`zeroize` vault, `< 100 LOC` `tiara-guard`, static musl binary, HTTP + MCP parity) | Focused crate |
 

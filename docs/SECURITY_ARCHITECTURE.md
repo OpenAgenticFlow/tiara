@@ -1,0 +1,88 @@
+# OpenTiara Security Architecture & Pure-Rust Core
+
+OpenTiara enforces a strict zero-knowledge trust boundary across **five layers** — with **zero external runtime dependencies** in Node.js (`"dependencies": {}`), **zero central cloud**, and **zero telemetry** (see [`WHAT_LEAVES_YOUR_MACHINE.md`](WHAT_LEAVES_YOUR_MACHINE.md)).
+
+<p align="center">
+  <img src="assets/opentiara-architecture.png" alt="OpenTiara Architecture & Zero-Knowledge Trust Boundary" width="100%">
+</p>
+
+---
+
+## Five Architectural Boundaries
+
+1. **Layer 1 · `tiara-tunnel` (Encrypted Remote Control Plane)** — Binds strictly to loopback (`127.0.0.1` / `::1`) or Tailscale CGNAT (`100.64.0.0/10`), never `0.0.0.0`. Reaches your phone over outbound Cloudflare Quick Tunnel or Tailscale with zero open public ports.
+2. **Layer 2 · `tiara-core` (Multi-Agent Handoff & Orchestrator)** — Coordinates `HHP v1.0` tickets across `stdio` MCP, Streamable HTTP `/mcp`, and HTTP/SSE callers.
+3. **Layer 3 · `tiara-vault` (Blind Auth & Scoped OTP Broker)** — Injects single-use SMS OTPs and cross-platform vault credentials (`macOS Keychain`, `bw://`, `op://`, `secret-service://`, `wincred://`) directly into local Chrome DOM with atomic `location.origin` pinning — **0 plaintext bytes** ever reach LLM prompts, MCP `stdout`, or SSE logs.
+4. **Layer 4 · `tiara-nodes` (Pluggable Execution Drivers)** — Loopback Chrome CDP (`--launch-chrome`, `--auto-connect`), `tiara-cdp-proxy` Blind CDP Firewall, and built-in Simulator.
+5. **Layer 5 · `tiara-guard` (`PAUSED_FOR_HUMAN` Firewall)** — Wraps all third-party DOM/screen observations in `<untrusted_screen_output>`, strips Trojan-Source bidi & homoglyphs, and hard-stops irreversible actions for explicit phone confirmation.
+
+---
+
+## Defense-in-Depth Matrix ([`HHP v1.0`](../spec/HHP-1.0.md))
+
+| Layer | Implementation | Guarantee |
+| :--- | :--- | :--- |
+| **App-Layer E2E (`tiara-e2e-v1`)** | `src/crypto/e2e.mjs` · `tiara-rs/src/crypto.rs` · `TiaraE2eCrypto.kt` | Ephemeral ECDH P-256 + HKDF-SHA256 + AES-256-GCM + AAD + anti-replay; 0 plaintext bytes even across Cloudflare Edge |
+| **Blind CDP Firewall (`tiara-cdp-proxy`)** | `src/nodes/cdp-proxy.mjs` (`--cdp-proxy-port`) | Blocks agent `Runtime.evaluate` secret reads, `Network.getCookies`, `Fetch.enable`, and `Debugger.*` (`-32003`) |
+| **Hardware-Signed Approvals (`HHP-APPROVE-V1`)** | `src/crypto/device-signing.mjs` · `DeviceApprovalSigner.kt` | Android Keystore StrongBox/TEE ECDSA P-256 signatures over single-use `approvalNonce` |
+| **Hardened `< 100 LOC` Guard & Fuzzing** | `tiara-rs/crates/tiara-guard/` · `tests/adversarial-guard.test.mjs` | Unicode NFKC, zero-width/bidi & homoglyph defense + 10k-iter property fuzzing + `cargo-fuzz` |
+| **OS Sandboxing & SLSA CI** | `security/sandbox/` · `.github/workflows/security.yml` | macOS Seatbelt + Linux `systemd` firewall + `cargo-deny` + `cargo-audit` + SLSA provenance |
+| **Cross-Runtime Conformance** | `spec/HHP-1.0.md` · `scripts/hhp-conformance.mjs` | Identical black-box HHP v1.0 verification against both Node.js Hub and Rust `tiara-rs` in CI |
+
+---
+
+## Pure-Rust Daemon (`tiara-rs`) & `< 100 LOC` `tiara-guard`
+
+```bash
+# Install via Homebrew formula or crates.io guard crate
+brew install --formula packaging/homebrew/tiara-rs.rb
+cargo add tiara-guard
+
+# Build & verify from source
+test "$(wc -l < tiara-rs/crates/tiara-guard/src/lib.rs)" -lt 100
+cargo test --manifest-path tiara-rs/Cargo.toml
+cargo build --release --manifest-path tiara-rs/Cargo.toml
+./tiara-rs/target/release/tiara-rs serve --host 127.0.0.1 --port 7742
+```
+
+---
+
+## Declarative Workflow Spec (`workflows/*.yaml`)
+
+```yaml
+api_version: "opentiara/v0.1"
+kind: "CrossDeviceWorkflow"
+metadata:
+  id: "passkey-turnstile-takeover"
+  name: "05 · Passkey, Turnstile & App-Push Auth (Live Takeover)"
+auth_bridge:
+  credential_store: "os_keychain"
+  blind_otp: true
+  expose_secrets_to_llm: false
+hitl_guard:
+  enforce_core_hitl: true
+  pause_state: "PAUSED_FOR_HUMAN"
+  blocked_action_patterns:
+    - "(?i)\\b(pay|wire|transfer|checkout|delete|submit_final|grant_oauth)\\b"
+```
+
+---
+
+## Real-Device Verified Screenshots (Samsung Galaxy `SM-S947N` · Android 17)
+
+<table width="100%">
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <img src="assets/android-companion-approval.png" alt="OpenTiara Android Companion — PAUSED_FOR_HUMAN Approval Card" width="100%"><br>
+      <sub><strong>1-Tap Hardware-Signed Approval</strong><br><code>PAUSED_FOR_HUMAN</code> · ECDSA P-256 (<code>hw=true</code>)</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="assets/android-companion-takeover.png" alt="OpenTiara Pocket Inbox — 5s Live Chrome Touch Takeover" width="100%"><br>
+      <sub><strong>5-Second Live Chrome Takeover</strong><br>Blind Vault + Blind OTP · live DOM touch mirror</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="assets/android-companion-pair-shield.png" alt="OpenTiara Android Companion — Pair & Shield" width="100%"><br>
+      <sub><strong>Pair &amp; Zero-Trust Shield</strong><br>QR pairing · Keystore AES-256-GCM · Blind-OTP</sub>
+    </td>
+  </tr>
+</table>

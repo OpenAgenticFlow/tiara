@@ -13,7 +13,7 @@ body:
   - type: textarea
     id: use_case
     attributes:
-      label: Handoff Workflow & HHP v0.1 Tools Used
-      description: Which HHP v0.1 tools (tiara_request_blind_otp, tiara_request_blind_fill, tiara_request_approval, tiara_request_takeover) does this integration connect?
+      label: Handoff Workflow & HHP v1.0 Tools Used
+      description: Which HHP v1.0 tools (tiara_request_blind_otp, tiara_request_blind_fill, tiara_request_approval, tiara_request_takeover) does this integration connect?
     validations:
       required: true
