@@ -43,9 +43,27 @@ export const MCP_TOOLS = Object.freeze([
     },
   },
   {
+    name: "tiara_request_blind_totp",
+    description:
+      "Generate a live RFC 6238 Authenticator TOTP code locally from OS Keychain / 1Password / Bitwarden and inject it directly into an origin-pinned Chrome DOM field with 0 secret bytes exposed to the LLM and 0s phone wait.",
+    inputSchema: {
+      type: "object",
+      required: ["origin", "vault_ref", "selector"],
+      properties: {
+        origin: { type: "string", description: "Exact HTTPS or loopback HTTP origin" },
+        vault_ref: { type: "string", description: "Vault reference storing an otpauth:// URI, Base32 secret, or op://<vault>/<item>/totp / bw:<item>/totp" },
+        selector: { type: "string", description: "CSS selector for the TOTP input field" },
+        agent: { type: "string" },
+        tab_url: { type: "string" },
+        require_approval: { type: "boolean", description: "Optional PAUSED_FOR_HUMAN gate (default false for ephemeral TOTP)" },
+        timeout_sec: { type: "number", description: "Default 60" },
+      },
+    },
+  },
+  {
     name: "tiara_request_approval",
     description:
-      "Hard-halt execution in PAUSED_FOR_HUMAN and push an approval card (with scoped screenshot) to the user's paired phone before any irreversible action (payment, transfer, email send, deletion, prod deploy).",
+      "Hard-halt execution in PAUSED_FOR_HUMAN and push an approval card (with scoped screenshot and optional parameter binding) to the user's paired phone before any irreversible action (payment, transfer, email send, deletion, prod deploy).",
     inputSchema: {
       type: "object",
       required: ["action", "summary"],
@@ -55,8 +73,24 @@ export const MCP_TOOLS = Object.freeze([
         agent: { type: "string" },
         origin: { type: "string" },
         risk_level: { type: "string", enum: ["medium", "high", "critical"] },
+        bound_params: { type: "object", description: "Optional structured parameters (e.g. amount, recipient) cryptographically bound to this approval" },
         tab_url: { type: "string" },
         timeout_sec: { type: "number", description: "Default 300" },
+      },
+    },
+  },
+  {
+    name: "tiara_verify_execution",
+    description:
+      "Verify and consume a single-use human-approved ticket against exact execution action, origin, and bound_params before executing an irreversible step (sidecar anti-tampering enforcement).",
+    inputSchema: {
+      type: "object",
+      required: ["ticket_id"],
+      properties: {
+        ticket_id: { type: "string", description: "Previously APPROVED ticket ID" },
+        action: { type: "string", description: "Action about to be executed" },
+        origin: { type: "string", description: "Target origin about to be acted upon" },
+        params: { type: "object", description: "Exact parameters about to be submitted (must match bound_params digest)" },
       },
     },
   },

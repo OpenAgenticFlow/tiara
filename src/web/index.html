@@ -1230,6 +1230,8 @@ npx -y opentiara doctor</pre>
               ${ticket.origin ? `<div class="kv-row"><span class="kv-label">Origin</span><span class="kv-value">${escapeHtml(ticket.origin)}</span></div>` : ""}
               <div class="kv-row"><span class="kv-label">Action</span><span class="kv-value">${escapeHtml(ticket.action)}</span></div>
               ${ticket.vaultRef ? `<div class="kv-row"><span class="kv-label">Vault Ref</span><span class="kv-value emerald">${escapeHtml(ticket.vaultRef)} (0 B)</span></div>` : ""}
+              ${ticket.boundParams ? Object.entries(ticket.boundParams).slice(0, 4).map(([k, v]) => `<div class="kv-row"><span class="kv-label">🔒 ${escapeHtml(k)}</span><span class="kv-value">${escapeHtml(typeof v === "object" ? JSON.stringify(v) : String(v))}</span></div>`).join("") : ""}
+              ${ticket.boundParams && ticket.approvalDigest ? `<div class="kv-row"><span class="kv-label">Binding</span><span class="kv-value emerald">${escapeHtml(String(ticket.approvalDigest).slice(0, 22))}…</span></div>` : ""}
             </div>
             ${ticket.viewport ? `<div class="viewport-stage" style="min-height:0;max-height:170px;"><img src="${ticket.viewport}" alt="Approval preview" /></div>` : ""}
             <div class="action-bar">

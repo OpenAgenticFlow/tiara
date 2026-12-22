@@ -132,11 +132,35 @@ export class OpenTiaraClient {
     });
   }
 
+  async requestBlindTotp({
+    origin,
+    vaultRef,
+    selector,
+    agent = "opentiara-sdk",
+    tabUrl,
+    requireApproval = false,
+    timeoutSec,
+    wait = true,
+  } = {}) {
+    return this.#request("POST", "/api/handoffs", {
+      kind: "blind_totp",
+      origin,
+      vaultRef,
+      selector,
+      agent,
+      tabUrl,
+      requireApproval,
+      timeoutSec,
+      wait,
+    });
+  }
+
   async requestApproval({
     action,
     summary,
     origin,
     riskLevel = "high",
+    boundParams = null,
     agent = "opentiara-sdk",
     tabUrl,
     timeoutSec,
@@ -148,11 +172,25 @@ export class OpenTiaraClient {
       summary,
       origin,
       riskLevel,
+      boundParams,
       agent,
       tabUrl,
       timeoutSec,
       wait,
     });
+  }
+
+  async verifyExecution(ticketId, { action, origin, params } = {}) {
+    if (!ticketId) throw new Error("ticketId is required.");
+    return this.#request("POST", `/api/handoffs/${encodeURIComponent(ticketId)}/verify-execution`, {
+      action,
+      origin,
+      params,
+    });
+  }
+
+  async audit({ limit = 100 } = {}) {
+    return this.#request("GET", `/api/audit?limit=${encodeURIComponent(limit)}`);
   }
 
   async requestTakeover({

@@ -1,5 +1,12 @@
 import crypto from "node:crypto";
+import { AuditLog } from "./audit-log.mjs";
+import {
+  canonicalizeBoundParams,
+  computeApprovalDigest,
+  verifyExecutionBinding,
+} from "./binding.mjs";
 import { generateApprovalNonce } from "../crypto/device-signing.mjs";
+import { resolveTotpCode } from "../crypto/totp.mjs";
 import {
   PAUSE_STATE,
   SecurityInvariantError,
@@ -31,6 +38,7 @@ export class HandoffQueue extends EventTarget {
   #secretResolver;
   #frameIntervalMs;
   #cdpProxy;
+  #auditLog;
 
   constructor({
     vault,
@@ -38,6 +46,7 @@ export class HandoffQueue extends EventTarget {
     chromeCdpNode,
     secretResolver = null,
     cdpProxy = null,
+    auditLog = null,
     frameIntervalMs = 400,
   }) {
     super();
@@ -46,7 +55,12 @@ export class HandoffQueue extends EventTarget {
     this.#chromeCdpNode = chromeCdpNode;
     this.#secretResolver = secretResolver;
     this.#cdpProxy = cdpProxy;
+    this.#auditLog = auditLog || new AuditLog();
     this.#frameIntervalMs = frameIntervalMs;
+  }
+
+  getAuditLog() {
+    return this.#auditLog;
   }
 
   listTickets() {
@@ -169,6 +183,15 @@ export class HandoffQueue extends EventTarget {
           ),
         );
         ticket.viewport = await this.#captureViewport(ticket, "hotel", "Blind OTP Injected");
+        this.#auditLog.record({
+          event: "blind_otp_injected",
+          agent: ticket.agent,
+          ticketId: ticket.id,
+          origin: orig,
+          action: "blind_otp",
+          status: ticket.status,
+          meta: { selector: sel, masked },
+        });
         this.#emit("update", ticket);
 
         ctrl.resolveWait?.({
@@ -401,6 +424,16 @@ export class HandoffQueue extends EventTarget {
               `Blind-filled "${ticket.vaultRef}" into ${normalizedOrigin} — 0 bytes exposed to LLM`,
             ),
           );
+          this.#auditLog.record({
+            event: "blind_fill_completed",
+            agent: ticket.agent,
+            ticketId: ticket.id,
+            origin: normalizedOrigin,
+            action: "blind_fill",
+            status: ticket.status,
+            decision: ticket.decision,
+            meta: { vaultRef: ticket.vaultRef, selector: ticket.selector },
+          });
           this.#emit("update", ticket);
           ctrl.resolveWait?.({
             status: "filled",
@@ -474,6 +507,282 @@ export class HandoffQueue extends EventTarget {
     };
   }
 
+  async requestBlindTotp({
+    agent = "mcp-agent",
+    origin,
+    vaultRef,
+    selector,
+    tabUrl = null,
+    requireApproval = false,
+    timeoutSec = 60,
+  } = {}) {
+    const normalizedOrigin = normalizeOrigin(origin);
+    if (!vaultRef || typeof vaultRef !== "string") {
+      throw new SecurityInvariantError("vault_ref is required for tiara_request_blind_totp.", {
+        code: "INVALID_VAULT_REF",
+        statusCode: 400,
+      });
+    }
+    if (!selector || typeof selector !== "string") {
+      throw new SecurityInvariantError("selector is required for tiara_request_blind_totp.", {
+        code: "INVALID_SELECTOR",
+        statusCode: 400,
+      });
+    }
+
+    const ttlMs = Math.max(5, Math.min(300, Number(timeoutSec) || 60)) * 1000;
+    const tab = await this.#resolveTab(tabUrl || normalizedOrigin);
+    const ticketId = crypto.randomUUID();
+    const needsApproval = Boolean(requireApproval);
+
+    let resolveWait;
+    const waitPromise = new Promise((resolve) => {
+      resolveWait = resolve;
+    });
+
+    const ticket = {
+      id: ticketId,
+      kind: "blind_totp",
+      agent: String(agent || "mcp-agent"),
+      status: needsApproval ? PAUSE_STATE : "AWAITING_OTP",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      finishedAt: null,
+      expiresAt: Date.now() + ttlMs,
+      origin: normalizedOrigin,
+      vaultRef: vaultRef.trim(),
+      selector: selector.trim(),
+      tabWsUrl: tab?.wsUrl || null,
+      tabUrl: tab?.url || tabUrl || normalizedOrigin,
+      action: "blind_totp",
+      summary: `Blind TOTP "${vaultRef.trim()}" → ${normalizedOrigin}`,
+      riskLevel: "medium",
+      masked: null,
+      actionsPerformed: 0,
+      durationMs: null,
+      decision: null,
+      note: "",
+      approvalNonce: generateApprovalNonce(),
+      approvalAttestation: null,
+      viewport: null,
+      timeline: [
+        this.#entry(
+          needsApproval ? "hitl" : "otp",
+          `[${agent}] Blind TOTP requested for "${vaultRef.trim()}" → ${normalizedOrigin} (0 B to LLM)`,
+        ),
+      ],
+    };
+
+    const ctrl = {
+      startedAtMs: Date.now(),
+      resolveWait,
+      timer: null,
+      frameTimer: null,
+      onApproveFill: async ({ note = "", attestation = null } = {}) => {
+        this.#clearTimers(ctrl);
+        let rawResult = null;
+        if (typeof this.#secretResolver === "function") {
+          try {
+            rawResult = await this.#secretResolver({
+              vaultRef: ticket.vaultRef,
+              origin: normalizedOrigin,
+            });
+          } catch (err) {
+            rawResult = {
+              ok: false,
+              secret: null,
+              code: err?.code || "VAULT_ERROR",
+              message: err?.message || "Vault TOTP lookup failed.",
+              status: "missing",
+            };
+          }
+        }
+
+        let rawSecret = null;
+        let provider = null;
+        let errInfo = null;
+        if (typeof rawResult === "string" && rawResult.length > 0) {
+          rawSecret = rawResult;
+        } else if (rawResult && typeof rawResult === "object" && rawResult.ok === true && rawResult.secret) {
+          rawSecret = rawResult.secret;
+          provider = rawResult.provider || null;
+        } else {
+          errInfo = {
+            code: rawResult?.code || "UNCONFIGURED",
+            status: rawResult?.status || (rawResult ? "missing" : "unconfigured"),
+            message: rawResult?.message || `No vault TOTP secret matched "${ticket.vaultRef}".`,
+          };
+        }
+
+        if (errInfo || !rawSecret) {
+          ticket.status = "FAILED";
+          ticket.decision = needsApproval ? "approved" : "auto";
+          ticket.note = note || "";
+          ticket.errorCode = errInfo?.code || "TOTP_UNAVAILABLE";
+          ticket.finishedAt = new Date().toISOString();
+          ticket.updatedAt = ticket.finishedAt;
+          ticket.durationMs = Date.now() - ctrl.startedAtMs;
+          ticket.timeline.push(this.#entry("danger", errInfo?.message || "TOTP unavailable."));
+          this.#auditLog.record({
+            event: "blind_totp_failed",
+            agent: ticket.agent,
+            ticketId: ticket.id,
+            origin: normalizedOrigin,
+            action: "blind_totp",
+            status: ticket.status,
+            meta: { code: ticket.errorCode, vaultRef: ticket.vaultRef },
+          });
+          this.#emit("update", ticket);
+          ctrl.resolveWait?.({
+            status: errInfo?.status || "failed",
+            code: ticket.errorCode,
+            message: errInfo?.message || "TOTP unavailable.",
+            ticketId: ticket.id,
+            origin: normalizedOrigin,
+            vaultRef: ticket.vaultRef,
+            secretExposedToLlm: false,
+          });
+          ctrl.resolveWait = null;
+          return;
+        }
+
+        let liveCode = null;
+        try {
+          const totp = resolveTotpCode(rawSecret);
+          liveCode = totp.code;
+          rawSecret = null;
+          if (rawResult && typeof rawResult === "object") rawResult = null;
+
+          this.#cdpProxy?.shieldOrigin(normalizedOrigin);
+          this.#cdpProxy?.registerEphemeralSecret(liveCode, Math.max(30_000, ttlMs));
+
+          if (ticket.tabWsUrl) {
+            const res = await this.#chromeCdpNode.injectBlindSecret(
+              ticket.tabWsUrl,
+              ticket.selector,
+              liveCode,
+              normalizedOrigin,
+            );
+            if (!res.injected) {
+              throw new SecurityInvariantError(
+                `Blind TOTP injection aborted (${res.reason || "unknown"})`,
+                { code: res.reason || "DOM_INJECT_FAILED", statusCode: 409 },
+              );
+            }
+          } else {
+            await this.#simulatorNode.injectBlindSecret({
+              selector: ticket.selector,
+              origin: normalizedOrigin,
+              code: liveCode,
+            });
+          }
+
+          const masked = "•".repeat(totp.digits);
+          ticket.status = "COMPLETED";
+          ticket.decision = needsApproval ? "approved" : "auto";
+          ticket.note = note || "";
+          ticket.approvalAttestation = attestation || null;
+          ticket.masked = masked;
+          ticket.finishedAt = new Date().toISOString();
+          ticket.updatedAt = ticket.finishedAt;
+          ticket.durationMs = Date.now() - ctrl.startedAtMs;
+          ticket.timeline.push(
+            this.#entry(
+              "success",
+              `Blind TOTP ${masked} injected directly into ${normalizedOrigin} (${ticket.selector}) — 0 bytes exposed to LLM`,
+            ),
+          );
+          this.#auditLog.record({
+            event: "blind_totp_injected",
+            agent: ticket.agent,
+            ticketId: ticket.id,
+            origin: normalizedOrigin,
+            action: "blind_totp",
+            status: ticket.status,
+            decision: ticket.decision,
+            meta: { vaultRef: ticket.vaultRef, selector: ticket.selector, masked, provider },
+          });
+          this.#emit("update", ticket);
+          ctrl.resolveWait?.({
+            status: "injected",
+            ticketId: ticket.id,
+            origin: normalizedOrigin,
+            selector: ticket.selector,
+            vaultRef: ticket.vaultRef,
+            masked,
+            provider,
+            secretExposedToLlm: false,
+          });
+          ctrl.resolveWait = null;
+        } catch (err) {
+          const errorCode = err?.code || "TOTP_INJECT_FAILED";
+          const errorMessage = err?.message || "Blind TOTP injection failed.";
+          ticket.status = "FAILED";
+          ticket.errorCode = errorCode;
+          ticket.finishedAt = new Date().toISOString();
+          ticket.updatedAt = ticket.finishedAt;
+          ticket.durationMs = Date.now() - ctrl.startedAtMs;
+          ticket.timeline.push(this.#entry("danger", `Blind TOTP failed (${errorCode}): ${errorMessage}`));
+          this.#auditLog.record({
+            event: "blind_totp_failed",
+            agent: ticket.agent,
+            ticketId: ticket.id,
+            origin: normalizedOrigin,
+            action: "blind_totp",
+            status: ticket.status,
+            meta: { code: errorCode, vaultRef: ticket.vaultRef },
+          });
+          this.#emit("update", ticket);
+          ctrl.resolveWait?.({
+            status: "failed",
+            code: errorCode,
+            message: errorMessage,
+            ticketId: ticket.id,
+            origin: normalizedOrigin,
+            vaultRef: ticket.vaultRef,
+            secretExposedToLlm: false,
+          });
+          ctrl.resolveWait = null;
+        } finally {
+          rawSecret = null;
+          liveCode = null;
+        }
+      },
+    };
+
+    this.#tickets.set(ticketId, ticket);
+    this.#controllers.set(ticketId, ctrl);
+
+    if (needsApproval) {
+      ctrl.timer = setTimeout(() => {
+        if (TERMINAL_STATUSES.has(ticket.status)) return;
+        ticket.status = "EXPIRED";
+        ticket.finishedAt = new Date().toISOString();
+        ticket.updatedAt = ticket.finishedAt;
+        ticket.timeline.push(this.#entry("danger", "Blind TOTP approval timed out."));
+        this.#emit("update", ticket);
+        ctrl.resolveWait?.({
+          status: "expired",
+          ticketId: ticket.id,
+          origin: normalizedOrigin,
+          vaultRef: ticket.vaultRef,
+          secretExposedToLlm: false,
+        });
+        ctrl.resolveWait = null;
+      }, ttlMs);
+      ctrl.timer.unref?.();
+      ticket.viewport = await this.#captureViewport(ticket, "hotel", ticket.summary);
+      this.#emit("update", ticket);
+    } else {
+      await ctrl.onApproveFill({ note: "Zero-wait Blind TOTP" });
+    }
+
+    return {
+      ticket: structuredClone(ticket),
+      wait: () => waitPromise,
+    };
+  }
+
   async requestApproval({
     agent = "mcp-agent",
     action,
@@ -482,6 +791,7 @@ export class HandoffQueue extends EventTarget {
     riskLevel = "high",
     tabUrl = null,
     timeoutSec = 300,
+    boundParams = null,
   } = {}) {
     if (typeof action !== "string" || action.trim().length === 0) {
       throw new SecurityInvariantError("action is required for tiara_request_approval.", {
@@ -506,6 +816,14 @@ export class HandoffQueue extends EventTarget {
       resolveWait = resolve;
     });
 
+    const canonBound = canonicalizeBoundParams(boundParams);
+    const resolvedOrigin = String(origin || tab?.url || "");
+    const approvalDigest = computeApprovalDigest({
+      action: action.trim(),
+      origin: resolvedOrigin,
+      boundParams: canonBound ? canonBound.canonicalObject : null,
+    });
+
     const ticket = {
       id: ticketId,
       kind: "approval",
@@ -515,12 +833,15 @@ export class HandoffQueue extends EventTarget {
       updatedAt: new Date().toISOString(),
       finishedAt: null,
       expiresAt: Date.now() + ttlMs,
-      origin: String(origin || tab?.url || ""),
+      origin: resolvedOrigin,
       tabWsUrl: tab?.wsUrl || null,
       action: action.trim(),
       summary: summary.trim(),
       riskLevel: ["medium", "high", "critical"].includes(riskLevel) ? riskLevel : "high",
       guardReason: guardCheck.blocked ? guardCheck.reason : "Explicit agent HITL gate",
+      boundParams: canonBound ? canonBound.canonicalObject : null,
+      approvalDigest,
+      executionConsumedAt: null,
       decision: null,
       note: "",
       approvalNonce: generateApprovalNonce(),
@@ -534,6 +855,17 @@ export class HandoffQueue extends EventTarget {
         ),
       ],
     };
+
+    this.#auditLog.record({
+      event: "approval_requested",
+      agent: ticket.agent,
+      ticketId: ticket.id,
+      origin: ticket.origin,
+      action: ticket.action,
+      status: ticket.status,
+      approvalDigest: ticket.approvalDigest,
+      meta: ticket.boundParams ? { boundParams: ticket.boundParams } : null,
+    });
 
     const ctrl = {
       startedAtMs: Date.now(),
@@ -692,7 +1024,7 @@ export class HandoffQueue extends EventTarget {
       });
     }
 
-    if (ticket.kind === "blind_fill" && typeof ctrl.onApproveFill === "function") {
+    if ((ticket.kind === "blind_fill" || ticket.kind === "blind_totp") && typeof ctrl.onApproveFill === "function") {
       await ctrl.onApproveFill({ note, attestation });
       return this.getTicket(ticketId);
     }
@@ -709,18 +1041,67 @@ export class HandoffQueue extends EventTarget {
       ? `Approved by hardware-signed companion (${attestation.algorithm}, key ${attestation.keyId}).`
       : "Approved by human on Pocket Inbox.";
     ticket.timeline.push(this.#entry("success", signLabel));
+    this.#auditLog.record({
+      event: "approval_decided",
+      agent: ticket.agent,
+      ticketId: ticket.id,
+      origin: ticket.origin,
+      action: ticket.action,
+      status: ticket.status,
+      decision: "approved",
+      approvalDigest: ticket.approvalDigest || "",
+      note: ticket.note,
+    });
     this.#emit("update", ticket);
 
     ctrl.resolveWait?.({
       decision: "approved",
       ticketId: ticket.id,
       action: ticket.action,
+      approvalDigest: ticket.approvalDigest || null,
       signedBy: attestation?.verified ? `device:${attestation.keyId}` : "pocket_tap",
       approvalAttestation: ticket.approvalAttestation,
       note: ticket.note,
     });
     ctrl.resolveWait = null;
     return this.getTicket(ticketId);
+  }
+
+  verifyApprovedExecution(ticketId, { action, origin, params } = {}) {
+    const ticket = this.#tickets.get(ticketId);
+    try {
+      const receipt = verifyExecutionBinding(ticket, { action, origin, params });
+      ticket.executionConsumedAt = new Date().toISOString();
+      ticket.updatedAt = ticket.executionConsumedAt;
+      ticket.timeline.push(
+        this.#entry("success", `Sidecar execution binding verified (${ticket.approvalDigest || "digest-ok"}).`),
+      );
+      this.#auditLog.record({
+        event: "execution_verified",
+        agent: ticket.agent,
+        ticketId: ticket.id,
+        origin: ticket.origin,
+        action: ticket.action,
+        status: ticket.status,
+        decision: "approved",
+        approvalDigest: ticket.approvalDigest || "",
+      });
+      this.#emit("update", ticket);
+      return receipt;
+    } catch (err) {
+      this.#auditLog.record({
+        event: "binding_mismatch",
+        agent: ticket?.agent || "",
+        ticketId: String(ticketId || ""),
+        origin: String(origin || ticket?.origin || ""),
+        action: String(action || ticket?.action || ""),
+        status: ticket?.status || "MISSING",
+        approvalDigest: ticket?.approvalDigest || "",
+        note: err?.message || "Binding mismatch",
+        meta: { code: err?.code || "APPROVAL_BINDING_MISMATCH" },
+      });
+      throw err;
+    }
   }
 
   reject(ticketId, { note = "" } = {}) {
@@ -741,9 +1122,20 @@ export class HandoffQueue extends EventTarget {
     ticket.updatedAt = ticket.finishedAt;
     ticket.durationMs = Date.now() - ctrl.startedAtMs;
     ticket.timeline.push(this.#entry("danger", `Rejected by human at PAUSED_FOR_HUMAN gate.`));
+    this.#auditLog.record({
+      event: "approval_decided",
+      agent: ticket.agent,
+      ticketId: ticket.id,
+      origin: ticket.origin,
+      action: ticket.action,
+      status: ticket.status,
+      decision: "rejected",
+      approvalDigest: ticket.approvalDigest || "",
+      note: ticket.note,
+    });
     this.#emit("update", ticket);
 
-    if (ticket.kind === "blind_fill") {
+    if (ticket.kind === "blind_fill" || ticket.kind === "blind_totp") {
       ctrl.resolveWait?.({
         status: "rejected",
         ticketId: ticket.id,
