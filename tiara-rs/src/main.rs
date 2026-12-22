@@ -12,7 +12,7 @@ use tiara_rs::server::{start_server, ServerConfig};
 use tiara_rs::vault::{generate_token, HandoffStore};
 
 fn usage() -> &'static str {
-    "tiara-rs 0.3.0 — Pure-Rust OpenTiara Human Sidecar\n\
+    "tiara-rs 0.4.0 — Pure-Rust OpenTiara Human Sidecar\n\
      Usage:\n\
        tiara-rs serve [--host 127.0.0.1] [--port 7742] [--token <TOKEN>] [--cdp-url http://127.0.0.1:9222]\n\
        tiara-rs mcp [--cdp-url http://127.0.0.1:9222]\n\

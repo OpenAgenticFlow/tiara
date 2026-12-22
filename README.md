@@ -1,11 +1,11 @@
 # OpenTiara — The Open-Source Human Sidecar (MCP) for Every Computer-Use Agent
 
 <p align="center">
-  <img src="docs/assets/opentiara-hero-banner.png" alt="OpenTiara v0.3 — AI handles 90%. Your phone handles the last 10%. Open-Source Human Sidecar (MCP)" width="100%">
+  <img src="docs/assets/opentiara-hero-banner.png" alt="OpenTiara v0.4 — AI handles 90%. Your phone handles the last 10%. Open-Source Human Sidecar (MCP)" width="100%">
 </p>
 
 <p align="center">
-  <a href="#quickstart"><img src="https://img.shields.io/badge/status-v0.3%20%C2%B7%20Human%20Sidecar%20%2B%20MCP%20%2B%20tiara--rs-0EA5E9?style=flat-square" alt="Status: v0.3 Human Sidecar + MCP + tiara-rs"></a>
+  <a href="#quickstart"><img src="https://img.shields.io/badge/status-v0.4%20%C2%B7%20Human%20Sidecar%20%2B%20MCP%20%2B%20tiara--rs-0EA5E9?style=flat-square" alt="Status: v0.4 Human Sidecar + MCP + tiara-rs"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2563EB?style=flat-square" alt="License: Apache-2.0"></a>
   <a href="docs/HHP-v0.1.md"><img src="https://img.shields.io/badge/protocol-HHP%20v0.1%20%2B%20MCP-8B5CF6?style=flat-square" alt="Protocol: HHP v0.1 + MCP"></a>
   <a href="docs/WHAT_LEAVES_YOUR_MACHINE.md"><img src="https://img.shields.io/badge/security-zero--dep%20%7C%20blind%20OTP%20%7C%20zero%20telemetry-059669?style=flat-square" alt="Zero-Dep | Blind OTP | Zero Telemetry"></a>
@@ -158,19 +158,30 @@ OpenTiara separates **planning**, **blind credential/OTP injection**, **cross-de
 
 ## Quickstart
 
-Run the **zero-dependency OpenTiara `v0.3` Human Sidecar & Pocket Inbox** (Node.js 22+ only — zero `node_modules`, zero central server, zero telemetry), or build the companion **pure-Rust `tiara-rs` daemon**:
+Run the **zero-dependency OpenTiara `v0.4` Human Sidecar & Pocket Inbox** (Node.js 22+ only — zero `node_modules`, zero central server, zero telemetry), or install the companion **pure-Rust `tiara-rs` daemon** and **Android Companion APK**:
 
 ```bash
-git clone https://github.com/openkeep/opentiara.git
-cd opentiara
+# 1-line Quickstart (npm / npx — zero external dependencies)
+npx opentiara start --auto-connect --tunnel cloudflare
 
-# 1. Verify security invariants, providers, channels, MCP zero-leak proofs & workflows
+# Or plug directly into Claude Code in 1 line
+claude mcp add opentiara -- npx opentiara mcp --auto-connect
+
+# Pure-Rust daemon (Homebrew) & <100 LOC Rust guard crate (crates.io)
+brew install --formula packaging/homebrew/tiara-rs.rb
+cargo add tiara-guard
+
+# Or run directly from source
+git clone https://github.com/openkeep/opentiara.git && cd opentiara
 npm test && npm run validate
-
-# 2. Start the Pocket Inbox Hub with 1-command 5G QR pairing (via cloudflared)
-#    Add --imessage-otp on macOS to enable scoped chat.db SMS OTP reading
-npm start -- --tunnel cloudflare --imessage-otp
+npm start -- --auto-connect --tunnel cloudflare --imessage-otp
 ```
+
+- **Prebuilt Binaries & Android APK**: Download signed/unsigned `opentiara-android-v*.apk`, static Linux `musl` & macOS `aarch64` `tiara-rs` tarballs, and SLSA provenance (`SHA256SUMS.txt`) from [GitHub Releases](https://github.com/openkeep/opentiara/releases).
+- **Streamable HTTP `/mcp` (Docker / VM / Remote Agents)**: Both the Node.js Hub and Rust `tiara-rs` expose authenticated `POST /mcp` & `DELETE /mcp` (`Mcp-Session-Id`, SSE, and `tiara-e2e-v1`) alongside `stdio` MCP.
+- **Cross-Platform Secret Vaults (`providers/vault-router/`)**: Unified `vault_ref` routing for **macOS Keychain**, **Bitwarden CLI (`bw://`)**, **1Password CLI (`op://`)**, **Linux Secret Service (`secret-service://`)**, and **Windows Credential Manager (`wincred://`)** — always gated behind `PAUSED_FOR_HUMAN` with 0-byte LLM leakage.
+- **Drop-In Agent Integrations (`integrations/`)**: Includes a fail-closed **Claude Code `PreToolUse` safety hook** (`integrations/claude-code/`), a zero-dependency **`browser-use` Python client** (`integrations/browser-use/`), and ready-to-paste configs for Cursor, Freefall, DeskDive, OpenClaw, Playwright MCP, and Kern.
+- **Zero-Flag Chrome `--autoConnect`**: Pass `--auto-connect` (or `OPENTIARA_CHROME_AUTOCONNECT=1`) to discover running local Chromium `DevToolsActivePort` sessions automatically while preserving strict loopback & atomic `location.origin` pinning.
 
 Scan the printed terminal QR code with the **OpenTiara Android Companion (`mobile/android/`)**, **iPhone (Safari PWA)**, or **Android (Chrome PWA)** to open your encrypted **Pocket Inbox** over 5G or Wi-Fi (or run `npm start` for loopback `127.0.0.1:7742` / `--host <100.x.y.z>` with `tailscale serve` HTTPS).
 
@@ -405,8 +416,8 @@ OpenTiara manages active milestones, feature proposals, and contributor tasks di
   - **`v0.1` · Local MVP & Spec** — *Shipped*
   - **`v0.2` · Human Sidecar MCP + 5G Pocket Inbox** — *Shipped*
   - **`v0.3` · Real Providers, Alert Channels, `tiara-rs` & Android Companion** — *Shipped*
-  - **`v0.4` · Portability, Cross-Platform Vaults, Drop-in Integrations & Distribution** — [Active Milestone](https://github.com/openkeep/opentiara/milestones)
-  - **`v0.5` · Native OS Capture, iOS Companion & Multi-Device Mesh** — [Planned Milestone](https://github.com/openkeep/opentiara/milestones)
+  - **`v0.4` · Portability, Cross-Platform Vaults, Drop-in Integrations & Distribution** — *Shipped*
+  - **`v0.5` · Native OS Capture, iOS Companion & Multi-Device Mesh** — [Active Milestone](https://github.com/openkeep/opentiara/milestones)
 - **Jump In by Track**:
   - [`good first issue`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) · [`help wanted`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)
   - [`track:provider`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Aprovider%22) · [`track:channel`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Achannel%22) · [`track:integration`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Aintegration%22) · [`track:distribution`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Adistribution%22) · [`track:core-rust`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Acore-rust%22) · [`track:mobile-android`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Amobile-android%22) · [`track:mobile-ios`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22track%3Amobile-ios%22) · [`security`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22security%22)

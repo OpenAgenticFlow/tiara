@@ -1,8 +1,13 @@
 [package]
 name = "tiara-guard"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 license = "Apache-2.0"
+repository = "https://github.com/openkeep/opentiara"
+documentation = "https://docs.rs/tiara-guard"
+readme = "README.md"
+keywords = ["security", "hitl", "ai-agent", "mcp", "guardrails"]
+categories = ["security", "authentication"]
 description = "Hardcoded <100 LOC HITL, bind-host, CDP loopback, and untrusted output guard for OpenTiara."
 
 [dependencies]

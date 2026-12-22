@@ -1,15 +1,50 @@
 {
   "name": "opentiara",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Open-source Human Sidecar (MCP) for Computer-Use and Coding Agents — Zero-Knowledge Blind SMS OTP, 5-second Mobile Live Takeover, and hardcoded PAUSED_FOR_HUMAN.",
   "type": "module",
   "license": "Apache-2.0",
+  "homepage": "https://github.com/openkeep/opentiara#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openkeep/opentiara.git"
+  },
+  "bugs": {
+    "url": "https://github.com/openkeep/opentiara/issues"
+  },
+  "keywords": [
+    "mcp",
+    "ai-agents",
+    "computer-use",
+    "hitl",
+    "human-in-the-loop",
+    "blind-otp",
+    "zero-knowledge",
+    "chrome-devtools",
+    "security",
+    "opentiara"
+  ],
   "engines": {
     "node": ">=22.0.0"
   },
   "bin": {
     "opentiara": "./src/cli.mjs"
   },
+  "files": [
+    "src/",
+    "providers/",
+    "channels/",
+    "integrations/",
+    "workflows/",
+    "test-harness/",
+    "spec/",
+    "docs/HHP-v0.1.md",
+    "docs/WHAT_LEAVES_YOUR_MACHINE.md",
+    "README.md",
+    "SECURITY.md",
+    "LICENSE",
+    "NOTICE"
+  ],
   "scripts": {
     "start": "node src/cli.mjs start",
     "mcp": "node src/cli.mjs mcp",
