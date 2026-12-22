@@ -46,13 +46,14 @@ OpenTiara is a zero-dependency, local-first **Human Sidecar & MCP server ([`HHP 
 Zero `git clone`, zero `node_modules`, zero mobile app install required (Node.js 22+):
 
 ```bash
-# 1. 30-second guided setup: auto-configures Claude Code / Cursor, prints QR & runs 10s phone test
+# 1. 30s guided setup (auto-wires 9 agents incl. Claude Code, Antigravity & Cursor, prints QR & 10s test)
 npx -y opentiara
 
-# Or try the local 2FA + Passkey/Turnstile + 5s Takeover sandbox (auto-launches isolated Chrome)
-npx -y opentiara harness --launch-chrome
+# Or install via Homebrew Tap (Node CLI + Rust tiara-rs)
+brew tap openkeep/tap && brew install opentiara
 
-# Or attach to Claude Code in 1 line & verify your local environment
+# Or try the local 2FA + Passkey/Turnstile sandbox, wire Claude Code & run doctor
+npx -y opentiara harness --launch-chrome
 claude mcp add opentiara -- npx -y opentiara mcp --auto-connect
 npx -y opentiara doctor
 ```
@@ -60,6 +61,7 @@ npx -y opentiara doctor
 **1-Click IDE & Plugin Install:**
 [<img src="https://img.shields.io/badge/Cursor-Install%20MCP-111827?style=flat-square" alt="Install in Cursor">](cursor://anysphere.cursor-deeplink/mcp/install?name=opentiara&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIm9wZW50aWFyYSIsIm1jcCIsIi0tYXV0by1jb25uZWN0Il19)
 [<img src="https://img.shields.io/badge/VS%20Code-Install%20MCP-007ACC?style=flat-square" alt="Install in VS Code">](https://insiders.vscode.dev/redirect/mcp/install?name=opentiara&config=%7B%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22opentiara%22%2C%22mcp%22%2C%22--auto-connect%22%5D%7D)
+· **Homebrew**: `brew install openkeep/tap/opentiara`
 · **Claude Code Plugin**: `/plugin marketplace add openkeep/opentiara` → `/plugin install opentiara@openkeep`
 · **MCP Registry**: [`io.github.openkeep/opentiara`](server.json)
 
@@ -104,9 +106,9 @@ Full guide: [`docs/MOBILE_ONBOARDING.md`](docs/MOBILE_ONBOARDING.md).
 
 Modern sites rarely stop at a 6-digit SMS code. OpenTiara handles the gates that break headless browser agents:
 
-- **Passkeys, Cloudflare Turnstile & App-Push (간편인증)** — Reuse your logged-in **isolated local Chrome session** (`--launch-chrome` / `--auto-connect`) and clear human gates in **5 seconds** via scoped **Live Touch Takeover** (`tiara_request_takeover`) from your phone. Cookies and Passkey assertions never leave your machine ([`workflows/passkey-turnstile-takeover.yaml`](workflows/passkey-turnstile-takeover.yaml)).
+- **Passkeys, Turnstile & Drag/Swipe Live Takeover** — Reuse your isolated local Chrome (`--launch-chrome` / `--auto-connect`) or the zero-CDP **Chrome MV3 Extension** ([`extensions/chrome/`](extensions/chrome/README.md), `opentiara extension manifest`) to clear human gates in **5s** via phone tap/drag (`tiara_request_takeover`, `/frame`) with cookies kept local ([`workflows/passkey-turnstile-takeover.yaml`](workflows/passkey-turnstile-takeover.yaml)).
 - **Zero-Knowledge Blind Vault, TOTP & 2FA** — Inject local credentials (`macOS Keychain`, `Bitwarden`, `1Password`, `Linux Secret Service`, `Windows CredMan`), RFC 6238 Blind TOTP, and origin-pinned SMS OTPs straight into Chrome DOM with **0 plaintext bytes** to LLMs.
-- **Hardcoded `PAUSED_FOR_HUMAN` Brake** — Irreversible actions (`pay`, `transfer`, `checkout`, `delete`, `send_email`, `confirm_booking`, `grant_oauth`) freeze automatically until you tap **Approve** on your phone (`HHP-APPROVE-V1`).
+- **Hardcoded `PAUSED_FOR_HUMAN`, Policy Engine & Audit Chain** — Freeze irreversible actions (`HHP-APPROVE-V1`), enforce declarative [`policy.yaml`](src/core/policy.mjs) rules (`opentiara policy check` — origin blocks, amount-based `critical` elevation, channel escalation), verify exact `approvalDigest` (`tiara_verify_execution`), and audit tamper-evident SHA-256 logs (`opentiara audit verify`).
 
 ---
 
@@ -118,7 +120,7 @@ Modern sites rarely stop at a 6-digit SMS code. OpenTiara handles the gates that
 | **`browser-use` (Python)** | Zero-dep Python 3 client + Blind CDP Proxy (`--cdp-proxy-port 9223`) | [`integrations/browser-use/`](integrations/browser-use/README.md) |
 | **Playwright MCP** | Side-by-side MCP sharing isolated local Chrome CDP | [`integrations/playwright-mcp/`](integrations/playwright-mcp/README.md) |
 
-Also works with **Cursor, Windsurf, OpenClaw, Docker/VM agents (`POST /mcp`), and Ollama** — see [`integrations/README.md`](integrations/README.md) and [`docs/COMPARISON.md`](docs/COMPARISON.md).
+Also auto-wires **Antigravity, Cursor, VS Code, Windsurf, Codex CLI, Gemini CLI, Docker/VM (`POST /mcp`) & Ollama** (`opentiara connect --all`) — see [`integrations/README.md`](integrations/README.md) and [`docs/COMPARISON.md`](docs/COMPARISON.md).
 
 ---
 
