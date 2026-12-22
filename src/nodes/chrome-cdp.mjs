@@ -876,10 +876,11 @@ export class ChromeCdpNode {
     return this.#sendOneShotCommand(safeWsUrl, method, params);
   }
 
-  async captureScreenshot(wsUrl) {
+  async captureScreenshot(wsUrl, { quality = 72 } = {}) {
+    const safeQuality = Math.max(25, Math.min(95, Math.round(Number(quality) || 72)));
     const result = await this.sendCommand(wsUrl, "Page.captureScreenshot", {
       format: "jpeg",
-      quality: 72,
+      quality: safeQuality,
     });
     return `data:image/jpeg;base64,${result.data}`;
   }

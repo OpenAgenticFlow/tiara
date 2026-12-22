@@ -119,6 +119,27 @@ export class HandoffQueue extends EventTarget {
     return { contentType, buffer };
   }
 
+  /**
+   * Captures a fresh binary frame directly for adaptive 10-15fps streaming during
+   * active LIVE_TAKEOVER, falling back to the cached viewport snapshot otherwise.
+   */
+  async captureTicketFrameBinary(ticketId, { quality = 62 } = {}) {
+    const ticket = this.#tickets.get(ticketId);
+    if (!ticket) return null;
+    if (ticket.status === "LIVE_TAKEOVER" && ticket.tabWsUrl) {
+      try {
+        const dataUri = await this.#chromeCdpNode.captureScreenshot(ticket.tabWsUrl, { quality });
+        ticket.viewport = dataUri;
+        ticket.updatedAt = new Date().toISOString();
+      } catch {
+        // Fallback to cached frame below on transient CDP capture failure
+      }
+    }
+    const bin = this.getTicketFrameBinary(ticketId);
+    if (!bin) return null;
+    return { ...bin, capturedAtMs: Date.now() };
+  }
+
   getAuditLog() {
     return this.#auditLog;
   }
@@ -1935,6 +1956,7 @@ export class HandoffQueue extends EventTarget {
     ticket.timeline.push(this.#entry("takeover", detail));
     ticket.viewport = await this.#captureViewport(ticket, "clinic_takeover", detail);
     this.#emit("update", ticket);
+    this.dispatchEvent(new CustomEvent("frame", { detail: { ticketId: ticket.id } }));
 
     return this.getTicket(ticketId);
   }

@@ -1251,7 +1251,9 @@ npx -y opentiara doctor</pre>
         for (const ticket of visibleTickets) {
           if (ticket.status === "LIVE_TAKEOVER") {
             const img = inboxListEl.querySelector(`img[data-h-viewport="${CSS.escape(ticket.id)}"]`);
-            if (img && ticket.viewport && img.src !== ticket.viewport) img.src = ticket.viewport;
+            if (img && img.dataset.streaming !== "1" && ticket.viewport && img.src !== ticket.viewport) {
+              img.src = ticket.viewport;
+            }
             const countEl = inboxListEl.querySelector(`[data-h-actions-count="${CSS.escape(ticket.id)}"]`);
             if (countEl) countEl.textContent = String(ticket.actionsPerformed || 0);
           }
@@ -1330,7 +1332,7 @@ npx -y opentiara doctor</pre>
             </div>
             <h3 class="ticket-title">${escapeHtml(humanizeTicketSummary(ticket))}</h3>
             <p style="margin:0;font-size:12px;color:var(--muted);">Tap directly on the live Chrome mirror below, type if needed, then tap <strong>Hand Back to Agent</strong>.</p>
-            ${isSafeViewportUri(ticket.viewport) ? `<div class="viewport-stage takeover-active" style="min-height:0;"><img data-h-viewport="${escapeHtml(ticket.id)}" src="${escapeHtml(ticket.viewport)}" alt="Live Takeover Mirror" /></div>` : ""}
+            <div class="viewport-stage takeover-active" style="min-height:0;"><img data-h-viewport="${escapeHtml(ticket.id)}" data-streaming="1" data-fallback-src="${isSafeViewportUri(ticket.viewport) ? escapeHtml(ticket.viewport) : ""}" src="/api/handoffs/${encodeURIComponent(ticket.id)}/stream?fps=12" alt="Live Takeover Mirror" /></div>
             <div class="action-bar">
               <input class="text-input" id="type-${ticket.id}" type="text" placeholder="Type text to focused input..." />
               <button class="btn btn-sm btn-primary" data-h-type="${ticket.id}" type="button">Type</button>
@@ -1479,6 +1481,15 @@ npx -y opentiara doctor</pre>
         };
       }
       for (const img of root.querySelectorAll("[data-h-viewport]")) {
+        img.onerror = () => {
+          if (img.dataset.streaming === "1") {
+            img.dataset.streaming = "0";
+            const fallback = img.dataset.fallbackSrc || "";
+            if (isSafeViewportUri(fallback)) {
+              img.src = fallback;
+            }
+          }
+        };
         let dragStart = null;
         img.onpointerdown = (event) => {
           const rect = img.getBoundingClientRect();
