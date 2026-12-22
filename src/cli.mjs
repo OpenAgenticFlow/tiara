@@ -4,8 +4,14 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import readline from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { HandoffQueue } from "./core/handoff-queue.mjs";
+import {
+  configureAgentMcp,
+  detectInstalledAgents,
+  openInDefaultBrowser,
+} from "./core/onboarding.mjs";
 import { TiaraOrchestrator } from "./core/orchestrator.mjs";
 import { loadWorkflowsFromDir } from "./core/yaml.mjs";
 import { loadOrCreateVapidKeys } from "./crypto/web-push.mjs";
@@ -59,6 +65,8 @@ function printHelp() {
   console.log(`OpenTiara v0.4 CLI — Open-Source Human Sidecar (MCP) & Pocket Inbox
 
 Usage:
+  opentiara          (30-second interactive setup wizard in a terminal)
+  opentiara setup    [--yes] [--launch-chrome] [--no-tunnel] [--no-open]
   opentiara start    [--launch-chrome] [--auto-connect] [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel cloudflare] [--imessage-otp] [--require-e2e] [--no-qr]
   opentiara mcp      [--launch-chrome] [--auto-connect] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel cloudflare] [--imessage-otp] [--require-e2e] [--no-qr]
   opentiara harness  [--port 7743] [--launch-chrome] [--cdp-port 9222]
@@ -573,15 +581,130 @@ async function cmdMcp(opts) {
   process.on("SIGTERM", () => void cleanup());
 }
 
+async function askYesNo(rl, promptText, defaultYes = true) {
+  if (!rl) return defaultYes;
+  const suffix = defaultYes ? " [Y/n] " : " [y/N] ";
+  const answer = (await rl.question(`${promptText}${suffix}`)).trim().toLowerCase();
+  if (!answer) return defaultYes;
+  return answer === "y" || answer === "yes";
+}
+
+async function cmdSetup(opts) {
+  console.log("\nOpenTiara v0.4 — 30-Second Guided Setup");
+  console.log('("AI handles 90%. Your phone handles the last 10%.")\n');
+
+  const interactive = !opts.yes && Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  const rl = interactive
+    ? readline.createInterface({ input: process.stdin, output: process.stdout })
+    : null;
+
+  let launchChrome = Boolean(opts["launch-chrome"]);
+  let useCloudflare = false;
+
+  try {
+    // Step 1/3: Detect and optionally register MCP in Claude Code / Cursor
+    const agents = detectInstalledAgents();
+    const detected = agents.filter((a) => a.detected);
+    console.log("Step 1/3 · AI Agent Detection");
+    if (detected.length > 0) {
+      for (const agent of detected) {
+        const shouldConfig = await askYesNo(
+          rl,
+          `  Detected ${agent.name}. Auto-register OpenTiara MCP now?`,
+          true,
+        );
+        if (shouldConfig) {
+          try {
+            const res = configureAgentMcp(agent.id);
+            console.log(
+              `  ✓ ${agent.name}: ${res.alreadyConfigured ? "already configured" : `configured (${res.configPath})`}`,
+            );
+          } catch (err) {
+            console.log(`  ! ${agent.name} skipped: ${err.message}`);
+          }
+        }
+      }
+    } else {
+      console.log("  No Claude Code or Cursor config detected yet.");
+      console.log("  You can plug in anytime: claude mcp add opentiara -- npx -y opentiara mcp --auto-connect");
+    }
+
+    // Step 2/3: Chrome CDP & 5G Cloudflare Quick Tunnel
+    console.log("\nStep 2/3 · Chrome CDP & 5G Phone Pairing");
+    const cdpUrl = String(opts["cdp-url"] || process.env.OPENTIARA_CDP_URL || "http://127.0.0.1:9222");
+    const probe = await new ChromeCdpNode({ cdpUrl, autoConnect: true }).probe();
+    if (probe.connected) {
+      console.log(`  ✓ Chrome CDP detected (${probe.tabs.length} tab(s) @ ${probe.cdpUrl})`);
+    } else if (!launchChrome && findLocalChromeBinary()) {
+      launchChrome = await askYesNo(
+        rl,
+        "  No Chrome CDP detected. Launch an isolated loopback Chrome profile now?",
+        true,
+      );
+    }
+
+    if (!opts["no-tunnel"] && hasCliBinary("cloudflared")) {
+      useCloudflare = await askYesNo(
+        rl,
+        "  cloudflared detected. Start a 5G Cloudflare Quick Tunnel for away-from-desk phone pairing?",
+        true,
+      );
+    } else if (!opts["no-tunnel"]) {
+      console.log("  Tip: Install `cloudflared` (or `tailscale`) for away-from-desk 5G phone access.");
+    }
+  } finally {
+    rl?.close();
+  }
+
+  // Step 3/3: Boot Hub with VAPID Web Push, print QR & open 10-second handshake UI
+  console.log("\nStep 3/3 · Launching Pocket Inbox & 10-Second Phone Handshake...");
+  const hub = await bootHub({
+    host: String(opts.host || process.env.OPENTIARA_HOST || "127.0.0.1"),
+    port: Number(opts.port ?? process.env.OPENTIARA_PORT ?? 7742),
+    cdpUrl: String(opts["cdp-url"] || process.env.OPENTIARA_CDP_URL || "http://127.0.0.1:9222"),
+    autoConnect: true,
+    launchChrome,
+    tunnel: useCloudflare ? "cloudflare" : null,
+    imessageOtp: Boolean(opts["imessage-otp"] || process.env.OPENTIARA_IMESSAGE_OTP === "1"),
+    persistRuntime: true,
+    showQr: !opts["no-qr"],
+    log: console.log,
+  });
+
+  const onboardingUrl = `${hub.localBaseUrl}/?pair=${hub.token}#onboarding`;
+  if (!opts["no-open"]) {
+    try {
+      openInDefaultBrowser(onboardingUrl);
+      console.log(`Opened desktop onboarding & 10s phone test in your browser: ${hub.localBaseUrl}/#onboarding`);
+    } catch {
+      // headless / non-desktop environment
+    }
+  }
+
+  console.log("\nNext: Scan the QR code above on your phone -> tap Enable Lock-Screen Push -> run the 10s Test Approval.");
+  console.log("Press Ctrl+C to shut down cleanly.\n");
+
+  const shutdown = async () => {
+    await hub.stop();
+    process.exit(0);
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+}
+
 async function main() {
-  const args = parseArgs(process.argv.slice(2));
+  const rawArgv = process.argv.slice(2);
+  const args = parseArgs(rawArgv);
   if (args.help) {
     printHelp();
     return;
   }
 
-  const command = args._[0] || "start";
-  if (command === "validate") {
+  const isBareTty = rawArgv.length === 0 && Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  const command = args._[0] || (isBareTty ? "setup" : "start");
+  if (command === "setup" || command === "init") {
+    await cmdSetup(args);
+  } else if (command === "validate") {
     await cmdValidate();
   } else if (command === "cdp-tabs") {
     await cmdCdpTabs(
