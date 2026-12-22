@@ -12,6 +12,7 @@ const SCENE_URLS = {
   pdf_upload: "https://portal.resident.example/documents/upload",
   budget_gmail: "https://mail.google.com/mail/u/0/#compose",
   clinic_takeover: "https://citycare.clinic.example/booking/select-slot",
+  passkey_turnstile: "https://account.cloud.example/verify-human",
 };
 
 const CLINIC_SLOTS = [
@@ -58,6 +59,8 @@ export class SimulatorNode {
         (slot) => nx >= slot.xMin && nx <= slot.xMax && ny >= slot.yMin && ny <= slot.yMax,
       );
       label = hit ? hit.label : "Thu 10:30 AM";
+    } else if (scene === "passkey_turnstile") {
+      label = "Verify Human (Turnstile / Passkey)";
     }
 
     return {
@@ -280,6 +283,29 @@ export class SimulatorNode {
         <text x="442" y="334" font-size="11" font-weight="600" font-family="ui-monospace, Menlo, monospace" fill="#151513">📎 March_Budget.pdf (Attached)</text>
         <rect x="430" y="352" width="166" height="34" rx="9" fill="#141413"/>
         <text x="513" y="373" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Send Email</text>
+        ${hitlBanner}
+      `;
+    }
+
+    if (scene === "passkey_turnstile") {
+      const verified = Boolean(selectedSlot);
+      return `
+        <text x="56" y="132" font-size="11" font-weight="700" font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#6B665D" letter-spacing="1">LOCAL CHROME SESSION + 5S LIVE TOUCH TAKEOVER</text>
+        <text x="56" y="160" font-size="21" font-weight="700" fill="#151513">Passkey, Cloudflare Turnstile &amp; App-Push Gate</text>
+
+        <rect x="56" y="182" width="848" height="214" rx="14" fill="#FFFFFF" stroke="${verified ? "#BBF7D0" : "#F3D39C"}" stroke-width="1.5"/>
+        <text x="84" y="216" font-size="14" font-weight="700" fill="#151513">Why 5s Live Takeover beats brittle bypass hacks</text>
+        <text x="84" y="240" font-size="12.5" fill="#6B665D">Logged-in Chrome profile reused locally. Complete Turnstile, WebAuthn Passkey, or bank App-Push on your phone mirror.</text>
+
+        <rect x="84" y="264" width="380" height="74" rx="12" fill="${verified ? "#ECFDF3" : "#FEF8EC"}" stroke="${verified ? "#15803D" : "#D97706"}" stroke-width="1.8"/>
+        <rect x="106" y="287" width="28" height="28" rx="6" fill="${verified ? "#15803D" : "#FFFFFF"}" stroke="${verified ? "#15803D" : "#D97706"}" stroke-width="2"/>
+        <text x="120" y="306" font-size="15" font-weight="800" fill="#FFFFFF" text-anchor="middle">${verified ? "✓" : ""}</text>
+        <text x="150" y="298" font-size="13.5" font-weight="700" fill="#151513">${verified ? "Human Verified" : "Verify you are human"}</text>
+        <text x="150" y="318" font-size="11" font-family="ui-monospace, Menlo, monospace" fill="${verified ? "#15803D" : "#B45309"}">${verified ? "Session token issued · Hand back to agent" : "Turnstile · Passkey · App-Push (Tap from phone)"}</text>
+
+        <rect x="488" y="264" width="388" height="74" rx="12" fill="#FAF8F4" stroke="#E2DDD3"/>
+        <text x="508" y="295" font-size="12.5" font-weight="700" fill="#151513">Zero-Leak Guarantee</text>
+        <text x="508" y="317" font-size="11.5" fill="#6B665D">Cookies, Passkey assertions &amp; session stay inside local Chrome.</text>
         ${hitlBanner}
       `;
     }

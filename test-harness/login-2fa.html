@@ -281,11 +281,15 @@
 
     <section class="card">
       <div class="card-head">
-        <span class="step-badge">Step 3 · Concierge &amp; Check-In Window</span>
+        <span class="step-badge">Step 3 · Passkey, Turnstile, App-Push &amp; Live Pick</span>
         <span class="shield-tag amber">5s Live Touch Takeover</span>
       </div>
-      <h2>Select Preferred Arrival / Clinic Slot</h2>
-      <p>Tap a time slot directly from your phone during <code>tiara_request_takeover</code> and add an optional note.</p>
+      <h2>Human Verification &amp; Arrival Slot</h2>
+      <p>Solve Cloudflare Turnstile, Passkey / App-Push (간편인증), or tap a slot directly from your phone during <code>tiara_request_takeover</code>.</p>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <button class="btn" id="humanCheckBtn" type="button" style="background:var(--amber-ink);">Verify you are human (Turnstile / Passkey)</button>
+        <div class="status" id="humanCheckStatus" style="flex:1;min-width:220px;">Human gate: Waiting for 5s Live Touch Takeover</div>
+      </div>
       <div class="slots">
         <button class="slot" type="button" data-slot="Thu 10:30 AM">Thu 10:30 AM</button>
         <button class="slot" type="button" data-slot="Thu 2:00 PM">Thu 2:00 PM</button>
@@ -334,6 +338,15 @@
         otpStatus.className = "status";
         otpStatus.textContent = "Status: Waiting for 4–8 digit code";
       }
+    });
+
+    const humanCheckBtn = document.getElementById("humanCheckBtn");
+    const humanCheckStatus = document.getElementById("humanCheckStatus");
+    humanCheckBtn.addEventListener("click", () => {
+      humanCheckStatus.className = "status ok";
+      humanCheckStatus.textContent = "Verified via 5s Live Touch Takeover (session pinned locally)";
+      humanCheckBtn.textContent = "✓ Human Verified";
+      humanCheckBtn.style.background = "var(--emerald)";
     });
 
     const slotStatus = document.getElementById("slotStatus");

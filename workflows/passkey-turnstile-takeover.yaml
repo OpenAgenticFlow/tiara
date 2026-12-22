@@ -1,0 +1,42 @@
+api_version: "opentiara/v0.1"
+kind: "CrossDeviceWorkflow"
+metadata:
+  id: "passkey-turnstile-takeover"
+  name: "05 · Passkey, Turnstile & App-Push Auth (Live Takeover)"
+  scene: "passkey_turnstile"
+  summary: "Reuse an authenticated local Chrome profile, hand off Passkey / Cloudflare Turnstile / App-Push (간편인증) via 5-second Live Touch Takeover, then confirm in PAUSED_FOR_HUMAN."
+remote_control:
+  transport: "tailscale"
+  stream_screenshots: true
+  pocket_notifications: true
+nodes:
+  browser:
+    engine: "chrome_cdp"
+    profile: "work-automation-isolated"
+auth_bridge:
+  credential_store: "os_keychain"
+  blind_otp: true
+  expose_secrets_to_llm: false
+  otp_origin_allowlist:
+    - "https://account.cloud.example"
+hitl_guard:
+  enforce_core_hitl: true
+  pause_state: "PAUSED_FOR_HUMAN"
+  blocked_action_patterns:
+    - "(?i)\\b(pay|wire|transfer|checkout|delete|submit_final|grant_oauth)\\b"
+steps:
+  - id: "reuse-chrome-session"
+    type: "browser"
+    title: "Reuse logged-in local Chrome profile on account portal"
+    origin: "https://account.cloud.example"
+    observation: "Existing Chrome session detected. Portal triggered Cloudflare Turnstile + Passkey / App-Push verification."
+  - id: "takeover-human-gate"
+    type: "takeover"
+    title: "5s Live Touch Takeover: complete Turnstile, Passkey, or App-Push check"
+    origin: "https://account.cloud.example"
+    prompt: "Complete Cloudflare Turnstile, Passkey (Face ID / Touch ID), or App-Push verification via mirrored Chrome and tap Hand Back"
+  - id: "submit-account-action"
+    type: "hitl_action"
+    action: "submit_final"
+    title: "Confirm Final Account Submission"
+    origin: "https://account.cloud.example"

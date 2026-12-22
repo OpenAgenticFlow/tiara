@@ -8,9 +8,9 @@ import { loadWorkflowsFromDir, parseYaml, validateWorkflow } from "../src/core/y
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKFLOWS_DIR = path.resolve(__dirname, "../workflows");
 
-test("all 4 real-life workflows under workflows/ load and satisfy SECURITY.md invariants", () => {
+test("all 5 real-life workflows under workflows/ load and satisfy SECURITY.md invariants", () => {
   const workflows = loadWorkflowsFromDir(WORKFLOWS_DIR);
-  assert.equal(workflows.length, 4);
+  assert.equal(workflows.length, 5);
 
   const ids = workflows.map((w) => w.metadata.id);
   assert.deepEqual(ids.sort(), [
@@ -18,6 +18,7 @@ test("all 4 real-life workflows under workflows/ load and satisfy SECURITY.md in
     "clinic-live-takeover",
     "home-macbook-pdf-upload",
     "hotel-rebooking-otp",
+    "passkey-turnstile-takeover",
   ]);
 });
 

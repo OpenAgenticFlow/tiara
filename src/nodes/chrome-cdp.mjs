@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -183,6 +184,155 @@ export function discoverLocalChromeCdp({
   }
 
   return null;
+}
+
+/**
+ * Finds a local Chromium-based browser binary across macOS, Linux, and Windows
+ * without hardcoded user-specific paths.
+ */
+export function findLocalChromeBinary({
+  platform = process.platform,
+  env = process.env,
+  existsSync = fs.existsSync,
+} = {}) {
+  const candidates = [];
+
+  if (env?.OPENTIARA_CHROME_BIN) {
+    candidates.push(env.OPENTIARA_CHROME_BIN);
+  }
+
+  if (platform === "darwin") {
+    candidates.push(
+      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
+      "/Applications/Chromium.app/Contents/MacOS/Chromium",
+      "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+      "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    );
+  } else if (platform === "win32") {
+    const roots = [env?.PROGRAMFILES, env?.["PROGRAMFILES(X86)"], env?.LOCALAPPDATA].filter(Boolean);
+    for (const root of roots) {
+      candidates.push(
+        path.join(root, "Google", "Chrome", "Application", "chrome.exe"),
+        path.join(root, "Chromium", "Application", "chrome.exe"),
+        path.join(root, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+        path.join(root, "Microsoft", "Edge", "Application", "msedge.exe"),
+      );
+    }
+  } else {
+    candidates.push(
+      "/usr/bin/google-chrome",
+      "/usr/bin/google-chrome-stable",
+      "/usr/bin/chromium",
+      "/usr/bin/chromium-browser",
+      "/usr/bin/brave-browser",
+      "/usr/bin/microsoft-edge",
+      "/snap/bin/chromium",
+    );
+  }
+
+  for (const bin of candidates) {
+    try {
+      if (typeof bin === "string" && bin.trim() && existsSync(bin)) {
+        return bin;
+      }
+    } catch {
+      // ignore stat errors
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Builds strictly loopback-bound Chrome launch arguments for an isolated
+ * OpenTiara profile so users never need to restart their main browser manually.
+ */
+export function buildIsolatedChromeArgs({
+  port = 9222,
+  userDataDir = path.join(os.homedir(), ".opentiara-chrome-profile"),
+  url = null,
+} = {}) {
+  const parsedPort = Number(port);
+  if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+    throw new SecurityInvariantError(`Invalid Chrome CDP port: ${port}`, {
+      code: "INVALID_CDP_PORT",
+      statusCode: 400,
+    });
+  }
+  if (typeof userDataDir !== "string" || userDataDir.trim().length === 0) {
+    throw new SecurityInvariantError("Isolated Chrome userDataDir is required.", {
+      code: "INVALID_CDP_PROFILE",
+      statusCode: 400,
+    });
+  }
+
+  const args = [
+    "--remote-debugging-address=127.0.0.1",
+    `--remote-debugging-port=${parsedPort}`,
+    `--user-data-dir=${userDataDir}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+  ];
+  if (typeof url === "string" && url.trim()) {
+    args.push(url.trim());
+  }
+  return args;
+}
+
+/**
+ * Launches a detached isolated Chromium instance bound strictly to 127.0.0.1
+ * and polls `/json/version` until CDP is ready.
+ */
+export async function launchIsolatedChrome({
+  port = 9222,
+  userDataDir = path.join(os.homedir(), ".opentiara-chrome-profile"),
+  url = null,
+  waitMs = 6000,
+  binaryPath = null,
+  platform = process.platform,
+  env = process.env,
+  spawnFn = spawn,
+} = {}) {
+  const bin = binaryPath || findLocalChromeBinary({ platform, env });
+  if (!bin) {
+    throw new Error(
+      "No local Chrome/Chromium binary found. Install Chrome or set OPENTIARA_CHROME_BIN.",
+    );
+  }
+
+  const args = buildIsolatedChromeArgs({ port, userDataDir, url });
+  fs.mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
+
+  const child = spawnFn(bin, args, { detached: true, stdio: "ignore" });
+  child.unref?.();
+
+  const cdpUrl = assertLoopbackCdpUrl(`http://127.0.0.1:${port}`);
+  const deadline = Date.now() + Math.max(0, Number(waitMs) || 0);
+  let ready = false;
+
+  while (Date.now() <= deadline) {
+    try {
+      const res = await fetch(`${cdpUrl}/json/version`, { signal: AbortSignal.timeout(600) });
+      if (res.ok) {
+        ready = true;
+        break;
+      }
+    } catch {
+      // retry until deadline
+    }
+    if (Date.now() + 200 > deadline) break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+
+  return {
+    launched: true,
+    ready,
+    pid: child.pid ?? null,
+    binaryPath: bin,
+    cdpUrl,
+    userDataDir,
+  };
 }
 
 /**

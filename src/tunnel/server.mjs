@@ -829,7 +829,7 @@ export function createTiaraServer({
           return sendJson(res, 200, receipt);
         }
 
-        // HHP v0.1 Multi-Agent Handoff routes
+        // HHP v1.0 Multi-Agent Handoff routes
         if (req.method === "GET" && pathname === "/api/handoffs") {
           return sendJson(res, 200, { handoffs: activeHandoffQueue.listTickets() });
         }
