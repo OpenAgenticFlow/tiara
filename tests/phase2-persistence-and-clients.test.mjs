@@ -209,17 +209,27 @@ test("Tailscale Serve and Named Cloudflare Tunnel enforce HTTPS and pass TUNNEL_
 test("detectInstalledAgents detects all 8 AI agents and configureAgentMcp writes JSON (mcpServers/servers) and TOML safely", () => {
   const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "opentiara-agents-"));
   try {
-    // Verify all 8 agent IDs are detected when dirs exist
+    // Verify all 9 agent IDs are detected when dirs exist
     const allDetected = detectInstalledAgents({
       homeDir: "/virtual-home",
       platform: "darwin",
       existsSync: () => true,
       spawnSyncFn: () => ({ status: 0 }),
     });
-    assert.equal(allDetected.length, 8);
+    assert.equal(allDetected.length, 9);
     assert.deepEqual(
       allDetected.map((a) => a.id),
-      ["claude-code", "claude-desktop", "cursor", "vscode", "windsurf", "codex", "cline", "gemini-cli"],
+      [
+        "claude-code",
+        "claude-desktop",
+        "cursor",
+        "vscode",
+        "windsurf",
+        "codex",
+        "cline",
+        "gemini-cli",
+        "antigravity",
+      ],
     );
     assert.ok(allDetected.every((a) => a.detected));
 
@@ -230,8 +240,8 @@ test("detectInstalledAgents detects all 8 AI agents and configureAgentMcp writes
     assert.equal(vsJson.servers.opentiara.type, "stdio");
     assert.equal(vsJson.servers.opentiara.command, "npx");
 
-    // Configure Claude Desktop, Windsurf, Cline, Gemini CLI
-    for (const id of ["claude-desktop", "windsurf", "cline", "gemini-cli"]) {
+    // Configure Claude Desktop, Windsurf, Cline, Gemini CLI, Antigravity
+    for (const id of ["claude-desktop", "windsurf", "cline", "gemini-cli", "antigravity"]) {
       const r = configureAgentMcp(id, { homeDir: tmpHome, platform: "linux", env: {} });
       assert.equal(r.updated, true, `Expected ${id} to update`);
       const parsed = JSON.parse(fs.readFileSync(r.configPath, "utf8"));
@@ -304,7 +314,7 @@ test("OS background service generators & CLI commands (doctor, connect --list, s
   });
   assert.equal(doctorRes.status, 0, doctorRes.stderr);
   const report = JSON.parse(doctorRes.stdout);
-  assert.equal(report.detectedAgents.length, 8);
+  assert.equal(report.detectedAgents.length, 9);
   assert.equal(typeof report.service.supported, "boolean");
   assert.equal(typeof report.persistence.configExists, "boolean");
 });

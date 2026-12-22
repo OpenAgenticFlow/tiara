@@ -121,18 +121,50 @@ jobs:
           name: opentiara-android-apk
           path: "opentiara-android-*.apk"
 
+  build-python:
+    name: Build Zero-Dep Python SDK (PyPI sdist & wheel)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build Python sdist and wheel
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build sdk/python
+
+      - name: Upload Python SDK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: opentiara-python-sdk
+          path: sdk/python/dist/*
+
   github-release:
     name: Publish GitHub Release & SHA256SUMS
-    needs: [build-rust, build-android]
+    needs: [build-rust, build-android, build-python]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Download all release artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
+
+      - name: Include Homebrew formulas
+        run: |
+          cp packaging/homebrew/opentiara.rb release-assets/opentiara.rb
+          cp packaging/homebrew/tiara-rs.rb release-assets/tiara-rs.rb
 
       - name: Generate SHA256SUMS.txt
         working-directory: release-assets
@@ -208,3 +240,33 @@ jobs:
             exit 0
           fi
           cargo publish --manifest-path tiara-rs/crates/tiara-guard/Cargo.toml
+
+  publish-pypi:
+    name: Publish opentiara Python SDK to PyPI (optional, secret-gated)
+    needs: [github-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download Python SDK artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: opentiara-python-sdk
+          path: dist
+
+      - name: Publish to PyPI when PYPI_API_TOKEN is configured
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        run: |
+          if [ -z "$TWINE_PASSWORD" ]; then
+            echo "PYPI_API_TOKEN secret not set; skipping PyPI publish."
+            exit 0
+          fi
+          python -m pip install --upgrade twine
+          python -m twine upload --non-interactive dist/*

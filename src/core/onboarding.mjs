@@ -54,6 +54,8 @@ function resolveAgentPaths({ homeDir = os.homedir(), platform = process.platform
     ),
     geminiDir: path.join(homeDir, ".gemini"),
     geminiConfig: path.join(homeDir, ".gemini", "settings.json"),
+    antigravityDir: path.join(homeDir, ".gemini", "config"),
+    antigravityConfig: path.join(homeDir, ".gemini", "config", "mcp_config.json"),
   };
 }
 
@@ -139,6 +141,14 @@ export function detectInstalledAgents({
       detected: geminiCli || safeExists(paths.geminiDir),
       cliAvailable: geminiCli,
       configPath: paths.geminiConfig,
+    },
+    {
+      id: "antigravity",
+      name: "Antigravity",
+      format: "json",
+      detected: safeExists(paths.antigravityConfig) || safeExists(paths.antigravityDir),
+      cliAvailable: false,
+      configPath: paths.antigravityConfig,
     },
   ];
 }
@@ -334,6 +344,9 @@ export function configureAgentMcp(
   }
   if (agentId === "gemini-cli") {
     return upsertMcpServerConfig(paths.geminiConfig);
+  }
+  if (agentId === "antigravity") {
+    return upsertMcpServerConfig(paths.antigravityConfig);
   }
   throw new Error(`Unsupported agentId for auto-configuration: ${agentId}`);
 }

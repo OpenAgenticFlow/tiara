@@ -93,7 +93,7 @@ Start in **under 30 seconds** with your phone browser, or install the redesigned
 | Tier | Channel | Setup | Best For |
 | :---: | :--- | :--- | :--- |
 | **1 (Default)** | **Phone Browser PWA + Web Push** | Scan QR → tap **Enable Lock-Screen Push** (zero-dep VAPID) | **Zero app install** — lock-screen wakeup, 5s Live Takeover, 1-tap `PAUSED_FOR_HUMAN` |
-| **2 (Optional)** | **`ntfy` / Telegram** | Set `OPENTIARA_NTFY_TOPIC` or `OPENTIARA_TELEGRAM_BOT_TOKEN` | Instant push alerts + HMAC-signed remote Approve/Reject |
+| **2 (Optional)** | **`ntfy` / Telegram / Slack / Discord** | Set `OPENTIARA_NTFY_TOPIC`, Telegram, Slack, or Discord env vars | Instant push alerts + signed remote Approve/Reject |
 | **3 (Native)** | **Android Companion APK / iOS** | [`mobile/android/`](mobile/android/README.md) (3.4 MB Compose) or [`mobile/ios/`](mobile/ios/) | Background SMS/Notification Blind-OTP, Interactive Demo, Biometrics & Dynamic Island |
 
 Full guide: [`docs/MOBILE_ONBOARDING.md`](docs/MOBILE_ONBOARDING.md).
@@ -105,7 +105,7 @@ Full guide: [`docs/MOBILE_ONBOARDING.md`](docs/MOBILE_ONBOARDING.md).
 Modern sites rarely stop at a 6-digit SMS code. OpenTiara handles the gates that break headless browser agents:
 
 - **Passkeys, Cloudflare Turnstile & App-Push (간편인증)** — Reuse your logged-in **isolated local Chrome session** (`--launch-chrome` / `--auto-connect`) and clear human gates in **5 seconds** via scoped **Live Touch Takeover** (`tiara_request_takeover`) from your phone. Cookies and Passkey assertions never leave your machine ([`workflows/passkey-turnstile-takeover.yaml`](workflows/passkey-turnstile-takeover.yaml)).
-- **Zero-Knowledge Blind Vault & 2FA** — Inject local credentials (`macOS Keychain`, `Bitwarden`, `1Password`, `Linux Secret Service`, `Windows CredMan`) and origin-pinned SMS/Notification OTPs straight into Chrome DOM with **0 plaintext bytes** in LLM prompts, MCP `stdout`, or SSE logs.
+- **Zero-Knowledge Blind Vault, TOTP & 2FA** — Inject local credentials (`macOS Keychain`, `Bitwarden`, `1Password`, `Linux Secret Service`, `Windows CredMan`), RFC 6238 Blind TOTP, and origin-pinned SMS OTPs straight into Chrome DOM with **0 plaintext bytes** to LLMs.
 - **Hardcoded `PAUSED_FOR_HUMAN` Brake** — Irreversible actions (`pay`, `transfer`, `checkout`, `delete`, `send_email`, `confirm_booking`, `grant_oauth`) freeze automatically until you tap **Approve** on your phone (`HHP-APPROVE-V1`).
 
 ---
