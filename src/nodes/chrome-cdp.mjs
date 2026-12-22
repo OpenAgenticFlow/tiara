@@ -211,13 +211,18 @@ export function findLocalChromeBinary({
       "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
     );
   } else if (platform === "win32") {
-    const roots = [env?.PROGRAMFILES, env?.["PROGRAMFILES(X86)"], env?.LOCALAPPDATA].filter(Boolean);
+    const rawRoots = [
+      env?.PROGRAMFILES || env?.ProgramFiles,
+      env?.["PROGRAMFILES(X86)"] || env?.["ProgramFiles(x86)"],
+      env?.LOCALAPPDATA || env?.LocalAppData,
+    ].filter(Boolean);
+    const roots = Array.from(new Set(rawRoots));
     for (const root of roots) {
       candidates.push(
-        path.join(root, "Google", "Chrome", "Application", "chrome.exe"),
-        path.join(root, "Chromium", "Application", "chrome.exe"),
-        path.join(root, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
-        path.join(root, "Microsoft", "Edge", "Application", "msedge.exe"),
+        path.win32.join(root, "Google", "Chrome", "Application", "chrome.exe"),
+        path.win32.join(root, "Chromium", "Application", "chrome.exe"),
+        path.win32.join(root, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+        path.win32.join(root, "Microsoft", "Edge", "Application", "msedge.exe"),
       );
     }
   } else {

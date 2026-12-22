@@ -174,3 +174,101 @@ test("opentiara doctor --leak-check --json verifies 0 canary secret bytes across
     fs.rmSync(tmpHome, { recursive: true, force: true });
   }
 });
+
+test("opentiara completion generates valid zsh, bash, fish & powershell scripts and rejects unknown shells", () => {
+  for (const [shell, expectedSnippet] of [
+    ["zsh", "#compdef opentiara"],
+    ["bash", "complete -F _opentiara_completions opentiara"],
+    ["fish", "complete -c opentiara"],
+    ["powershell", "Register-ArgumentCompleter -Native -CommandName opentiara"],
+  ]) {
+    const res = spawnSync(process.execPath, [CLI_PATH, "completion", shell], { encoding: "utf8" });
+    assert.equal(res.status, 0, res.stderr);
+    assert.ok(res.stdout.includes(expectedSnippet), `${shell} completion missing expected header`);
+    assert.ok(res.stdout.includes("doctor"));
+    assert.ok(res.stdout.includes("native-host"));
+    assert.ok(res.stdout.includes(shell === "fish" ? '-l "leak-check"' : "--leak-check"));
+    assert.ok(res.stdout.includes(shell === "fish" ? '-l "cdp-proxy-port"' : "--cdp-proxy-port"));
+    assert.ok(res.stdout.includes("completion"));
+
+    if (shell === "bash") {
+      const bashCheck = spawnSync("bash", ["-n"], { input: res.stdout, encoding: "utf8" });
+      if (!bashCheck.error) {
+        assert.equal(bashCheck.status, 0, `bash -n failed: ${bashCheck.stderr}`);
+      }
+    }
+  }
+
+  const invalid = spawnSync(process.execPath, [CLI_PATH, "completion", "tcsh"], { encoding: "utf8" });
+  assert.notEqual(invalid.status, 0);
+  assert.ok(invalid.stderr.includes("Unsupported shell"));
+});
+
+test("Windows PowerShell DX: Chrome/Edge binary discovery, spaced userDataDir args & doctor --json", () => {
+  // Mixed-case PowerShell env keys (ProgramFiles, ProgramFiles(x86), LocalAppData)
+  const edgeWin = findLocalChromeBinary({
+    platform: "win32",
+    env: {
+      ProgramFiles: "C:\\Program Files",
+      "ProgramFiles(x86)": "C:\\Program Files (x86)",
+      LocalAppData: "D:\\AppData\\Local",
+    },
+    existsSync: (p) => p === "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+  });
+  assert.equal(edgeWin, "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe");
+
+  const braveWin = findLocalChromeBinary({
+    platform: "win32",
+    env: { LocalAppData: "D:\\AppData\\Local" },
+    existsSync: (p) => p === "D:\\AppData\\Local\\BraveSoftware\\Brave-Browser\\Application\\brave.exe",
+  });
+  assert.equal(braveWin, "D:\\AppData\\Local\\BraveSoftware\\Brave-Browser\\Application\\brave.exe");
+
+  const customWin = findLocalChromeBinary({
+    platform: "win32",
+    env: { OPENTIARA_CHROME_BIN: "D:\\Custom Apps\\Google Chrome\\chrome.exe" },
+    existsSync: (p) => p === "D:\\Custom Apps\\Google Chrome\\chrome.exe",
+  });
+  assert.equal(customWin, "D:\\Custom Apps\\Google Chrome\\chrome.exe");
+
+  // Windows path with spaces preserves exact unquoted argv elements (safe for shell:false)
+  const winArgs = buildIsolatedChromeArgs({
+    port: 9333,
+    userDataDir: "D:\\Profiles\\Dev User\\.opentiara-chrome-profile",
+    url: "http://127.0.0.1:7743",
+  });
+  assert.ok(winArgs.includes("--remote-debugging-address=127.0.0.1"));
+  assert.ok(winArgs.includes("--remote-debugging-port=9333"));
+  assert.ok(winArgs.includes("--user-data-dir=D:\\Profiles\\Dev User\\.opentiara-chrome-profile"));
+  assert.equal(winArgs[winArgs.length - 1], "http://127.0.0.1:7743");
+
+  // Simulated Windows PowerShell env vars produce valid doctor --json with zero leaked tokens
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "opentiara-win-doc-"));
+  try {
+    const res = spawnSync(
+      process.execPath,
+      [CLI_PATH, "doctor", "--cdp-url", "http://127.0.0.1:19238", "--json"],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          HOME: tmpHome,
+          USERPROFILE: tmpHome,
+          LOCALAPPDATA: path.join(tmpHome, "AppData", "Local"),
+          APPDATA: path.join(tmpHome, "AppData", "Roaming"),
+          OPENTIARA_RUNTIME_PATH: path.join(tmpHome, "nonexistent-runtime.json"),
+        },
+      },
+    );
+    assert.equal(res.status, 0, res.stderr);
+    const report = JSON.parse(res.stdout);
+    assert.equal(report.ok, true);
+    assert.equal(report.nodeSupported, true);
+    assert.equal(typeof report.cdp.connected, "boolean");
+    assert.equal(typeof report.devToolsActivePort.found, "boolean");
+    assert.equal(typeof report.tunnels.tailscale, "boolean");
+    assert.equal("token" in report.runningHub, false);
+  } finally {
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
+});

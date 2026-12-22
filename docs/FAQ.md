@@ -45,3 +45,42 @@ Practical answers to the security, 2FA, platform, and first-run questions develo
 2. **Start with one read-only job**: Run a read-only workflow on a live account first (e.g., checking an order status) while keeping refunds, payments, deletes, and account changes behind `PAUSED_FOR_HUMAN`.
 3. **Plant a canary test order**: When testing reporting workflows, use a test order containing a fake customer name/address and verify neither string appears in the agent's final summary.
 4. **Keep the gate narrow to avoid approval fatigue**: Gate only irreversible actions (money movement, deletes, external sends, OAuth grants) and configure `~/.opentiara/policy.yaml` for origin blocks, amount-based `critical` escalation, and `vault_bindings` so you never get trained into mindless click-through.
+
+---
+
+## 5. Windows PowerShell Setup, Chrome Launch & Shell Completions
+
+OpenTiara runs natively on **Windows PowerShell (`pwsh` and Windows PowerShell 5.1)** with Node.js 22+ and zero external runtime dependencies:
+
+```powershell
+# 1. Verify Node.js, Chrome binary discovery, CDP status, and 0-byte canary leak check
+npx -y opentiara doctor --json
+npx -y opentiara doctor --leak-check
+
+# 2. Launch the 2FA/Turnstile sandbox in an isolated loopback Chrome profile (no main browser restart)
+npx -y opentiara harness --launch-chrome
+
+# Optional: override Chrome/Edge binary explicitly if installed in a custom directory
+$env:OPENTIARA_CHROME_BIN = "C:\Program Files\Google\Chrome\Application\chrome.exe"
+
+# Optional: route unprefixed vault_ref lookups to Windows Credential Manager (`wincred:`)
+$env:OPENTIARA_VAULT_PROVIDER = "wincred"
+```
+
+### Shell Completions (`zsh`, `bash`, `fish`, `powershell`)
+
+```bash
+# zsh (~/.zshrc)
+eval "$(opentiara completion zsh)"
+
+# bash (~/.bashrc)
+eval "$(opentiara completion bash)"
+
+# fish (~/.config/fish/config.fish)
+opentiara completion fish | source
+```
+
+```powershell
+# PowerShell ($PROFILE)
+opentiara completion powershell | Out-String | Invoke-Expression
+```

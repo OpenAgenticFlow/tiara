@@ -1,0 +1,205 @@
+/**
+ * Zero-dependency shell completion generator for `opentiara completion [zsh|bash|fish|powershell]`.
+ */
+
+export const SUPPORTED_COMPLETION_SHELLS = Object.freeze(["zsh", "bash", "fish", "powershell"]);
+
+const TOP_COMMANDS = Object.freeze([
+  ["setup", "30-second interactive setup wizard"],
+  ["start", "Start the OpenTiara Human Sidecar Hub"],
+  ["mcp", "Run MCP stdio bridge for AI agents"],
+  ["connect", "Auto-configure MCP in detected AI agents"],
+  ["service", "Install, check, or uninstall background daemon"],
+  ["audit", "Verify or export SHA-256 hash-chained audit log"],
+  ["policy", "Evaluate declarative policy.yaml rules"],
+  ["extension", "Generate Chrome MV3 Native Messaging manifest"],
+  ["native-host", "Run Chrome Native Messaging stdio bridge"],
+  ["harness", "Launch local 2FA / Passkey / Turnstile test sandbox"],
+  ["doctor", "Run diagnostics and optional zero-leak canary check"],
+  ["validate", "Validate declarative workflow manifests"],
+  ["cdp-tabs", "List connected Chrome CDP page tabs"],
+  ["completion", "Generate shell completion script (zsh/bash/fish/powershell)"],
+]);
+
+const SUBCOMMAND_ARGS = Object.freeze({
+  setup: ["--yes", "--launch-chrome", "--no-tunnel", "--no-open", "--no-qr", "--cdp-url", "--port", "--host"],
+  start: [
+    "--persistent-pair",
+    "--launch-chrome",
+    "--auto-connect",
+    "--host",
+    "--port",
+    "--cdp-url",
+    "--cdp-proxy-port",
+    "--tunnel",
+    "--tunnel-token",
+    "--public-url",
+    "--imessage-otp",
+    "--require-e2e",
+    "--no-qr",
+  ],
+  mcp: [
+    "--launch-chrome",
+    "--auto-connect",
+    "--port",
+    "--cdp-url",
+    "--cdp-proxy-port",
+    "--tunnel",
+    "--imessage-otp",
+    "--require-e2e",
+    "--ephemeral",
+    "--no-qr",
+  ],
+  connect: [
+    "--all",
+    "--list",
+    "claude-code",
+    "claude-desktop",
+    "cursor",
+    "vscode",
+    "windsurf",
+    "codex",
+    "cline",
+    "gemini-cli",
+    "antigravity",
+  ],
+  service: ["install", "status", "uninstall", "--tunnel", "--launch-chrome", "--imessage-otp", "--dry-run", "--json"],
+  audit: ["verify", "export", "--path", "--format", "--json"],
+  policy: ["check", "--path", "--preset", "--action", "--origin", "--amount", "--risk", "--json"],
+  extension: ["manifest", "--extension-id", "--host-path", "--dry-run", "--json"],
+  "native-host": ["--hub-url", "--token"],
+  harness: ["--port", "--launch-chrome", "--cdp-port"],
+  doctor: ["--cdp-url", "--leak-check", "--probe-ws", "--json"],
+  validate: [],
+  "cdp-tabs": ["--cdp-url", "--auto-connect"],
+  completion: ["zsh", "bash", "fish", "powershell"],
+});
+
+export function detectDefaultShell({ env = process.env, platform = process.platform } = {}) {
+  if (platform === "win32") return "powershell";
+  const shellPath = String(env?.SHELL || "").toLowerCase();
+  if (shellPath.includes("zsh")) return "zsh";
+  if (shellPath.includes("fish")) return "fish";
+  if (shellPath.includes("pwsh") || shellPath.includes("powershell")) return "powershell";
+  return "bash";
+}
+
+function renderZshCompletion() {
+  const cmdSpecs = TOP_COMMANDS.map(([name, desc]) => `    '${name}:${desc.replace(/'/g, "'\\''")}'`).join("\n");
+  const caseBranches = Object.entries(SUBCOMMAND_ARGS)
+    .map(([cmd, opts]) => {
+      const words = opts.map((o) => `'${o}'`).join(" ");
+      return `    ${cmd})\n      _values '${cmd} options' ${words || "''"}\n      ;;`;
+    })
+    .join("\n");
+
+  return `#compdef opentiara
+# OpenTiara zsh completion — load with: eval "$(opentiara completion zsh)"
+
+_opentiara() {
+  local -a commands
+  commands=(
+${cmdSpecs}
+  )
+
+  if (( CURRENT == 2 )); then
+    _describe -t commands 'opentiara command' commands
+    return
+  fi
+
+  case "$words[2]" in
+${caseBranches}
+  esac
+}
+
+compdef _opentiara opentiara
+`;
+}
+
+function renderBashCompletion() {
+  const topList = TOP_COMMANDS.map(([name]) => name).join(" ");
+  const caseBranches = Object.entries(SUBCOMMAND_ARGS)
+    .map(([cmd, opts]) => `    ${cmd})\n      COMPREPLY=( $(compgen -W "${opts.join(" ")}" -- "$cur") )\n      return 0\n      ;;`)
+    .join("\n");
+
+  return `# OpenTiara bash completion — load with: eval "$(opentiara completion bash)"
+
+_opentiara_completions() {
+  local cur cmd
+  cur="\${COMP_WORDS[COMP_CWORD]}"
+  cmd="\${COMP_WORDS[1]}"
+
+  if [[ \${COMP_CWORD} -eq 1 ]]; then
+    COMPREPLY=( $(compgen -W "${topList} --help" -- "$cur") )
+    return 0
+  fi
+
+  case "$cmd" in
+${caseBranches}
+  esac
+}
+
+complete -F _opentiara_completions opentiara
+`;
+}
+
+function renderFishCompletion() {
+  const lines = [
+    "# OpenTiara fish completion — load with: opentiara completion fish | source",
+    "complete -c opentiara -f",
+  ];
+  for (const [cmd, desc] of TOP_COMMANDS) {
+    lines.push(`complete -c opentiara -n "__fish_use_subcommand" -a "${cmd}" -d "${desc}"`);
+  }
+  for (const [cmd, opts] of Object.entries(SUBCOMMAND_ARGS)) {
+    for (const opt of opts) {
+      if (opt.startsWith("--")) {
+        lines.push(`complete -c opentiara -n "__fish_seen_subcommand_from ${cmd}" -l "${opt.slice(2)}"`);
+      } else {
+        lines.push(`complete -c opentiara -n "__fish_seen_subcommand_from ${cmd}" -a "${opt}"`);
+      }
+    }
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+function renderPowerShellCompletion() {
+  const topWords = TOP_COMMANDS.map(([name]) => `'${name}'`).join(", ");
+  const mapEntries = Object.entries(SUBCOMMAND_ARGS)
+    .map(([cmd, opts]) => `    '${cmd}' = @(${opts.map((o) => `'${o}'`).join(", ")})`)
+    .join("\n");
+
+  return `# OpenTiara PowerShell completion — load with: opentiara completion powershell | Out-String | Invoke-Expression
+Register-ArgumentCompleter -Native -CommandName opentiara -ScriptBlock {
+  param($wordToComplete, $commandAst, $cursorPosition)
+  $tokens = @($commandAst.CommandElements | ForEach-Object { $_.ToString() })
+  $topCommands = @(${topWords}, '--help')
+  $subArgs = @{
+${mapEntries}
+  }
+
+  $candidates = if ($tokens.Count -le 2) {
+    $topCommands
+  } elseif ($subArgs.ContainsKey($tokens[1])) {
+    $subArgs[$tokens[1]]
+  } else {
+    @()
+  }
+
+  $candidates | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {
+    [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
+  }
+}
+`;
+}
+
+export function generateShellCompletion(shell) {
+  const normalized = String(shell || "").trim().toLowerCase();
+  if (normalized === "zsh") return renderZshCompletion();
+  if (normalized === "bash") return renderBashCompletion();
+  if (normalized === "fish") return renderFishCompletion();
+  if (normalized === "powershell" || normalized === "pwsh") return renderPowerShellCompletion();
+  throw new Error(
+    `Unsupported shell "${shell}". Supported shells: ${SUPPORTED_COMPLETION_SHELLS.join(", ")}.`,
+  );
+}

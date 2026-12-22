@@ -8,6 +8,7 @@ import path from "node:path";
 import readline from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { AuditLog, DEFAULT_AUDIT_LOG_PATH, verifyAuditChain } from "./core/audit-log.mjs";
+import { detectDefaultShell, generateShellCompletion } from "./core/completions.mjs";
 import {
   DEFAULT_CONFIG_PATH,
   DEFAULT_DEVICE_STORE_PATH,
@@ -106,6 +107,7 @@ Usage:
   opentiara doctor   [--cdp-url http://127.0.0.1:9222] [--leak-check] [--probe-ws] [--json]
   opentiara validate
   opentiara cdp-tabs [--cdp-url http://127.0.0.1:9222] [--auto-connect]
+  opentiara completion [zsh|bash|fish|powershell]
 `);
 }
 
@@ -954,8 +956,15 @@ async function cmdMcp(opts) {
       cdpUrl,
       autoConnect: Boolean(opts["auto-connect"] || process.env.OPENTIARA_CHROME_AUTOCONNECT === "1" || saved.autoConnect),
       launchChrome: Boolean(opts["launch-chrome"]),
+      cdpProxyPort: opts["cdp-proxy-port"] !== undefined ? Number(opts["cdp-proxy-port"]) : undefined,
       tunnel: tunnelVal,
       imessageOtp: Boolean(opts["imessage-otp"] || process.env.OPENTIARA_IMESSAGE_OTP === "1" || saved.imessageOtp),
+      requireE2e:
+        opts["no-require-e2e"]
+          ? false
+          : opts["require-e2e"] !== undefined
+          ? Boolean(opts["require-e2e"])
+          : undefined,
       persistentPair,
       persistRuntime: !ephemeral,
       runtimePath,
@@ -1454,6 +1463,11 @@ async function cmdNativeHost(opts) {
   process.on("SIGTERM", shutdown);
 }
 
+function cmdCompletion(opts) {
+  const shell = opts._[1] || detectDefaultShell();
+  process.stdout.write(generateShellCompletion(shell));
+}
+
 async function main() {
   const rawArgv = process.argv.slice(2);
   const args = parseArgs(rawArgv);
@@ -1480,6 +1494,8 @@ async function main() {
     await cmdNativeHost(args);
   } else if (command === "validate") {
     await cmdValidate();
+  } else if (command === "completion" || command === "completions") {
+    cmdCompletion(args);
   } else if (command === "cdp-tabs") {
     await cmdCdpTabs(
       String(args["cdp-url"] || "http://127.0.0.1:9222"),
