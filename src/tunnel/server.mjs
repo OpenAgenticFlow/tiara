@@ -809,6 +809,13 @@ export function createTiaraServer({
         }
 
         if (req.method === "GET" && pathname === "/api/status") {
+          if (url.searchParams.get("light") === "1") {
+            return sendJson(res, 200, {
+              ok: true,
+              runs: orchestrator.listRuns(),
+              handoffs: activeHandoffQueue.listTickets(),
+            });
+          }
           const cdp = await chromeCdpNode.probe();
           return sendJson(res, 200, {
             ok: true,
@@ -833,22 +840,24 @@ export function createTiaraServer({
           applySecurityHeaders(res);
           res.writeHead(200, {
             "Content-Type": "text/event-stream; charset=utf-8",
-            "Cache-Control": "no-store",
+            "Cache-Control": "no-cache, no-store, no-transform",
             Connection: "keep-alive",
+            "X-Accel-Buffering": "no",
           });
+          res.flushHeaders?.();
           const snapshot = {
             workflows: orchestrator.listWorkflows(),
             runs: orchestrator.listRuns(),
             handoffs: activeHandoffQueue.listTickets(),
           };
-          res.write(`event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`);
+          res.write(`retry: 2000\n\nevent: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`);
           sseClients.add(res);
 
           const heartbeat = setInterval(() => {
             if (!res.writableEnded) {
-              res.write(": keepalive\n\n");
+              res.write(`event: ping\ndata: ${JSON.stringify({ ts: Date.now() })}\n\n`);
             }
-          }, 20_000);
+          }, 10_000);
           heartbeat.unref?.();
 
           req.on("close", () => {

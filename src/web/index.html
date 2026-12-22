@@ -47,6 +47,7 @@
       display: flex; align-items: center; justify-content: space-between; gap: 12px;
     }
     .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand > div { min-width: 0; overflow: hidden; }
     .brand img { width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--border); flex-shrink: 0; }
     .brand-title { font-size: 15px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .brand-sub { font-size: 10.5px; color: var(--muted); font-family: var(--mono); }
@@ -286,6 +287,7 @@
       border: 1px solid var(--border); background: var(--surface);
       box-shadow: 0 4px 14px rgba(20, 20, 19, 0.04);
       display: flex; flex-direction: column; gap: 9px;
+      scroll-margin-top: 76px;
     }
     .ticket-card.focused-ticket {
       border-color: var(--amber);
@@ -454,6 +456,11 @@
       .split-meter { width: 100%; justify-content: space-between; }
       .split-track { flex: 1; width: auto; }
     }
+    @media (max-width: 520px) {
+      .brand-suffix { display: none; }
+      .topbar { padding: 8px 10px; gap: 6px; }
+      .top-right { gap: 6px; }
+    }
   </style>
 </head>
 <body>
@@ -462,7 +469,7 @@
     <div class="brand">
       <img src="/assets/opentiara-icon.png" alt="OpenTiara" />
       <div>
-        <div class="brand-title">OpenTiara · Pocket Inbox</div>
+        <div class="brand-title">OpenTiara<span class="brand-suffix"> · Pocket Inbox</span></div>
         <div class="brand-sub">Human Sidecar (MCP) · 0 B to LLM · HHP v1.0</div>
       </div>
     </div>
@@ -916,9 +923,69 @@ npx -y opentiara doctor</pre>
       state.registeredDevices = data.registeredDevices || 0;
       state.host = data.host || "127.0.0.1";
       for (const run of data.runs || []) state.runs.set(run.id, run);
-      for (const h of data.handoffs || []) state.handoffs.set(h.id, h);
+      for (const h of data.handoffs || []) {
+        state.handoffs.set(h.id, h);
+        checkOnboardingHandshake(h);
+      }
       if (!state.activeRunId && data.runs?.length) state.activeRunId = data.runs[0].id;
       renderAll();
+    }
+
+    function applyTicketUpdate(ticket) {
+      if (!ticket?.id) return;
+      state.handoffs.set(ticket.id, ticket);
+      renderInbox();
+      renderAuditTimeline();
+      checkOnboardingHandshake(ticket);
+    }
+
+    function applyRunUpdate(run) {
+      if (!run?.id) return;
+      state.runs.set(run.id, run);
+      if (!state.activeRunId) state.activeRunId = run.id;
+      renderRun();
+      renderInbox();
+    }
+
+    function hasPendingWaiting() {
+      if (onboardingTicketId) {
+        const ob = state.handoffs.get(onboardingTicketId);
+        if (!ob || ob.status === "PAUSED_FOR_HUMAN") return true;
+      }
+      for (const h of state.handoffs.values()) {
+        if (["AWAITING_OTP", "PAUSED_FOR_HUMAN", "LIVE_TAKEOVER"].includes(h.status)) return true;
+      }
+      const activeRun = state.runs.get(state.activeRunId);
+      if (activeRun && ["AWAITING_OTP", "PAUSED_FOR_HUMAN", "TAKEOVER"].includes(activeRun.status)) {
+        return true;
+      }
+      return false;
+    }
+
+    let syncInFlight = false;
+    async function syncLightweight() {
+      if (syncInFlight) return;
+      syncInFlight = true;
+      try {
+        const data = await api("/api/status?light=1");
+        if (Array.isArray(data.runs)) {
+          for (const run of data.runs) state.runs.set(run.id, run);
+          if (!state.activeRunId && data.runs.length) state.activeRunId = data.runs[0].id;
+        }
+        if (Array.isArray(data.handoffs)) {
+          for (const h of data.handoffs) {
+            state.handoffs.set(h.id, h);
+            checkOnboardingHandshake(h);
+          }
+        }
+        renderInbox();
+        renderRun();
+        renderAuditTimeline();
+      } catch {
+        // Ignore transient network errors during background sync
+      } finally {
+        syncInFlight = false;
+      }
     }
 
     function renderAll() {
@@ -1060,8 +1127,18 @@ npx -y opentiara doctor</pre>
       const stickyBar = $("embedStickyBar");
       if (isEmbed && liveTakeoverTicket) {
         stickyBar.classList.add("visible");
-        $("embedHandbackBtn").onclick = () =>
-          api(`/api/handoffs/${liveTakeoverTicket.id}/takeover/handback`, { method: "POST" });
+        $("embedHandbackBtn").onclick = async () => {
+          const btn = $("embedHandbackBtn");
+          if (btn.disabled) return;
+          btn.disabled = true;
+          try {
+            const res = await api(`/api/handoffs/${liveTakeoverTicket.id}/takeover/handback`, { method: "POST" });
+            if (res?.ticket) applyTicketUpdate(res.ticket);
+            else await syncLightweight();
+          } finally {
+            btn.disabled = false;
+          }
+        };
       } else {
         stickyBar.classList.remove("visible");
       }
@@ -1216,7 +1293,7 @@ npx -y opentiara doctor</pre>
       }
       if (focusedCardEl && state.lastScrolledTicketId !== focusedTicketId) {
         state.lastScrolledTicketId = focusedTicketId;
-        focusedCardEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        focusedCardEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
       }
     }
 
@@ -1238,6 +1315,7 @@ npx -y opentiara doctor</pre>
             msgEl.style.color = "var(--emerald)";
             msgEl.textContent = `✓ Injected ${receipt.masked} into ${receipt.origin} (0 B to LLM).`;
           }
+          void syncLightweight();
         } catch (err) {
           if (msgEl) {
             msgEl.style.color = "var(--crimson)";
@@ -1281,10 +1359,38 @@ npx -y opentiara doctor</pre>
         };
       }
       for (const btn of root.querySelectorAll("[data-h-approve]")) {
-        btn.onclick = () => api(`/api/handoffs/${btn.dataset.hApprove}/approve`, { method: "POST" });
+        btn.onclick = async () => {
+          if (btn.disabled) return;
+          btn.disabled = true;
+          const prevText = btn.textContent;
+          btn.textContent = "Approving…";
+          try {
+            const res = await api(`/api/handoffs/${btn.dataset.hApprove}/approve`, { method: "POST" });
+            if (res?.ticket) applyTicketUpdate(res.ticket);
+            else await syncLightweight();
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = prevText;
+            alert(`Approval failed: ${err.message}`);
+          }
+        };
       }
       for (const btn of root.querySelectorAll("[data-h-reject]")) {
-        btn.onclick = () => api(`/api/handoffs/${btn.dataset.hReject}/reject`, { method: "POST" });
+        btn.onclick = async () => {
+          if (btn.disabled) return;
+          btn.disabled = true;
+          const prevText = btn.textContent;
+          btn.textContent = "Rejecting…";
+          try {
+            const res = await api(`/api/handoffs/${btn.dataset.hReject}/reject`, { method: "POST" });
+            if (res?.ticket) applyTicketUpdate(res.ticket);
+            else await syncLightweight();
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = prevText;
+            alert(`Rejection failed: ${err.message}`);
+          }
+        };
       }
       for (const img of root.querySelectorAll("[data-h-viewport]")) {
         img.onclick = async (event) => {
@@ -1293,10 +1399,11 @@ npx -y opentiara doctor</pre>
           const x = (event.clientX - rect.left) / rect.width;
           const y = (event.clientY - rect.top) / rect.height;
           spawnRipple(img.parentElement, x, y);
-          await api(`/api/handoffs/${id}/takeover/action`, {
+          const res = await api(`/api/handoffs/${id}/takeover/action`, {
             method: "POST",
             body: JSON.stringify({ type: "click", x, y }),
           });
+          if (res?.ticket) applyTicketUpdate(res.ticket);
         };
       }
       for (const btn of root.querySelectorAll("[data-h-type]")) {
@@ -1306,32 +1413,49 @@ npx -y opentiara doctor</pre>
           const text = inp.value;
           if (!text) return;
           inp.value = "";
-          await api(`/api/handoffs/${id}/takeover/action`, {
+          const res = await api(`/api/handoffs/${id}/takeover/action`, {
             method: "POST",
             body: JSON.stringify({ type: "type", text }),
           });
+          if (res?.ticket) applyTicketUpdate(res.ticket);
         };
       }
       for (const btn of root.querySelectorAll("[data-h-key]")) {
         btn.onclick = async () => {
           const [id, key] = btn.dataset.hKey.split(":");
-          await api(`/api/handoffs/${id}/takeover/action`, {
+          const res = await api(`/api/handoffs/${id}/takeover/action`, {
             method: "POST",
             body: JSON.stringify({ type: "key", key }),
           });
+          if (res?.ticket) applyTicketUpdate(res.ticket);
         };
       }
       for (const btn of root.querySelectorAll("[data-h-scroll]")) {
         btn.onclick = async () => {
           const [id, delta] = btn.dataset.hScroll.split(":");
-          await api(`/api/handoffs/${id}/takeover/action`, {
+          const res = await api(`/api/handoffs/${id}/takeover/action`, {
             method: "POST",
             body: JSON.stringify({ type: "scroll", deltaY: Number(delta) }),
           });
+          if (res?.ticket) applyTicketUpdate(res.ticket);
         };
       }
       for (const btn of root.querySelectorAll("[data-h-handback]")) {
-        btn.onclick = () => api(`/api/handoffs/${btn.dataset.hHandback}/takeover/handback`, { method: "POST" });
+        btn.onclick = async () => {
+          if (btn.disabled) return;
+          btn.disabled = true;
+          const prevText = btn.textContent;
+          btn.textContent = "Handing back…";
+          try {
+            const res = await api(`/api/handoffs/${btn.dataset.hHandback}/takeover/handback`, { method: "POST" });
+            if (res?.ticket) applyTicketUpdate(res.ticket);
+            else await syncLightweight();
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = prevText;
+            alert(`Handback failed: ${err.message}`);
+          }
+        };
       }
     }
 
@@ -1484,6 +1608,7 @@ npx -y opentiara doctor</pre>
               $("otpFeedback").style.color = "var(--emerald)";
               $("otpFeedback").textContent = `✓ Injected ${receipt.masked} into ${receipt.origin} (0 B to LLM).`;
             }
+            void syncLightweight();
           } catch (err) {
             if ($("otpFeedback")) {
               $("otpFeedback").style.color = "var(--crimson)";
@@ -1528,10 +1653,11 @@ npx -y opentiara doctor</pre>
           </div>`;
         $("quickTapSlotBtn").onclick = async () => {
           spawnRipple(wrapEl, 0.35, 0.58);
-          await api(`/api/runs/${run.id}/takeover/click`, {
+          const res = await api(`/api/runs/${run.id}/takeover/click`, {
             method: "POST",
             body: JSON.stringify({ x: 0.35, y: 0.58 }),
           });
+          if (res?.run) applyRunUpdate(res.run);
         };
       } else if (run.status === "PAUSED_FOR_HUMAN" && run.pendingHitl) {
         pocketRunEl.innerHTML = `
@@ -1551,8 +1677,16 @@ npx -y opentiara doctor</pre>
               <button class="btn btn-danger" id="rejectBtn" type="button">Reject</button>
             </div>
           </div>`;
-        $("approveBtn").onclick = () => api(`/api/runs/${run.id}/approve`, { method: "POST" });
-        $("rejectBtn").onclick = () => api(`/api/runs/${run.id}/reject`, { method: "POST" });
+        $("approveBtn").onclick = async () => {
+          const res = await api(`/api/runs/${run.id}/approve`, { method: "POST" });
+          if (res?.run) applyRunUpdate(res.run);
+          else await syncLightweight();
+        };
+        $("rejectBtn").onclick = async () => {
+          const res = await api(`/api/runs/${run.id}/reject`, { method: "POST" });
+          if (res?.run) applyRunUpdate(res.run);
+          else await syncLightweight();
+        };
       } else if (run.status === "COMPLETED") {
         pocketRunEl.innerHTML = `
           <div class="ticket-card COMPLETED">
@@ -1626,10 +1760,11 @@ npx -y opentiara doctor</pre>
       const x = (event.clientX - rect.left) / rect.width;
       const y = (event.clientY - rect.top) / rect.height;
       spawnRipple($("viewportWrap"), x, y);
-      await api(`/api/runs/${run.id}/takeover/click`, {
+      const res = await api(`/api/runs/${run.id}/takeover/click`, {
         method: "POST",
         body: JSON.stringify({ x, y }),
       });
+      if (res?.run) applyRunUpdate(res.run);
     });
 
     // Guided Auto-Play CUJ Walkthrough (ideal for solo demo recording!)
@@ -1703,7 +1838,7 @@ npx -y opentiara doctor</pre>
     $("refreshBtn").onclick = loadStatus;
 
     $("simMcpOtpBtn").onclick = async () => {
-      await api("/api/handoffs", {
+      const created = await api("/api/handoffs", {
         method: "POST",
         body: JSON.stringify({
           kind: "blind_otp",
@@ -1713,10 +1848,11 @@ npx -y opentiara doctor</pre>
           serviceHint: "Kyoto Grand Hotel 2FA",
         }),
       });
+      if (created?.ticket) applyTicketUpdate(created.ticket);
       switchView("live");
     };
     $("simMcpApprovalBtn").onclick = async () => {
-      await api("/api/handoffs", {
+      const created = await api("/api/handoffs", {
         method: "POST",
         body: JSON.stringify({
           kind: "approval",
@@ -1727,10 +1863,11 @@ npx -y opentiara doctor</pre>
           riskLevel: "critical",
         }),
       });
+      if (created?.ticket) applyTicketUpdate(created.ticket);
       switchView("live");
     };
     $("simMcpTakeoverBtn").onclick = async () => {
-      await api("/api/handoffs", {
+      const created = await api("/api/handoffs", {
         method: "POST",
         body: JSON.stringify({
           kind: "takeover",
@@ -1738,10 +1875,11 @@ npx -y opentiara doctor</pre>
           reason: "Tap preferred clinic slot (Thu 10:30 AM) on Chrome",
         }),
       });
+      if (created?.ticket) applyTicketUpdate(created.ticket);
       switchView("live");
     };
     $("simMcpFillBtn").onclick = async () => {
-      await api("/api/handoffs", {
+      const created = await api("/api/handoffs", {
         method: "POST",
         body: JSON.stringify({
           kind: "blind_fill",
@@ -1751,6 +1889,7 @@ npx -y opentiara doctor</pre>
           selector: 'input[name="password"]',
         }),
       });
+      if (created?.ticket) applyTicketUpdate(created.ticket);
       switchView("live");
     };
 
@@ -1782,6 +1921,7 @@ npx -y opentiara doctor</pre>
       $("killModal").classList.remove("open");
       state.walkthroughAbort?.abort();
       await api("/api/kill-all", { method: "POST" });
+      await syncLightweight();
     };
 
     $("expandMirrorBtn").onclick = () => {
@@ -1789,35 +1929,64 @@ npx -y opentiara doctor</pre>
     };
     $("mirrorCloseBtn").onclick = () => $("mirrorModal").classList.remove("open");
 
+    let sseConnected = false;
+    let lastSseAt = 0;
+
     function connectEvents() {
       const es = new EventSource("/api/events");
+      es.onopen = () => {
+        sseConnected = true;
+        lastSseAt = Date.now();
+      };
       es.addEventListener("snapshot", (e) => {
+        sseConnected = true;
+        lastSseAt = Date.now();
         const data = JSON.parse(e.data);
         state.workflows = data.workflows || [];
         for (const run of data.runs || []) state.runs.set(run.id, run);
-        for (const h of data.handoffs || []) state.handoffs.set(h.id, h);
+        for (const h of data.handoffs || []) {
+          state.handoffs.set(h.id, h);
+          checkOnboardingHandshake(h);
+        }
         if (!state.activeRunId && data.runs?.length) state.activeRunId = data.runs[0].id;
         renderAll();
       });
       es.addEventListener("update", (e) => {
+        sseConnected = true;
+        lastSseAt = Date.now();
         const run = JSON.parse(e.data);
-        state.runs.set(run.id, run);
-        if (!state.activeRunId) state.activeRunId = run.id;
-        renderRun();
-        renderInbox();
+        applyRunUpdate(run);
       });
       es.addEventListener("handoff", (e) => {
+        sseConnected = true;
+        lastSseAt = Date.now();
         const ticket = JSON.parse(e.data);
-        state.handoffs.set(ticket.id, ticket);
-        renderInbox();
-        renderAuditTimeline();
-        checkOnboardingHandshake(ticket);
+        applyTicketUpdate(ticket);
+      });
+      es.addEventListener("ping", () => {
+        sseConnected = true;
+        lastSseAt = Date.now();
       });
       es.onerror = () => {
+        sseConnected = false;
         es.close();
         setTimeout(connectEvents, 2000);
       };
     }
+
+    setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      const sseAge = Date.now() - lastSseAt;
+      if (!sseConnected || sseAge > 12_000 || (hasPendingWaiting() && sseAge > 3_000)) {
+        void syncLightweight();
+      }
+    }, 2500);
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") void syncLightweight();
+    });
+    window.addEventListener("focus", () => void syncLightweight());
+    window.addEventListener("online", () => void syncLightweight());
 
     let onboardingTicketId = null;
 
@@ -1943,6 +2112,7 @@ npx -y opentiara doctor</pre>
         }),
       });
       onboardingTicketId = created?.ticket?.id || null;
+      if (created?.ticket) applyTicketUpdate(created.ticket);
       $("onboardingPill").textContent = "Waiting for Phone Tap...";
       $("startHandshakeBtn").textContent = "Sent — Tap Approve on Phone";
       switchView("live");
@@ -1950,6 +2120,11 @@ npx -y opentiara doctor</pre>
 
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
+      navigator.serviceWorker.addEventListener("message", (event) => {
+        if (event.data?.type === "tiara:sync") {
+          void syncLightweight();
+        }
+      });
     }
     if (window.location.hash === "#onboarding") {
       showOnboardingCard();
@@ -1958,6 +2133,10 @@ npx -y opentiara doctor</pre>
     window.addEventListener("hashchange", () => {
       if (window.location.hash === "#onboarding") showOnboardingCard();
       state.lastScrolledTicketId = null;
+      const hashTicketId = getHashTicketId();
+      if (hashTicketId && !state.handoffs.has(hashTicketId)) {
+        void syncLightweight();
+      }
       renderInbox();
     });
 
