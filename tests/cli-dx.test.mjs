@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -66,24 +68,64 @@ test("buildIsolatedChromeArgs strictly enforces loopback binding and valid CDP p
   assert.throws(() => buildIsolatedChromeArgs({ port: 9222, userDataDir: "" }), /userDataDir is required/);
 });
 
-test("opentiara doctor --json returns structured diagnostics without leaking secrets", () => {
-  const res = spawnSync(process.execPath, [CLI_PATH, "doctor", "--cdp-url", "http://127.0.0.1:19228", "--json"], {
-    encoding: "utf8",
-    env: { ...process.env, OPENTIARA_RUNTIME_PATH: "/nonexistent/opentiara-runtime.json" },
+test("opentiara doctor --json returns structured diagnostics without leaking secrets or probing Chrome WS", async () => {
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "opentiara-doctor-home-"));
+  let wsUpgrades = 0;
+  const mockChrome = http.createServer((req, res) => {
+    res.writeHead(404);
+    res.end("Not Found");
   });
-  assert.equal(res.status, 0, res.stderr);
-  const report = JSON.parse(res.stdout);
-  const pkgVersion = JSON.parse(
-    fs.readFileSync(path.resolve(path.dirname(CLI_PATH), "../package.json"), "utf8"),
-  ).version;
-  assert.equal(report.ok, true);
-  assert.equal(report.openTiaraVersion, pkgVersion);
-  assert.equal(typeof report.cdp.connected, "boolean");
-  assert.equal(typeof report.tunnels.cloudflared, "boolean");
-  assert.equal(typeof report.tunnels.tailscale, "boolean");
-  assert.equal(report.runningHub.running, false);
-  assert.equal("token" in report.runningHub, false);
-  assert.ok(Array.isArray(report.recommendations));
+  mockChrome.on("upgrade", (req, socket) => {
+    wsUpgrades += 1;
+    socket.destroy();
+  });
+  await new Promise((resolve) => mockChrome.listen(0, "127.0.0.1", resolve));
+  const mockPort = mockChrome.address().port;
+
+  try {
+    // Seed a DevToolsActivePort in temp HOME to verify doctor reads it passively with 0 WS upgrades
+    const profileDir = path.join(tmpHome, ".opentiara-chrome-profile");
+    fs.mkdirSync(profileDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(profileDir, "DevToolsActivePort"),
+      `${mockPort}\n/devtools/browser/passive-check\n`,
+      "utf8",
+    );
+
+    const res = spawnSync(
+      process.execPath,
+      [CLI_PATH, "doctor", "--cdp-url", "http://127.0.0.1:19228", "--json"],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          HOME: tmpHome,
+          XDG_CONFIG_HOME: tmpHome,
+          OPENTIARA_RUNTIME_PATH: path.join(tmpHome, "nonexistent-runtime.json"),
+        },
+      },
+    );
+    assert.equal(res.status, 0, res.stderr);
+    const report = JSON.parse(res.stdout);
+    const pkgVersion = JSON.parse(
+      fs.readFileSync(path.resolve(path.dirname(CLI_PATH), "../package.json"), "utf8"),
+    ).version;
+    assert.equal(report.ok, true);
+    assert.equal(report.openTiaraVersion, pkgVersion);
+    assert.equal(typeof report.cdp.connected, "boolean");
+    assert.equal(report.devToolsActivePort.found, true);
+    assert.equal(report.devToolsActivePort.port, mockPort);
+    assert.equal(report.devToolsActivePort.passiveOnly, true);
+    assert.equal(wsUpgrades, 0);
+    assert.equal(typeof report.tunnels.cloudflared, "boolean");
+    assert.equal(typeof report.tunnels.tailscale, "boolean");
+    assert.equal(report.runningHub.running, false);
+    assert.equal("token" in report.runningHub, false);
+    assert.ok(Array.isArray(report.recommendations));
+  } finally {
+    await new Promise((resolve) => mockChrome.close(resolve));
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
 });
 
 test("SimulatorNode renders and handles clicks for passkey_turnstile scene", async () => {
@@ -104,21 +146,31 @@ test("SimulatorNode renders and handles clicks for passkey_turnstile scene", asy
 });
 
 test("opentiara doctor --leak-check --json verifies 0 canary secret bytes across MCP, HTTP, SSE & audit log", () => {
-  const res = spawnSync(
-    process.execPath,
-    [CLI_PATH, "doctor", "--cdp-url", "http://127.0.0.1:19228", "--leak-check", "--json"],
-    {
-      encoding: "utf8",
-      env: { ...process.env, OPENTIARA_RUNTIME_PATH: "/nonexistent/opentiara-runtime.json" },
-    },
-  );
-  assert.equal(res.status, 0, res.stderr);
-  const report = JSON.parse(res.stdout);
-  assert.equal(report.ok, true);
-  assert.equal(report.leakCheck.passed, true);
-  assert.equal(report.leakCheck.passwordInjected, true);
-  assert.equal(report.leakCheck.otpInjected, true);
-  assert.equal(report.leakCheck.passwordLeaked, false);
-  assert.equal(report.leakCheck.otpLeaked, false);
-  assert.equal(report.leakCheck.leakedBytes, 0);
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "opentiara-leak-home-"));
+  try {
+    const res = spawnSync(
+      process.execPath,
+      [CLI_PATH, "doctor", "--cdp-url", "http://127.0.0.1:19228", "--leak-check", "--json"],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          HOME: tmpHome,
+          XDG_CONFIG_HOME: tmpHome,
+          OPENTIARA_RUNTIME_PATH: path.join(tmpHome, "nonexistent-runtime.json"),
+        },
+      },
+    );
+    assert.equal(res.status, 0, res.stderr);
+    const report = JSON.parse(res.stdout);
+    assert.equal(report.ok, true);
+    assert.equal(report.leakCheck.passed, true);
+    assert.equal(report.leakCheck.passwordInjected, true);
+    assert.equal(report.leakCheck.otpInjected, true);
+    assert.equal(report.leakCheck.passwordLeaked, false);
+    assert.equal(report.leakCheck.otpLeaked, false);
+    assert.equal(report.leakCheck.leakedBytes, 0);
+  } finally {
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
 });

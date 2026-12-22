@@ -4,7 +4,9 @@ export {
   assertLoopbackCdpUrl,
   buildIsolatedChromeArgs,
   discoverLocalChromeCdp,
+  findAvailableLoopbackPort,
   findLocalChromeBinary,
+  isLoopbackPortAvailable,
   launchIsolatedChrome,
   parseDevToolsActivePortFile,
 } from "./chrome-cdp.mjs";

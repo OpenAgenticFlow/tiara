@@ -1288,6 +1288,7 @@ export function createTiaraServer({
     },
     stop() {
       e2eKeypair.zeroize();
+      chromeCdpNode?.close?.();
       orchestrator.removeEventListener("update", handleRunUpdate);
       activeHandoffQueue.removeEventListener("update", handleHandoffUpdate);
       orchestrator.killAll();
