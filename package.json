@@ -42,6 +42,8 @@
     "providers/",
     "channels/",
     "integrations/",
+    "!**/__pycache__/**",
+    "!**/*.pyc",
     "workflows/",
     "test-harness/",
     "spec/",
