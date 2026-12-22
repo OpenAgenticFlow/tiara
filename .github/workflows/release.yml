@@ -1,0 +1,202 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.4.0) for dry-run dispatch"
+        required: false
+        default: "v0.4.0"
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build-rust:
+    name: Build tiara-rs (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - os: macos-14
+            target: aarch64-apple-darwin
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain (${{ matrix.target }})
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Verify tiara-guard < 100 LOC invariant
+        run: test "$(wc -l < tiara-rs/crates/tiara-guard/src/lib.rs)" -lt 100
+
+      - name: Run Rust workspace tests
+        run: cargo test --manifest-path tiara-rs/Cargo.toml
+
+      - name: Build release binary
+        run: cargo build --release --locked --target ${{ matrix.target }} --manifest-path tiara-rs/Cargo.toml
+
+      - name: Package release archive
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME:-${{ inputs.tag }}}"
+          mkdir -p dist
+          cp "tiara-rs/target/${{ matrix.target }}/release/tiara-rs" dist/tiara-rs
+          tar -C dist -czf "tiara-rs-${TAG}-${{ matrix.target }}.tar.gz" tiara-rs
+          rm -rf dist
+
+      - name: Generate SLSA build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: "tiara-rs-*-${{ matrix.target }}.tar.gz"
+
+      - name: Upload Rust archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tiara-rs-${{ matrix.target }}
+          path: "tiara-rs-*-${{ matrix.target }}.tar.gz"
+
+  build-android:
+    name: Build Android Companion Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android API 35 SDK & build-tools
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager 2>/dev/null | sort -V | tail -n1)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          fi
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Build Android Release APK (signed when keystore secrets exist)
+        env:
+          OPENTIARA_KEYSTORE_BASE64: ${{ secrets.OPENTIARA_KEYSTORE_BASE64 }}
+          OPENTIARA_KEYSTORE_PASSWORD: ${{ secrets.OPENTIARA_KEYSTORE_PASSWORD }}
+          OPENTIARA_KEY_ALIAS: ${{ secrets.OPENTIARA_KEY_ALIAS }}
+          OPENTIARA_KEY_PASSWORD: ${{ secrets.OPENTIARA_KEY_PASSWORD }}
+        run: |
+          TAG="${GITHUB_REF_NAME:-${{ inputs.tag }}}"
+          chmod +x mobile/android/gradlew
+          if [ -n "$OPENTIARA_KEYSTORE_BASE64" ]; then
+            echo "$OPENTIARA_KEYSTORE_BASE64" | base64 -d > /tmp/opentiara-release.jks
+            export OPENTIARA_KEYSTORE_PATH=/tmp/opentiara-release.jks
+            ./mobile/android/gradlew -p mobile/android testDebugUnitTest lintDebug assembleRelease --no-daemon
+            cp mobile/android/app/build/outputs/apk/release/app-release.apk "opentiara-android-${TAG}.apk"
+            rm -f /tmp/opentiara-release.jks
+          else
+            ./mobile/android/gradlew -p mobile/android testDebugUnitTest lintDebug assembleRelease --no-daemon
+            cp mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk "opentiara-android-${TAG}-unsigned.apk"
+          fi
+
+      - name: Generate SLSA build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: "opentiara-android-*.apk"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: opentiara-android-apk
+          path: "opentiara-android-*.apk"
+
+  github-release:
+    name: Publish GitHub Release & SHA256SUMS
+    needs: [build-rust, build-android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*
+
+  publish-npm:
+    name: Publish opentiara to npm (optional, secret-gated)
+    needs: [github-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Verify zero dependencies & pack dry-run
+        run: |
+          npm test
+          npm pack --dry-run
+
+      - name: Publish to npm when NPM_TOKEN is configured
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "NPM_TOKEN secret not set; skipping npm publish."
+            exit 0
+          fi
+          npm publish --provenance --access public
+
+  publish-crates:
+    name: Publish tiara-guard to crates.io (optional, secret-gated)
+    needs: [github-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Verify crate package list
+        run: cargo package --list --manifest-path tiara-rs/crates/tiara-guard/Cargo.toml
+
+      - name: Publish tiara-guard when CARGO_REGISTRY_TOKEN is configured
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
+            echo "CARGO_REGISTRY_TOKEN secret not set; skipping crates.io publish."
+            exit 0
+          fi
+          cargo publish --manifest-path tiara-rs/crates/tiara-guard/Cargo.toml

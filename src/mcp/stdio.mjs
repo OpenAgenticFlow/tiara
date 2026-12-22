@@ -88,7 +88,7 @@ export const MCP_TOOLS = Object.freeze([
 
 export async function handleMcpJsonRpc(
   msg,
-  { executeTool, serverVersion = "0.3.0" } = {},
+  { executeTool, serverVersion = "0.4.0" } = {},
 ) {
   if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") {
     return {
@@ -212,7 +212,7 @@ export function createMcpBridge({
   executeTool,
   input = process.stdin,
   output = process.stdout,
-  serverVersion = "0.3.0",
+  serverVersion = "0.4.0",
 } = {}) {
   if (typeof executeTool !== "function") {
     throw new Error("createMcpBridge requires an executeTool(name, args) function.");

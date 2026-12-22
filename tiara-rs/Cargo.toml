@@ -1,16 +1,17 @@
 [package]
 name = "tiara-rs"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 license = "Apache-2.0"
-description = "Pure-Rust OpenTiara Human Sidecar daemon with zeroize vault, <100 LOC guard, HTTP control plane, and HHP v0.1 MCP server."
+repository = "https://github.com/openkeep/opentiara"
+description = "Pure-Rust OpenTiara Human Sidecar daemon with zeroize vault, <100 LOC guard, HTTP control plane, and HHP v1.0 MCP server."
 
 [workspace]
 members = [".", "crates/tiara-guard"]
 default-members = [".", "crates/tiara-guard"]
 
 [dependencies]
-tiara-guard = { version = "0.3.0", path = "crates/tiara-guard" }
+tiara-guard = { version = "0.4.0", path = "crates/tiara-guard" }
 zeroize = "1.8"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

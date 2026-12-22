@@ -47,7 +47,7 @@ function parseArgs(argv) {
 }
 
 function printHelp() {
-  console.log(`OpenTiara v0.3 CLI — Open-Source Human Sidecar (MCP) & Pocket Inbox
+  console.log(`OpenTiara v0.4 CLI — Open-Source Human Sidecar (MCP) & Pocket Inbox
 
 Usage:
   opentiara start   [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--auto-connect] [--cdp-proxy-port 9223] [--tunnel cloudflare] [--imessage-otp] [--require-e2e] [--no-qr]
@@ -193,7 +193,7 @@ export async function bootHub({
     });
   }
 
-  log("\nOpenTiara v0.3 Human Sidecar running (local-first, zero telemetry)\n");
+  log("\nOpenTiara v0.4 Human Sidecar running (local-first, zero telemetry)\n");
   log(`  Pair Pocket Inbox : ${pairUrl}`);
   log(`  Local Control Hub : ${localBaseUrl}`);
   if (publicUrl) {
@@ -383,7 +383,7 @@ async function cmdMcp(opts) {
   }
 
   const bridge = createMcpBridge({
-    serverVersion: "0.3.0",
+    serverVersion: "0.4.0",
     executeTool: async (name, args) => {
       if (name === "tiara_status") {
         const status = await callHub("GET", "/api/status");
