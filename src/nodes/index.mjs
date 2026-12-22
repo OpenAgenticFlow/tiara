@@ -19,3 +19,5 @@ export {
   generateNativeMessagingManifest,
   resolveNativeMessagingDir,
 } from "./native-messaging.mjs";
+export { ExtensionBridgeNode } from "./extension-bridge.mjs";
+export { createNativeHostBridge } from "./native-host.mjs";

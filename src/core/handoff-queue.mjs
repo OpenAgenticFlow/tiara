@@ -49,6 +49,7 @@ export class HandoffQueue extends EventTarget {
   #auditLog;
   #policy;
   #spendingLedger;
+  #extensionBridge;
   #approvalSecurity = {
     deviceKeyRegistry: null,
     requireDeviceSignature: false,
@@ -59,6 +60,7 @@ export class HandoffQueue extends EventTarget {
     vault,
     simulatorNode,
     chromeCdpNode,
+    extensionBridge = null,
     secretResolver = null,
     cdpProxy = null,
     auditLog = null,
@@ -70,12 +72,17 @@ export class HandoffQueue extends EventTarget {
     this.#vault = vault;
     this.#simulatorNode = simulatorNode;
     this.#chromeCdpNode = chromeCdpNode;
+    this.#extensionBridge = extensionBridge || null;
     this.#secretResolver = secretResolver;
     this.#cdpProxy = cdpProxy;
     this.#auditLog = auditLog || new AuditLog();
     this.#policy = policy || null;
     this.#spendingLedger = spendingLedger || new SpendingLedger({ filePath: null });
     this.#frameIntervalMs = frameIntervalMs;
+  }
+
+  getExtensionBridge() {
+    return this.#extensionBridge;
   }
 
   getSpendingLedger() {
@@ -126,13 +133,17 @@ export class HandoffQueue extends EventTarget {
   async captureTicketFrameBinary(ticketId, { quality = 62 } = {}) {
     const ticket = this.#tickets.get(ticketId);
     if (!ticket) return null;
-    if (ticket.status === "LIVE_TAKEOVER" && ticket.tabWsUrl) {
+    if (ticket.status === "LIVE_TAKEOVER") {
       try {
-        const dataUri = await this.#chromeCdpNode.captureScreenshot(ticket.tabWsUrl, { quality });
-        ticket.viewport = dataUri;
-        ticket.updatedAt = new Date().toISOString();
+        if (ticket.tabWsUrl) {
+          ticket.viewport = await this.#chromeCdpNode.captureScreenshot(ticket.tabWsUrl, { quality });
+          ticket.updatedAt = new Date().toISOString();
+        } else if (ticket.extensionTabId && this.#extensionBridge?.isConnected()) {
+          ticket.viewport = await this.#extensionBridge.captureScreenshot(ticket.extensionTabId, { quality });
+          ticket.updatedAt = new Date().toISOString();
+        }
       } catch {
-        // Fallback to cached frame below on transient CDP capture failure
+        // Fallback to cached frame below on transient capture failure
       }
     }
     const bin = this.getTicketFrameBinary(ticketId);
@@ -193,6 +204,8 @@ export class HandoffQueue extends EventTarget {
       selector: selector.trim(),
       serviceHint: String(serviceHint || ""),
       tabWsUrl: tab?.wsUrl || null,
+      extensionTabId: tab?.extensionTabId ?? null,
+      transport: tab?.transport || "simulator",
       tabUrl: tab?.url || tabUrl || normalizedOrigin,
       action: "blind_otp",
       summary: serviceHint || `Inject scoped SMS/Push OTP into ${normalizedOrigin}`,
@@ -243,6 +256,19 @@ export class HandoffQueue extends EventTarget {
           if (!res.injected) {
             throw new SecurityInvariantError(
               `Blind OTP DOM injection aborted (${res.reason || "unknown"})`,
+              { code: res.reason || "DOM_INJECT_FAILED", statusCode: 409 },
+            );
+          }
+        } else if (ticket.extensionTabId && this.#extensionBridge?.isConnected()) {
+          const res = await this.#extensionBridge.injectBlindSecret(
+            ticket.extensionTabId,
+            sel,
+            code,
+            orig,
+          );
+          if (!res.injected) {
+            throw new SecurityInvariantError(
+              `Blind OTP extension injection aborted (${res.reason || "unknown"})`,
               { code: res.reason || "DOM_INJECT_FAILED", statusCode: 409 },
             );
           }
@@ -371,6 +397,8 @@ export class HandoffQueue extends EventTarget {
       vaultRef: vaultRef.trim(),
       selector: selector.trim(),
       tabWsUrl: tab?.wsUrl || null,
+      extensionTabId: tab?.extensionTabId ?? null,
+      transport: tab?.transport || "simulator",
       tabUrl: tab?.url || tabUrl || normalizedOrigin,
       action: "blind_fill",
       summary: `Blind-fill local vault entry "${vaultRef.trim()}" into ${normalizedOrigin}`,
@@ -498,6 +526,19 @@ export class HandoffQueue extends EventTarget {
             if (!res.injected) {
               throw new SecurityInvariantError(
                 `Blind fill aborted (${res.reason || "unknown"})`,
+                { code: res.reason || "DOM_INJECT_FAILED", statusCode: 409 },
+              );
+            }
+          } else if (ticket.extensionTabId && this.#extensionBridge?.isConnected()) {
+            const res = await this.#extensionBridge.injectBlindSecret(
+              ticket.extensionTabId,
+              ticket.selector,
+              secret,
+              normalizedOrigin,
+            );
+            if (!res.injected) {
+              throw new SecurityInvariantError(
+                `Blind fill extension aborted (${res.reason || "unknown"})`,
                 { code: res.reason || "DOM_INJECT_FAILED", statusCode: 409 },
               );
             }
@@ -673,6 +714,8 @@ export class HandoffQueue extends EventTarget {
       vaultRef: vaultRef.trim(),
       selector: selector.trim(),
       tabWsUrl: tab?.wsUrl || null,
+      extensionTabId: tab?.extensionTabId ?? null,
+      transport: tab?.transport || "simulator",
       tabUrl: tab?.url || tabUrl || normalizedOrigin,
       action: "blind_totp",
       summary: `Blind TOTP "${vaultRef.trim()}" → ${normalizedOrigin}`,
@@ -786,6 +829,19 @@ export class HandoffQueue extends EventTarget {
             if (!res.injected) {
               throw new SecurityInvariantError(
                 `Blind TOTP injection aborted (${res.reason || "unknown"})`,
+                { code: res.reason || "DOM_INJECT_FAILED", statusCode: 409 },
+              );
+            }
+          } else if (ticket.extensionTabId && this.#extensionBridge?.isConnected()) {
+            const res = await this.#extensionBridge.injectBlindSecret(
+              ticket.extensionTabId,
+              ticket.selector,
+              liveCode,
+              normalizedOrigin,
+            );
+            if (!res.injected) {
+              throw new SecurityInvariantError(
+                `Blind TOTP extension injection aborted (${res.reason || "unknown"})`,
                 { code: res.reason || "DOM_INJECT_FAILED", statusCode: 409 },
               );
             }
@@ -1123,6 +1179,8 @@ export class HandoffQueue extends EventTarget {
       expiresAt: Date.now() + ttlMs,
       origin: resolvedOrigin,
       tabWsUrl: tab?.wsUrl || null,
+      extensionTabId: tab?.extensionTabId ?? null,
+      transport: tab?.transport || "simulator",
       action: action.trim(),
       summary: summary.trim(),
       riskLevel: effectiveRiskLevel,
@@ -1286,6 +1344,8 @@ export class HandoffQueue extends EventTarget {
       expiresAt: Date.now() + ttlMs,
       origin: tab?.url || String(tabUrl || ""),
       tabWsUrl: tab?.wsUrl || null,
+      extensionTabId: tab?.extensionTabId ?? null,
+      transport: tab?.transport || "simulator",
       action: "live_takeover",
       summary: reason.trim(),
       reason: reason.trim(),
@@ -1299,7 +1359,7 @@ export class HandoffQueue extends EventTarget {
       timeline: [
         this.#entry(
           "takeover",
-          `[${agent}] Live Touch Takeover active (${tab ? "Live Chrome CDP" : "Simulator"}): ${reason.trim()}`,
+          `[${agent}] Live Touch Takeover active (${tab?.transport === "chrome-extension" ? "Zero-CDP Chrome Extension" : tab ? "Live Chrome CDP" : "Simulator"}): ${reason.trim()}`,
         ),
       ],
     };
@@ -1527,6 +1587,8 @@ export class HandoffQueue extends EventTarget {
         try {
           domRes = ticket.tabWsUrl
             ? await this.#chromeCdpNode.readDomText(ticket.tabWsUrl, selector, expectedOrigin)
+            : ticket.extensionTabId && this.#extensionBridge?.isConnected()
+            ? await this.#extensionBridge.readDomText(ticket.extensionTabId, selector, expectedOrigin)
             : await this.#simulatorNode.readDomText({ selector, origin: expectedOrigin });
         } catch (readErr) {
           this.#auditLog.record({
@@ -1897,11 +1959,14 @@ export class HandoffQueue extends EventTarget {
           statusCode: 400,
         });
       }
+      const useExt = Boolean(!ticket.tabWsUrl && ticket.extensionTabId && this.#extensionBridge?.isConnected());
       const res = ticket.tabWsUrl
         ? await this.#chromeCdpNode.clickAt(ticket.tabWsUrl, nx, ny)
+        : useExt
+        ? await this.#extensionBridge.clickAt(ticket.extensionTabId, nx, ny, ticket.origin || null)
         : await this.#simulatorNode.clickAt({ x: nx, y: ny, scene: "clinic_takeover" });
       ticket.cursor = { x: nx, y: ny };
-      if (!ticket.tabWsUrl && res.label) ticket.selectedSlot = res.label;
+      if (!ticket.tabWsUrl && !useExt && res.label) ticket.selectedSlot = res.label;
       detail = `Tap: ${res.label}`;
     } else if (type === "drag") {
       const nx1 = Math.max(0, Math.min(1, Number(payload.x1)));
@@ -1915,8 +1980,11 @@ export class HandoffQueue extends EventTarget {
         );
       }
       const steps = Math.max(2, Math.min(30, Number(payload.steps) || 10));
+      const useExt = Boolean(!ticket.tabWsUrl && ticket.extensionTabId && this.#extensionBridge?.isConnected());
       const res = ticket.tabWsUrl
         ? await this.#chromeCdpNode.dragAt(ticket.tabWsUrl, nx1, ny1, nx2, ny2, steps)
+        : useExt
+        ? await this.#extensionBridge.dragAt(ticket.extensionTabId, nx1, ny1, nx2, ny2, steps, ticket.origin || null)
         : await this.#simulatorNode.dragAt({
             x1: nx1,
             y1: ny1,
@@ -1930,18 +1998,24 @@ export class HandoffQueue extends EventTarget {
       const text = String(payload.text ?? "");
       if (ticket.tabWsUrl) {
         await this.#chromeCdpNode.typeText(ticket.tabWsUrl, text);
+      } else if (ticket.extensionTabId && this.#extensionBridge?.isConnected()) {
+        await this.#extensionBridge.typeText(ticket.extensionTabId, text, ticket.origin || null);
       }
       detail = `Typed ${text.length} char(s) during Live Takeover`;
     } else if (type === "key") {
       const key = String(payload.key || "Enter");
       if (ticket.tabWsUrl) {
         await this.#chromeCdpNode.pressKey(ticket.tabWsUrl, key);
+      } else if (ticket.extensionTabId && this.#extensionBridge?.isConnected()) {
+        await this.#extensionBridge.pressKey(ticket.extensionTabId, key, ticket.origin || null);
       }
       detail = `Key pressed: ${key}`;
     } else if (type === "scroll") {
       const deltaY = Number(payload.deltaY) || 320;
       if (ticket.tabWsUrl) {
         await this.#chromeCdpNode.scrollAt(ticket.tabWsUrl, 0.5, 0.5, deltaY);
+      } else if (ticket.extensionTabId && this.#extensionBridge?.isConnected()) {
+        await this.#extensionBridge.scrollAt(ticket.extensionTabId, 0.5, 0.5, deltaY, ticket.origin || null);
       }
       detail = `Scrolled ${deltaY > 0 ? "down" : "up"} (${deltaY}px)`;
     } else {
@@ -1977,6 +2051,14 @@ export class HandoffQueue extends EventTarget {
     if (ticket.tabWsUrl) {
       try {
         sanitizedSummary = await this.#chromeCdpNode.readSanitizedSummary(ticket.tabWsUrl);
+      } catch {
+        sanitizedSummary = sanitizeScreenOutput(
+          `Human handed back control after ${ticket.actionsPerformed} action(s).`,
+        );
+      }
+    } else if (ticket.extensionTabId && this.#extensionBridge?.isConnected()) {
+      try {
+        sanitizedSummary = await this.#extensionBridge.readSanitizedSummary(ticket.extensionTabId);
       } catch {
         sanitizedSummary = sanitizeScreenOutput(
           `Human handed back control after ${ticket.actionsPerformed} action(s).`,
@@ -2086,20 +2168,45 @@ export class HandoffQueue extends EventTarget {
   }
 
   async #resolveTab(targetUrl) {
-    if (!this.#chromeCdpNode || typeof this.#chromeCdpNode.findTabByUrl !== "function") {
-      return null;
+    if (this.#chromeCdpNode && typeof this.#chromeCdpNode.findTabByUrl === "function") {
+      try {
+        const cdpTab = await this.#chromeCdpNode.findTabByUrl(targetUrl);
+        if (cdpTab) return { ...cdpTab, transport: "cdp" };
+      } catch {
+        // fall through to Zero-CDP extension bridge
+      }
     }
-    try {
-      return await this.#chromeCdpNode.findTabByUrl(targetUrl);
-    } catch {
-      return null;
+    if (this.#extensionBridge?.isConnected()) {
+      try {
+        const extTab = await this.#extensionBridge.findTabByUrl(targetUrl);
+        if (extTab) {
+          return {
+            id: extTab.id,
+            title: extTab.title || "Chrome Tab",
+            url: extTab.url || "",
+            origin: extTab.origin || "",
+            wsUrl: null,
+            extensionTabId: extTab.id,
+            transport: "chrome-extension",
+          };
+        }
+      } catch {
+        // fall through to simulator
+      }
     }
+    return null;
   }
 
   async #captureViewport(ticket, fallbackScene, stepTitle) {
     if (ticket.tabWsUrl) {
       try {
         return await this.#chromeCdpNode.captureScreenshot(ticket.tabWsUrl);
+      } catch {
+        // Fallback smoothly to annotated SVG viewport
+      }
+    } else if (ticket.extensionTabId && this.#extensionBridge?.isConnected()) {
+      try {
+        return await this.#extensionBridge.captureScreenshot(ticket.extensionTabId);
       } catch {
         // Fallback smoothly to annotated SVG viewport
       }

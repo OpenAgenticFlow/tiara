@@ -18,4 +18,10 @@ Zero-CDP-flag Blind OTP & Blind Fill companion for Chrome. Instead of relaunchin
 npx -y opentiara extension manifest --extension-id <32-char-extension-id>
 ```
 
-Use `--dry-run` to preview the manifest path and JSON without writing to disk.
+4. Run the loopback stdio bridge (or let Chrome invoke it directly once registered via the manifest):
+
+```bash
+npx -y opentiara native-host
+```
+
+Use `--dry-run` on `extension manifest` to preview the manifest path and JSON without writing to disk.
