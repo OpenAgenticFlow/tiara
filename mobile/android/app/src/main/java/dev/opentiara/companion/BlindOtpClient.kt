@@ -514,6 +514,122 @@ object BlindOtpClient {
         body = JSONObject().put("note", note),
     )
 
+    data class BinaryStreamFrame(
+        val contentType: String,
+        val bytes: ByteArray,
+        val seq: Int,
+        val fps: Int,
+    )
+
+    private fun readAsciiLine(input: java.io.InputStream): String? {
+        val buf = java.io.ByteArrayOutputStream()
+        while (true) {
+            val b = input.read()
+            if (b == -1) {
+                return if (buf.size() == 0) null else buf.toString(Charsets.UTF_8.name()).trimEnd('\r')
+            }
+            if (b == '\n'.code) {
+                return buf.toString(Charsets.UTF_8.name()).trimEnd('\r')
+            }
+            buf.write(b)
+            if (buf.size() > 8192) {
+                throw IllegalStateException("Multipart header line exceeded 8 KB limit")
+            }
+        }
+    }
+
+    /**
+     * Parses `multipart/x-mixed-replace` binary frames from `GET /api/handoffs/:id/stream`.
+     * Stops cleanly when `maxFrames` is reached, EOF occurs, or `onFrame` returns `false`.
+     */
+    fun parseMultipartFrames(
+        input: java.io.InputStream,
+        boundary: String = "tiaraframe",
+        maxFrames: Int = Int.MAX_VALUE,
+        onFrame: (BinaryStreamFrame) -> Boolean,
+    ): Int {
+        val marker = "--$boundary"
+        var emitted = 0
+        while (emitted < maxFrames) {
+            var line = readAsciiLine(input) ?: break
+            while (line.isBlank() || line != marker) {
+                if (line == "$marker--") return emitted
+                line = readAsciiLine(input) ?: return emitted
+            }
+            var contentType = "image/jpeg"
+            var contentLength = -1
+            var seq = emitted + 1
+            var fps = 12
+            while (true) {
+                val headerLine = readAsciiLine(input) ?: return emitted
+                if (headerLine.isEmpty()) break
+                val colonIdx = headerLine.indexOf(':')
+                if (colonIdx <= 0) continue
+                val key = headerLine.substring(0, colonIdx).trim().lowercase()
+                val value = headerLine.substring(colonIdx + 1).trim()
+                when (key) {
+                    "content-type" -> contentType = value
+                    "content-length" -> contentLength = value.toIntOrNull() ?: -1
+                    "x-tiara-frame-seq" -> seq = value.toIntOrNull() ?: seq
+                    "x-tiara-fps" -> fps = value.toIntOrNull() ?: fps
+                }
+            }
+            if (contentLength <= 0 || contentLength > 4 * 1024 * 1024) {
+                return emitted
+            }
+            val payload = ByteArray(contentLength)
+            var offset = 0
+            while (offset < contentLength) {
+                val read = input.read(payload, offset, contentLength - offset)
+                if (read <= 0) return emitted
+                offset += read
+            }
+            emitted += 1
+            if (!onFrame(BinaryStreamFrame(contentType = contentType, bytes = payload, seq = seq, fps = fps))) {
+                return emitted
+            }
+        }
+        return emitted
+    }
+
+    /**
+     * Connects to the Hub's adaptive 10-15fps binary frame stream for an active `LIVE_TAKEOVER` ticket.
+     */
+    fun streamTakeoverFrames(
+        hubUrl: String,
+        pairToken: String,
+        ticketId: String,
+        fps: Int = 12,
+        onFrame: (BinaryStreamFrame) -> Boolean,
+    ): Boolean {
+        val safeHub = try {
+            OtpExtractor.validateHubUrl(hubUrl)
+        } catch (_: Exception) {
+            return false
+        }
+        if (pairToken.isBlank() || ticketId.isBlank()) return false
+        val safeFps = fps.coerceIn(1, 15)
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL("$safeHub/api/handoffs/${java.net.URLEncoder.encode(ticketId, "UTF-8")}/stream?fps=$safeFps").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 5000
+                readTimeout = 15000
+                setRequestProperty("Authorization", "Bearer $pairToken")
+                setRequestProperty("Accept", "multipart/x-mixed-replace")
+            }
+            if (conn.responseCode !in 200..299) return false
+            conn.inputStream.use { input ->
+                parseMultipartFrames(input = input, boundary = "tiaraframe", onFrame = onFrame)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     fun killAll(hubUrl: String, pairToken: String): Boolean = postAuthenticatedJson(
         hubUrl = hubUrl,
         pairToken = pairToken,

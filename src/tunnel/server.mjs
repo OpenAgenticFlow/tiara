@@ -411,6 +411,8 @@ export function createTiaraServer({
   }
 
   const sseClients = new Set();
+  const activeFrameStreams = new Set();
+  const MAX_FRAME_STREAMS = 16;
   const failedPairAttempts = new Map();
   const oneTimePairingCodes = new Map();
   const MAX_ONE_TIME_CODES = 64;
@@ -1130,7 +1132,7 @@ export function createTiaraServer({
         }
 
         const handoffMatch = pathname.match(
-          /^\/api\/handoffs\/([^/]+)(?:\/(frame|approve|reject|kill|verify-execution|outcome|takeover\/action|takeover\/handback))?$/,
+          /^\/api\/handoffs\/([^/]+)(?:\/(frame|stream|approve|reject|kill|verify-execution|outcome|takeover\/action|takeover\/handback))?$/,
         );
         if (handoffMatch) {
           const ticketId = decodeURIComponent(handoffMatch[1]);
@@ -1146,6 +1148,167 @@ export function createTiaraServer({
               "Cache-Control": "no-store",
             });
             res.end(frame.buffer);
+            return;
+          }
+
+          if (action === "stream" && req.method === "GET") {
+            const initialTicket = activeHandoffQueue.getTicket(ticketId);
+            if (!initialTicket) {
+              return sendJson(res, 404, { error: "Handoff ticket not found" });
+            }
+            if (activeFrameStreams.size >= MAX_FRAME_STREAMS) {
+              return sendJson(res, 429, {
+                error: "Too many concurrent frame streams.",
+                code: "STREAM_LIMIT_REACHED",
+              });
+            }
+
+            const targetFps = Math.max(1, Math.min(15, Math.round(Number(url.searchParams.get("fps")) || 12)));
+            const initialQuality = Math.max(30, Math.min(90, Math.round(Number(url.searchParams.get("quality")) || 62)));
+            const maxFramesParam = url.searchParams.get("maxFrames");
+            const maxFrames =
+              maxFramesParam !== null && Number.isFinite(Number(maxFramesParam)) && Number(maxFramesParam) >= 1
+                ? Math.floor(Number(maxFramesParam))
+                : Infinity;
+            const targetIntervalMs = Math.round(1000 / targetFps);
+            const boundary = "tiaraframe";
+
+            applySecurityHeaders(res);
+            res.writeHead(200, {
+              "Content-Type": `multipart/x-mixed-replace; boundary=${boundary}`,
+              "Cache-Control": "no-store, no-transform",
+              Pragma: "no-cache",
+              "X-Accel-Buffering": "no",
+              Connection: "keep-alive",
+            });
+            res.flushHeaders?.();
+
+            let closed = false;
+            let seq = 0;
+            let currentQuality = initialQuality;
+            let effectiveIntervalMs = targetIntervalMs;
+            let wakeTimer = null;
+            let wakeResolve = null;
+
+            const wakeNow = () => {
+              if (wakeTimer) {
+                clearTimeout(wakeTimer);
+                wakeTimer = null;
+              }
+              if (wakeResolve) {
+                const fn = wakeResolve;
+                wakeResolve = null;
+                fn();
+              }
+            };
+
+            const onFrameEvent = (ev) => {
+              if (ev?.detail?.ticketId === ticketId) {
+                wakeNow();
+              }
+            };
+            const onTicketUpdate = (ev) => {
+              const t = ev?.detail;
+              if (t?.id === ticketId && t.status !== "LIVE_TAKEOVER") {
+                wakeNow();
+              }
+            };
+
+            const streamHandle = {
+              close() {
+                if (closed) return;
+                closed = true;
+                activeHandoffQueue.removeEventListener("frame", onFrameEvent);
+                activeHandoffQueue.removeEventListener("update", onTicketUpdate);
+                wakeNow();
+                activeFrameStreams.delete(streamHandle);
+                try {
+                  res.end();
+                } catch {
+                  // ignore socket close errors
+                }
+              },
+            };
+
+            activeFrameStreams.add(streamHandle);
+            activeHandoffQueue.addEventListener("frame", onFrameEvent);
+            activeHandoffQueue.addEventListener("update", onTicketUpdate);
+            req.on("close", () => streamHandle.close());
+            res.on("close", () => streamHandle.close());
+
+            const waitInterval = (ms) =>
+              new Promise((resolve) => {
+                if (closed) {
+                  resolve();
+                  return;
+                }
+                wakeResolve = resolve;
+                wakeTimer = setTimeout(() => {
+                  wakeTimer = null;
+                  if (wakeResolve === resolve) wakeResolve = null;
+                  resolve();
+                }, ms);
+                wakeTimer.unref?.();
+              });
+
+            const writeDrainSafe = async (chunk) => {
+              if (closed || res.writableEnded || res.destroyed) return false;
+              const ok = res.write(chunk);
+              if (ok) return true;
+              await new Promise((resolve) => {
+                const onDone = () => {
+                  res.removeListener("drain", onDone);
+                  res.removeListener("close", onDone);
+                  resolve();
+                };
+                res.once("drain", onDone);
+                res.once("close", onDone);
+              });
+              return false;
+            };
+
+            (async () => {
+              try {
+                while (!closed && seq < maxFrames) {
+                  const currentTicket = activeHandoffQueue.getTicket(ticketId);
+                  if (!currentTicket) break;
+                  const startedAt = Date.now();
+                  const frame = await activeHandoffQueue.captureTicketFrameBinary(ticketId, {
+                    quality: currentQuality,
+                  });
+                  if (closed) break;
+                  if (frame && frame.buffer.length > 0) {
+                    seq += 1;
+                    const effectiveFps = Math.max(1, Math.min(15, Math.round(1000 / Math.max(1, effectiveIntervalMs))));
+                    const header = Buffer.from(
+                      `--${boundary}\r\n` +
+                        `Content-Type: ${frame.contentType}\r\n` +
+                        `Content-Length: ${frame.buffer.length}\r\n` +
+                        `X-Tiara-Frame-Seq: ${seq}\r\n` +
+                        `X-Tiara-Fps: ${effectiveFps}\r\n` +
+                        `X-Tiara-Quality: ${currentQuality}\r\n\r\n`,
+                      "utf8",
+                    );
+                    const noBackpressure = await writeDrainSafe(
+                      Buffer.concat([header, frame.buffer, Buffer.from("\r\n", "utf8")]),
+                    );
+                    const elapsed = Date.now() - startedAt;
+                    if (!noBackpressure) {
+                      currentQuality = Math.max(32, currentQuality - 10);
+                      effectiveIntervalMs = Math.min(500, Math.round(effectiveIntervalMs * 1.4));
+                    } else if (elapsed < targetIntervalMs * 0.6) {
+                      currentQuality = Math.min(initialQuality, currentQuality + 4);
+                      effectiveIntervalMs = Math.max(targetIntervalMs, Math.round(effectiveIntervalMs * 0.8));
+                    }
+                  }
+                  if (currentTicket.status !== "LIVE_TAKEOVER") break;
+                  if (seq >= maxFrames) break;
+                  await waitInterval(effectiveIntervalMs);
+                }
+              } finally {
+                streamHandle.close();
+              }
+            })();
             return;
           }
 
@@ -1330,6 +1493,10 @@ export function createTiaraServer({
       activeHandoffQueue.removeEventListener("update", handleHandoffUpdate);
       orchestrator.killAll();
       activeHandoffQueue.killAll();
+      for (const streamHandle of Array.from(activeFrameStreams)) {
+        streamHandle.close();
+      }
+      activeFrameStreams.clear();
       for (const client of sseClients) {
         try {
           client.end();
