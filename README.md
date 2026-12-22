@@ -52,10 +52,9 @@ npx -y opentiara
 # Or install via Homebrew Tap (Node CLI + Rust tiara-rs)
 brew tap openkeep/tap && brew install opentiara
 
-# Or try the local 2FA + Passkey/Turnstile sandbox, wire Claude Code & run doctor
-npx -y opentiara harness --launch-chrome
+# Or attach to Claude Code & run the canary zero-leak self-check
 claude mcp add opentiara -- npx -y opentiara mcp --auto-connect
-npx -y opentiara doctor
+npx -y opentiara doctor --leak-check
 ```
 
 **1-Click IDE & Plugin Install:**
@@ -94,7 +93,7 @@ Start in **under 30 seconds** with your phone browser, or install the redesigned
 
 | Tier | Channel | Setup | Best For |
 | :---: | :--- | :--- | :--- |
-| **1 (Default)** | **Phone Browser PWA + Web Push** | Scan QR → tap **Enable Lock-Screen Push** (zero-dep VAPID) | **Zero app install** — lock-screen wakeup, 5s Live Takeover, 1-tap `PAUSED_FOR_HUMAN` |
+| **1 (Default)** | **iPhone Safari & Android Chrome PWA** | Scan QR → tap **Enable Lock-Screen Push** (zero-dep VAPID) | **Zero app install** — works on **iPhone (iOS 16.4+)** & Android: lock-screen push, 5s Tap/Drag Takeover, 1-tap `PAUSED_FOR_HUMAN` |
 | **2 (Optional)** | **`ntfy` / Telegram / Slack / Discord** | Set `OPENTIARA_NTFY_TOPIC`, Telegram, Slack, or Discord env vars | Instant push alerts + signed remote Approve/Reject |
 | **3 (Native)** | **Android Companion APK / iOS** | [`mobile/android/`](mobile/android/README.md) (3.4 MB Compose) or [`mobile/ios/`](mobile/ios/) | Background SMS/Notification Blind-OTP, Interactive Demo, Biometrics & Dynamic Island |
 
@@ -132,7 +131,7 @@ Also auto-wires **Antigravity, Cursor, VS Code, Windsurf, Codex CLI, Gemini CLI,
 
 - **Normative Protocol Spec**: [`spec/HHP-1.0.md`](spec/HHP-1.0.md) & [`spec/hhp-1.0.schema.json`](spec/hhp-1.0.schema.json) (`npm run conformance` verifies Node.js & Rust `tiara-rs`)
 - **Security Architecture & Pure-Rust `tiara-rs`**: [`docs/SECURITY_ARCHITECTURE.md`](docs/SECURITY_ARCHITECTURE.md) (`tiara-e2e-v1`, `tiara-cdp-proxy`, `HHP-APPROVE-V1`, `< 100 LOC` `tiara-guard`, Homebrew & `cargo add tiara-guard`)
-- **Privacy Guarantee**: [`docs/WHAT_LEAVES_YOUR_MACHINE.md`](docs/WHAT_LEAVES_YOUR_MACHINE.md) & [`SECURITY.md`](SECURITY.md)
+- **Privacy & Trust FAQ**: [`docs/FAQ.md`](docs/FAQ.md) (Prompt-Injection boundary, iPhone/Android matrix, canary test-order guide), [`docs/WHAT_LEAVES_YOUR_MACHINE.md`](docs/WHAT_LEAVES_YOUR_MACHINE.md) & [`SECURITY.md`](SECURITY.md)
 
 ---
 
