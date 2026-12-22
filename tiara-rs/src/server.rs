@@ -514,11 +514,29 @@ fn handle_connection(
                     "ok": true,
                     "host": safe_host,
                     "cdpUrl": store.cdp_url,
+                    "capture": crate::capture::detect_capture_capabilities(),
                     "e2e": e2e_hub.public_json(),
                     "handoffs": store.list_tickets(),
                 }),
                 None,
             );
+        }
+
+        if method == "GET" && pathname == "/api/capture/capabilities" {
+            return send_json(
+                &mut stream,
+                200,
+                &json!(crate::capture::detect_capture_capabilities()),
+                None,
+            );
+        }
+
+        if method == "GET" && pathname == "/api/cdp/tabs" {
+            let client = match crate::cdp::RustCdpClient::new(&store.cdp_url, true) {
+                Ok(c) => c,
+                Err(err) => return send_vault_error(&mut stream, &err),
+            };
+            return send_json(&mut stream, 200, &json!(client.probe()), None);
         }
 
         if method == "GET" && pathname == "/api/handoffs" {
@@ -701,6 +719,35 @@ fn handle_connection(
                         Err(err) => return send_vault_error(&mut stream, &err),
                     };
                     let kind = body.get("type").and_then(|v| v.as_str()).unwrap_or("click");
+                    if let Some(ws_url) = str_field(&body, "wsUrl", "ws_url") {
+                        let client = match crate::cdp::RustCdpClient::new(&store.cdp_url, false) {
+                            Ok(c) => c,
+                            Err(err) => return send_vault_error(&mut stream, &err),
+                        };
+                        let cdp_res = match kind {
+                            "type" => {
+                                let text = body.get("text").and_then(|v| v.as_str()).unwrap_or("");
+                                client.type_text(ws_url, text)
+                            }
+                            "scroll" => {
+                                let x = body.get("x").and_then(|v| v.as_f64()).unwrap_or(640.0);
+                                let y = body.get("y").and_then(|v| v.as_f64()).unwrap_or(400.0);
+                                let dy = body
+                                    .get("deltaY")
+                                    .and_then(|v| v.as_f64())
+                                    .unwrap_or(320.0);
+                                client.scroll_at(ws_url, x, y, dy)
+                            }
+                            _ => {
+                                let x = body.get("x").and_then(|v| v.as_f64()).unwrap_or(640.0);
+                                let y = body.get("y").and_then(|v| v.as_f64()).unwrap_or(400.0);
+                                client.click_at(ws_url, x, y)
+                            }
+                        };
+                        if let Err(err) = cdp_res {
+                            return send_vault_error(&mut stream, &err);
+                        }
+                    }
                     return match store.takeover_action(ticket_id, &format!("Takeover action: {kind}")) {
                         Ok(t) => send_json(&mut stream, 200, &json!({ "ticket": t }), None),
                         Err(err) => send_vault_error(&mut stream, &err),

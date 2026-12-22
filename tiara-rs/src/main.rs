@@ -16,6 +16,8 @@ fn usage() -> &'static str {
      Usage:\n\
        tiara-rs serve [--host 127.0.0.1] [--port 7742] [--token <TOKEN>] [--cdp-url http://127.0.0.1:9222]\n\
        tiara-rs mcp [--cdp-url http://127.0.0.1:9222]\n\
+       tiara-rs cdp-tabs [--cdp-url http://127.0.0.1:9222] [--auto-connect]\n\
+       tiara-rs capture-info\n\
        tiara-rs guard-check [--host 127.0.0.1] [--cdp-url http://127.0.0.1:9222] [--action <TEXT>] [--pause-state PAUSED_FOR_HUMAN] [--enforce-core-hitl true]\n"
 }
 
@@ -120,6 +122,31 @@ fn main() {
                 eprintln!("MCP stdio error: {err}");
                 process::exit(1);
             }
+        }
+        "cdp-tabs" => {
+            let mut cdp_url = "http://127.0.0.1:9222".to_string();
+            let mut auto_connect = false;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--cdp-url" => cdp_url = next_arg(&args, &mut i, "--cdp-url"),
+                    "--auto-connect" => auto_connect = true,
+                    other => {
+                        eprintln!("Unknown flag: {other}");
+                        process::exit(2);
+                    }
+                }
+                i += 1;
+            }
+            let client = tiara_rs::cdp::RustCdpClient::new(&cdp_url, auto_connect).unwrap_or_else(|e| {
+                eprintln!("Guard error: {e}");
+                process::exit(1);
+            });
+            println!("{}", serde_json::to_string_pretty(&client.probe()).unwrap_or_default());
+        }
+        "capture-info" => {
+            let caps = tiara_rs::capture::detect_capture_capabilities();
+            println!("{}", serde_json::to_string_pretty(&caps).unwrap_or_default());
         }
         "guard-check" => {
             let mut host = "127.0.0.1".to_string();
