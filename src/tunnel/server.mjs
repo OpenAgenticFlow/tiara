@@ -374,6 +374,7 @@ export function createTiaraServer({
   handoffQueue = null,
   vault,
   chromeCdpNode,
+  extensionBridge = null,
   ntfyChannel = null,
   webPushChannel = null,
   slackChannel = null,
@@ -401,7 +402,13 @@ export function createTiaraServer({
       vault,
       simulatorNode: new SimulatorNode(),
       chromeCdpNode,
+      extensionBridge,
     });
+  const activeExtensionBridge =
+    extensionBridge ||
+    (typeof activeHandoffQueue.getExtensionBridge === "function"
+      ? activeHandoffQueue.getExtensionBridge()
+      : null);
   if (typeof activeHandoffQueue.setApprovalSecurity === "function") {
     activeHandoffQueue.setApprovalSecurity({
       deviceKeyRegistry,
@@ -954,6 +961,58 @@ export function createTiaraServer({
           return sendJson(res, 200, { ok: true, ...delivery });
         }
 
+        if (pathname.startsWith("/api/extension/bridge/")) {
+          const remoteAddr = String(req.socket?.remoteAddress || "").trim();
+          const isLoopbackSocket =
+            remoteAddr === "127.0.0.1" ||
+            remoteAddr === "::1" ||
+            remoteAddr === "::ffff:127.0.0.1";
+          if (!isLoopbackSocket) {
+            return sendJson(res, 403, {
+              error: "Extension native-host bridge endpoints are strictly loopback-only.",
+              code: "EXTENSION_BRIDGE_LOOPBACK_ONLY",
+            });
+          }
+          if (!isBearerAuthorized(req)) {
+            return sendJson(res, 401, { error: "Unauthorized" });
+          }
+          if (!activeExtensionBridge) {
+            return sendJson(res, 503, {
+              error: "Extension bridge is not enabled on this Hub.",
+              code: "EXTENSION_BRIDGE_DISABLED",
+            });
+          }
+
+          if (req.method === "GET" && pathname === "/api/extension/bridge/events") {
+            applySecurityHeaders(res);
+            res.writeHead(200, {
+              "Content-Type": "text/event-stream; charset=utf-8",
+              "Cache-Control": "no-cache, no-store, no-transform",
+              Connection: "keep-alive",
+              "X-Accel-Buffering": "no",
+            });
+            res.flushHeaders?.();
+            const extId = String(req.headers["x-tiara-extension-id"] || "").trim() || null;
+            activeExtensionBridge.attachBridge(res, { extensionId: extId });
+            res.write(`retry: 1500\n\nevent: ready\ndata: ${JSON.stringify({ ok: true })}\n\n`);
+            req.on("close", () => activeExtensionBridge.detachBridge(res));
+            return;
+          }
+
+          if (req.method === "POST" && pathname === "/api/extension/bridge/reply") {
+            const body = await readJsonBody(req);
+            return sendJson(res, 200, activeExtensionBridge.handleReply(body));
+          }
+
+          if (req.method === "POST" && pathname === "/api/extension/bridge/claim") {
+            const body = await readJsonBody(req);
+            const claimed = activeExtensionBridge.claimSecret(body.claimId);
+            return sendJson(res, 200, claimed);
+          }
+
+          return sendJson(res, 404, { error: "Extension bridge route not found" });
+        }
+
         if (req.method === "GET" && pathname === "/api/ledger") {
           const ledger = activeHandoffQueue.getSpendingLedger?.();
           return sendJson(res, 200, {
@@ -975,6 +1034,9 @@ export function createTiaraServer({
             ok: true,
             host: safeHost,
             cdp,
+            extensionBridge: activeExtensionBridge
+              ? activeExtensionBridge.status()
+              : { connected: false, extensionId: null, connectedAt: null, pendingCommands: 0 },
             e2e: {
               ...e2eKeypair.publicInfo(),
               requireE2e: Boolean(requireE2e),
@@ -1488,6 +1550,7 @@ export function createTiaraServer({
     },
     stop() {
       e2eKeypair.zeroize();
+      activeExtensionBridge?.close?.();
       chromeCdpNode?.close?.();
       orchestrator.removeEventListener("update", handleRunUpdate);
       activeHandoffQueue.removeEventListener("update", handleHandoffUpdate);

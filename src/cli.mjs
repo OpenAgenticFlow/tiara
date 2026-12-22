@@ -42,7 +42,9 @@ import { createMcpBridge } from "./mcp/stdio.mjs";
 import {
   BlindCdpProxy,
   ChromeCdpNode,
+  ExtensionBridgeNode,
   SimulatorNode,
+  createNativeHostBridge,
   discoverLocalChromeCdp,
   findLocalChromeBinary,
   generateNativeMessagingManifest,
@@ -99,6 +101,7 @@ Usage:
   opentiara audit    <verify|export> [--path <file>] [--format jsonl|json] [--json]
   opentiara policy   check [--path <file>] [--preset <name>] [--action <act>] [--origin <url>] [--amount <num>] [--risk <level>] [--json]
   opentiara extension manifest --extension-id <32-char-id> [--dry-run] [--json]
+  opentiara native-host [--hub-url http://127.0.0.1:7742] [--token <TOKEN>]
   opentiara harness  [--port 7743] [--launch-chrome] [--cdp-port 9222]
   opentiara doctor   [--cdp-url http://127.0.0.1:9222] [--leak-check] [--probe-ws] [--json]
   opentiara validate
@@ -186,6 +189,7 @@ export async function bootHub({
   const vault = new BlindOtpVault();
   const simulatorNode = new SimulatorNode();
   const chromeCdpNode = new ChromeCdpNode({ cdpUrl, autoConnect });
+  const extensionBridge = new ExtensionBridgeNode();
   let cdpProxy = null;
   let cdpProxyAddr = null;
   if (cdpProxyPort !== null && Number.isFinite(Number(cdpProxyPort))) {
@@ -219,6 +223,7 @@ export async function bootHub({
     vault,
     simulatorNode,
     chromeCdpNode,
+    extensionBridge,
     secretResolver,
     cdpProxy,
     auditLog,
@@ -231,6 +236,7 @@ export async function bootHub({
     handoffQueue,
     vault,
     chromeCdpNode,
+    extensionBridge,
     host,
     port,
     token: resolvedToken,
@@ -407,6 +413,7 @@ export async function bootHub({
       await cdpProxy?.stop();
       tunnelHandle?.stop();
       chromeCdpNode?.close?.();
+      extensionBridge?.close?.();
       if (persistRuntime) removeOwnRuntimeFile(runtimePath);
       await tiaraServer.stop();
     },
@@ -1410,6 +1417,43 @@ function cmdExtension(opts) {
   }
 }
 
+async function cmdNativeHost(opts) {
+  // CRITICAL: stdout is strictly reserved for 4-byte LE framed Chrome Native Messaging JSON.
+  let runtime = null;
+  try {
+    if (fs.existsSync(DEFAULT_RUNTIME_PATH)) {
+      runtime = JSON.parse(fs.readFileSync(DEFAULT_RUNTIME_PATH, "utf8"));
+    }
+  } catch {
+    runtime = null;
+  }
+  const hubUrl = String(
+    opts["hub-url"] || process.env.OPENTIARA_HUB_URL || runtime?.baseUrl || "http://127.0.0.1:7742",
+  );
+  const token = String(
+    opts.token || process.env.OPENTIARA_HUB_TOKEN || runtime?.token || "",
+  );
+  if (!token) {
+    process.stderr.write(
+      "[opentiara-native-host] Missing Hub Bearer token. Run `opentiara start` first or pass --token.\n",
+    );
+    process.exit(1);
+  }
+  const hostBridge = createNativeHostBridge({
+    hubUrl,
+    token,
+  });
+  hostBridge.start();
+
+  const shutdown = () => {
+    hostBridge.stop();
+    process.exit(0);
+  };
+  process.stdin.on("end", shutdown);
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+}
+
 async function main() {
   const rawArgv = process.argv.slice(2);
   const args = parseArgs(rawArgv);
@@ -1432,6 +1476,8 @@ async function main() {
     cmdPolicy(args);
   } else if (command === "extension") {
     cmdExtension(args);
+  } else if (command === "native-host") {
+    await cmdNativeHost(args);
   } else if (command === "validate") {
     await cmdValidate();
   } else if (command === "cdp-tabs") {
