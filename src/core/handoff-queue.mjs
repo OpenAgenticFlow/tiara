@@ -6,6 +6,7 @@ import {
   verifyExecutionBinding,
 } from "./binding.mjs";
 import { evaluateApprovalPolicy, evaluateVaultBinding } from "./policy.mjs";
+import { SpendingLedger } from "./spending-ledger.mjs";
 import { generateApprovalNonce } from "../crypto/device-signing.mjs";
 import { resolveTotpCode } from "../crypto/totp.mjs";
 import {
@@ -41,6 +42,7 @@ export class HandoffQueue extends EventTarget {
   #cdpProxy;
   #auditLog;
   #policy;
+  #spendingLedger;
   #approvalSecurity = {
     deviceKeyRegistry: null,
     requireDeviceSignature: false,
@@ -55,6 +57,7 @@ export class HandoffQueue extends EventTarget {
     cdpProxy = null,
     auditLog = null,
     policy = null,
+    spendingLedger = null,
     frameIntervalMs = 400,
   }) {
     super();
@@ -65,7 +68,12 @@ export class HandoffQueue extends EventTarget {
     this.#cdpProxy = cdpProxy;
     this.#auditLog = auditLog || new AuditLog();
     this.#policy = policy || null;
+    this.#spendingLedger = spendingLedger || new SpendingLedger({ filePath: null });
     this.#frameIntervalMs = frameIntervalMs;
+  }
+
+  getSpendingLedger() {
+    return this.#spendingLedger;
   }
 
   getPolicy() {
@@ -542,6 +550,7 @@ export class HandoffQueue extends EventTarget {
 
     ctrl.timer = setTimeout(() => {
       if (TERMINAL_STATUSES.has(ticket.status)) return;
+      this.#spendingLedger.release({ ticketId: ticket.id, reason: "expired" });
       ticket.status = "EXPIRED";
       ticket.finishedAt = new Date().toISOString();
       ticket.updatedAt = ticket.finishedAt;
@@ -924,6 +933,50 @@ export class HandoffQueue extends EventTarget {
       throw err;
     }
 
+    let capEval = { allowed: true, identityChanged: false, tier: "probation", matchedRules: [] };
+    if (
+      policyDecision.spendingCaps &&
+      policyDecision.extractedAmount !== null &&
+      policyDecision.extractedAmount > 0
+    ) {
+      try {
+        capEval = this.#spendingLedger.evaluateCaps(policyDecision.spendingCaps, {
+          merchantId: policyDecision.merchantId,
+          merchantFingerprint: policyDecision.merchantFingerprint,
+          riskGroup: policyDecision.riskGroup,
+          amount: policyDecision.extractedAmount,
+        });
+      } catch (err) {
+        this.#auditLog.record({
+          event: "spending_cap_exceeded",
+          agent: String(agent || "mcp-agent"),
+          ticketId,
+          origin: resolvedOrigin,
+          action: action.trim(),
+          status: "DENIED",
+          note: err?.message || "Spending cap exceeded",
+          meta: {
+            code: err?.code || "SPENDING_CAP_EXCEEDED",
+            ...(err?.details ? { details: err.details } : {}),
+          },
+        });
+        throw err;
+      }
+      this.#spendingLedger.reserve({
+        ticketId,
+        merchantId: policyDecision.merchantId,
+        merchantFingerprint: policyDecision.merchantFingerprint,
+        riskGroup: policyDecision.riskGroup,
+        amount: policyDecision.extractedAmount,
+        origin: resolvedOrigin,
+      });
+    }
+
+    const effectiveRiskLevel = capEval.identityChanged
+      ? "critical"
+      : policyDecision.effectiveRiskLevel;
+    const combinedRules = [...policyDecision.matchedRules, ...capEval.matchedRules];
+
     const approvalDigest = computeApprovalDigest({
       action: action.trim(),
       origin: resolvedOrigin,
@@ -943,8 +996,11 @@ export class HandoffQueue extends EventTarget {
       tabWsUrl: tab?.wsUrl || null,
       action: action.trim(),
       summary: summary.trim(),
-      riskLevel: policyDecision.effectiveRiskLevel,
-      policyRules: policyDecision.matchedRules,
+      riskLevel: effectiveRiskLevel,
+      policyRules: combinedRules,
+      merchantId: policyDecision.merchantId || null,
+      riskGroup: policyDecision.riskGroup || "default",
+      probationMinCommits: policyDecision.spendingCaps?.probation_min_commits || null,
       guardReason: guardCheck.blocked ? guardCheck.reason : "Explicit agent HITL gate",
       boundParams: canonBound ? canonBound.canonicalObject : null,
       approvalDigest,
@@ -960,6 +1016,14 @@ export class HandoffQueue extends EventTarget {
           "hitl",
           `[${agent}] ${PAUSE_STATE}: "${action.trim()}" — ${summary.trim()}`,
         ),
+        ...(capEval.identityChanged
+          ? [
+              this.#entry(
+                "danger",
+                `Merchant identity fingerprint changed for "${policyDecision.merchantId}" — demoted to probation and elevated to critical for re-verification.`,
+              ),
+            ]
+          : []),
       ],
     };
 
@@ -1025,6 +1089,7 @@ export class HandoffQueue extends EventTarget {
 
     ctrl.timer = setTimeout(() => {
       if (TERMINAL_STATUSES.has(ticket.status)) return;
+      this.#spendingLedger.release({ ticketId: ticket.id, reason: "expired" });
       ticket.status = "EXPIRED";
       ticket.decision = "expired";
       ticket.finishedAt = new Date().toISOString();
@@ -1275,6 +1340,7 @@ export class HandoffQueue extends EventTarget {
     }
 
     this.#clearTimers(ctrl);
+    this.#spendingLedger.release({ ticketId: ticket.id, reason: "rejected" });
     ticket.status = "REJECTED";
     ticket.decision = "rejected";
     ticket.note = String(note || "");
@@ -1483,6 +1549,7 @@ export class HandoffQueue extends EventTarget {
   #terminateTicket(ticket, ctrl, reason) {
     if (ctrl) this.#clearTimers(ctrl);
     this.#vault.cancelChallenge(ticket.id);
+    this.#spendingLedger.release({ ticketId: ticket.id, reason: "killed" });
     ticket.status = "KILLED";
     ticket.finishedAt = new Date().toISOString();
     ticket.updatedAt = ticket.finishedAt;

@@ -28,7 +28,9 @@ import {
   DEFAULT_POLICY_PATH,
   evaluateApprovalPolicy,
   parsePolicyFile,
+  parsePolicyObject,
 } from "./core/policy.mjs";
+import { SpendingLedger } from "./core/spending-ledger.mjs";
 import {
   getServiceStatus,
   installService,
@@ -95,7 +97,7 @@ Usage:
   opentiara connect  [agent-id|--all|--list]
   opentiara service  <install|status|uninstall> [--tunnel tailscale|cloudflare|none] [--launch-chrome] [--imessage-otp] [--dry-run]
   opentiara audit    <verify|export> [--path <file>] [--format jsonl|json] [--json]
-  opentiara policy   check [--path <file>] [--action <act>] [--origin <url>] [--amount <num>] [--risk <level>] [--json]
+  opentiara policy   check [--path <file>] [--preset <name>] [--action <act>] [--origin <url>] [--amount <num>] [--risk <level>] [--json]
   opentiara extension manifest --extension-id <32-char-id> [--dry-run] [--json]
   opentiara harness  [--port 7743] [--launch-chrome] [--cdp-port 9222]
   opentiara doctor   [--cdp-url http://127.0.0.1:9222] [--leak-check] [--probe-ws] [--json]
@@ -199,6 +201,9 @@ export async function bootHub({
   const auditLog = new AuditLog({
     filePath: persistRuntime ? path.join(stateDir, "audit.jsonl") : null,
   });
+  const spendingLedger = new SpendingLedger({
+    filePath: persistRuntime ? path.join(stateDir, "ledger.jsonl") : null,
+  });
   let resolvedPolicy = policy ?? null;
   if (resolvedPolicy === null) {
     const candidatePolicyPath = policyPath || (persistRuntime ? path.join(stateDir, "policy.yaml") : null);
@@ -218,6 +223,7 @@ export async function bootHub({
     cdpProxy,
     auditLog,
     policy: resolvedPolicy,
+    spendingLedger,
   });
 
   const tiaraServer = createTiaraServer({
@@ -1308,7 +1314,9 @@ function cmdPolicy(opts) {
     throw new Error(`Unknown policy subcommand "${sub}". Use: opentiara policy check`);
   }
   const policyFile = String(opts.path || DEFAULT_POLICY_PATH);
-  const loadedPolicy = parsePolicyFile(policyFile);
+  const loadedPolicy = opts.preset
+    ? parsePolicyObject({ preset: String(opts.preset) })
+    : parsePolicyFile(policyFile);
   const action = String(opts.action || "submit_payment");
   const origin = String(opts.origin || "https://example.com");
   const riskLevel = String(opts.risk || "medium");

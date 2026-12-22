@@ -13,6 +13,36 @@ const RISK_RANK = {
 };
 
 const AMOUNT_KEY_RE = /(amount|total|price|cost|value|sum|payment|usd|eur|krw|jpy|gbp|transfer)/i;
+const CAP_INCREASE_ACTION_RE =
+  /\b(?:increase_spending_cap|raise_spending_cap|increase_cap|raise_limit|update_spending_cap)\b/i;
+
+export const POLICY_PRESETS = Object.freeze({
+  "narrow-money-delete": Object.freeze({
+    amount_thresholds: { high: 50, critical: 500 },
+    spending_caps: {
+      per_action_cap: 500,
+      daily_cap: 1500,
+      probation_cap: 100,
+      probation_min_commits: 3,
+      window_hours: 24,
+      merchant_caps: {},
+      risk_group_caps: {},
+    },
+  }),
+  "strict-financial": Object.freeze({
+    strict_vault_bindings: true,
+    amount_thresholds: { high: 1, critical: 100 },
+    spending_caps: {
+      per_action_cap: 200,
+      daily_cap: 500,
+      probation_cap: 50,
+      probation_min_commits: 5,
+      window_hours: 24,
+      merchant_caps: {},
+      risk_group_caps: {},
+    },
+  }),
+});
 
 function normalizeRiskLevel(value, fallback = "high") {
   const lower = String(value || "").trim().toLowerCase();
@@ -114,6 +144,40 @@ export function extractNumericAmount(boundParams, depth = 0) {
   return maxAmount;
 }
 
+function parseOptionalNonNeg(value) {
+  if (value === undefined || value === null || value === "") return null;
+  const num = Number(value);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
+function parseCapMap(rawMap) {
+  if (!rawMap || typeof rawMap !== "object" || Array.isArray(rawMap)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(rawMap)) {
+    const key = String(k || "").trim().toLowerCase();
+    const num = parseOptionalNonNeg(v);
+    if (key && num !== null) out[key] = num;
+  }
+  return out;
+}
+
+function extractMerchantAndRiskMeta(boundParams, origin) {
+  const host = parseOriginLike(origin).host || "unknown";
+  const bp = boundParams && typeof boundParams === "object" && !Array.isArray(boundParams)
+    ? boundParams
+    : {};
+  const merchantId = String(bp.merchant_id || bp.merchantId || bp.merchant || host || "unknown")
+    .trim()
+    .toLowerCase();
+  const merchantFingerprint = String(
+    bp.merchant_fingerprint || bp.merchantFingerprint || bp.payee_account || bp.payeeAccount || bp.recipient || bp.iban || "",
+  ).trim();
+  const riskGroup = String(bp.risk_group || bp.riskGroup || bp.category || "default")
+    .trim()
+    .toLowerCase();
+  return { merchantId, merchantFingerprint, riskGroup };
+}
+
 /**
  * Normalizes a parsed policy object into a deterministic structure.
  */
@@ -125,15 +189,59 @@ export function parsePolicyObject(raw) {
     });
   }
 
-  const thresholdsRaw = raw.amount_thresholds || raw.amountThresholds || {};
-  const highNum =
-    thresholdsRaw.high !== undefined && thresholdsRaw.high !== null
-      ? Number(thresholdsRaw.high)
-      : null;
-  const criticalNum =
-    thresholdsRaw.critical !== undefined && thresholdsRaw.critical !== null
-      ? Number(thresholdsRaw.critical)
-      : null;
+  const presetName = String(raw.preset || "").trim().toLowerCase();
+  if (presetName && !Object.hasOwn(POLICY_PRESETS, presetName)) {
+    throw new SecurityInvariantError(
+      `Unknown policy preset "${presetName}". Valid presets: ${Object.keys(POLICY_PRESETS).join(", ")}.`,
+      { code: "INVALID_POLICY", statusCode: 400 },
+    );
+  }
+  const preset = presetName ? POLICY_PRESETS[presetName] : null;
+
+  const thresholdsRaw = {
+    ...(preset?.amount_thresholds || {}),
+    ...(raw.amount_thresholds || raw.amountThresholds || {}),
+  };
+  const highNum = parseOptionalNonNeg(thresholdsRaw.high);
+  const criticalNum = parseOptionalNonNeg(thresholdsRaw.critical);
+
+  const rawCaps = raw.spending_caps || raw.spendingCaps || {};
+  const baseCaps = preset?.spending_caps || {};
+  const hasCaps = Boolean(preset?.spending_caps || raw.spending_caps || raw.spendingCaps);
+  const spendingCaps = hasCaps
+    ? {
+        per_action_cap: parseOptionalNonNeg(
+          rawCaps.per_action_cap ?? rawCaps.perActionCap ?? baseCaps.per_action_cap,
+        ),
+        daily_cap: parseOptionalNonNeg(
+          rawCaps.daily_cap ?? rawCaps.dailyCap ?? baseCaps.daily_cap,
+        ),
+        probation_cap: parseOptionalNonNeg(
+          rawCaps.probation_cap ?? rawCaps.probationCap ?? baseCaps.probation_cap,
+        ),
+        probation_min_commits: Math.max(
+          1,
+          Number(
+            rawCaps.probation_min_commits ??
+              rawCaps.probationMinCommits ??
+              baseCaps.probation_min_commits ??
+              3,
+          ) || 3,
+        ),
+        window_hours: Math.max(
+          1,
+          Number(rawCaps.window_hours ?? rawCaps.windowHours ?? baseCaps.window_hours ?? 24) || 24,
+        ),
+        merchant_caps: {
+          ...parseCapMap(baseCaps.merchant_caps),
+          ...parseCapMap(rawCaps.merchant_caps ?? rawCaps.merchantCaps),
+        },
+        risk_group_caps: {
+          ...parseCapMap(baseCaps.risk_group_caps),
+          ...parseCapMap(rawCaps.risk_group_caps ?? rawCaps.riskGroupCaps),
+        },
+      }
+    : null;
 
   const escRaw = raw.escalation || {};
   const afterSec =
@@ -165,14 +273,18 @@ export function parsePolicyObject(raw) {
   }
 
   return {
+    preset: presetName || null,
     blocked_origins: normalizeStringList(raw.blocked_origins || raw.blockedOrigins),
     critical_origins: normalizeStringList(raw.critical_origins || raw.criticalOrigins),
-    strict_vault_bindings: Boolean(raw.strict_vault_bindings ?? raw.strictVaultBindings ?? false),
+    strict_vault_bindings: Boolean(
+      raw.strict_vault_bindings ?? raw.strictVaultBindings ?? preset?.strict_vault_bindings ?? false,
+    ),
     vault_bindings: vaultBindings,
     amount_thresholds: {
-      high: Number.isFinite(highNum) && highNum >= 0 ? highNum : null,
-      critical: Number.isFinite(criticalNum) && criticalNum >= 0 ? criticalNum : null,
+      high: highNum,
+      critical: criticalNum,
     },
+    spending_caps: spendingCaps,
     escalation: {
       after_sec: Number.isFinite(afterSec) && afterSec > 0 ? afterSec : null,
       channels: normalizeStringList(escRaw.channels),
@@ -273,6 +385,12 @@ export function evaluateApprovalPolicy(
 ) {
   let effectiveRiskLevel = normalizeRiskLevel(riskLevel, "high");
   const matchedRules = [];
+  const meta = extractMerchantAndRiskMeta(boundParams, origin);
+
+  if (CAP_INCREASE_ACTION_RE.test(String(action || ""))) {
+    effectiveRiskLevel = elevateRisk(effectiveRiskLevel, "critical");
+    matchedRules.push("cap_increase:elevated_approval_required");
+  }
 
   if (!policy) {
     return {
@@ -282,6 +400,10 @@ export function evaluateApprovalPolicy(
       effectiveRiskLevel,
       matchedRules,
       extractedAmount: extractNumericAmount(boundParams),
+      merchantId: meta.merchantId,
+      merchantFingerprint: meta.merchantFingerprint,
+      riskGroup: meta.riskGroup,
+      spendingCaps: null,
       escalateAfterSec: null,
       escalationChannels: [],
     };
@@ -339,6 +461,10 @@ export function evaluateApprovalPolicy(
     effectiveRiskLevel,
     matchedRules,
     extractedAmount,
+    merchantId: meta.merchantId,
+    merchantFingerprint: meta.merchantFingerprint,
+    riskGroup: meta.riskGroup,
+    spendingCaps: normalized.spending_caps,
     escalateAfterSec,
     escalationChannels,
   };

@@ -5,11 +5,17 @@ export const PAUSE_STATE = "PAUSED_FOR_HUMAN";
  * five core P0 security invariants.
  */
 export class SecurityInvariantError extends Error {
-  constructor(message, { code = "SECURITY_INVARIANT_VIOLATION", statusCode = 400 } = {}) {
+  constructor(
+    message,
+    { code = "SECURITY_INVARIANT_VIOLATION", statusCode = 400, details = null } = {},
+  ) {
     super(message);
     this.name = "SecurityInvariantError";
     this.code = code;
     this.statusCode = statusCode;
+    if (details !== null && details !== undefined) {
+      this.details = details;
+    }
   }
 }
 
