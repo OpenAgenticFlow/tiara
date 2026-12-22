@@ -4,6 +4,25 @@ All notable changes to **OpenTiara** are documented in this file.
 
 ## [Unreleased]
 
+## [v0.4.1] — 2026-12-22 — Security Hardening, Phase 4 & Trust-Proof DX
+
+### Security Hardening (`#65`, `#66`, `#67`, `#68` & Core Invariant Hardening)
+- **Hardened `BlindCdpFirewall` & HTTP Discovery Proxy**: Expanded CDP firewall to block sensitive browser domains (`Network.*`, `Storage.*`, `DOMStorage.*`, `IndexedDB.*`, `Fetch.*`, `Debugger.*`, `HeapProfiler.*`, `Target.sendMessageToTarget`), enforced safe-eval allowlisting on shielded origins, and restricted HTTP CDP discovery strictly to `GET /json/list` and `GET /json/version`.
+- **Parameter-Bound Hardware Signatures (`HHP-APPROVE-V1`)**: Bound `approvalDigest` into `HHP-APPROVE-V1` ECDSA P-256 signing & verification consistently across Node.js, Rust (`tiara-rs`), and Android (`DeviceApprovalSigner.kt`), and exposed `--require-device-signature` / `--enforce-signed-critical` in CLI & config.
+- **Vault-to-Origin Binding & Safe Blind TOTP Default**: Added `vault_bindings` / `strict_vault_bindings` policy support, enforced `PAUSED_FOR_HUMAN` by default on `tiara_request_blind_totp`, and displayed `vaultRef → host` prominently on Pocket Inbox cards.
+- **Origin-Only macOS iMessage OTP Matching**: Isolated untrusted agent `service_hint` to UI display only so automatic iMessage OTP routing strictly matches verified `allowedOrigin` domain tokens.
+- **Unified Channel Approval Policy & Replay Protection (#65)**: Centralized hardware-signature policy enforcement in `HandoffQueue.approve()` across all channels, added Discord `±300s` timestamp & interaction replay cache, added Telegram `allowedUserIds` & timestamped 64-byte callback HMACs, and enforced `apiBodyOpts` on `/api/runs/:id/takeover/click`.
+- **Tunnel & Session Transport Hardening (#66)**: Replaced query-string QR tokens with short-lived one-time fragment codes (`/#pair=<code>`), bucketed rate limits per forwarded client IP, enforced `SameSite=Strict` + mandatory `X-Tiara-Csrf: 1` or same-host `Origin` across Node & Rust, and enabled WebCrypto `tiara-e2e-v1` + `requireE2e` by default on `--tunnel cloudflare`.
+- **Sandbox, CSP & Fail-Closed Guards (#67)**: Pinned `tiara-rs` `takeover/action` strictly to `ticket.tab_ws_url`, added strict `Content-Security-Policy` headers in Node & Rust, hardened `escapeHtml` & `data:image/` validation in Pocket Inbox, added `StringDecoder` + 1 MB line cap in `src/mcp/stdio.mjs`, and made the Claude Code `PreToolUse` hook fail-closed on malformed JSON and normalized command paths/flags.
+- **Audit Log Rollover & Rust FIFO Nonce Cache (#68)**: Added anchored hash-chain verification across in-memory `AuditLog` rollovers with sensitive note redaction, and replaced full cache `clear()` with a bounded FIFO `BoundedNonceCache` in `tiara-rs`.
+
+### Trust-Proof DX & Zero-Install Onboarding (`#47`, `#48`)
+- **Zero-Leak Canary Self-Check (`opentiara doctor --leak-check`, #47)**: Spins up an isolated loopback Hub, injects random canary password and OTP secrets via MCP, and verifies **0 canary bytes leaked** across MCP JSON-RPC, HTTP `/api/status`, SSE `/api/events`, and `AuditLog`.
+- **Trust Model FAQ & iPhone Safari Clarity (`docs/FAQ.md`, #48)**: Added a concise Trust Model FAQ covering prompt-injection boundaries, 2FA/Passkey/Turnstile matrix, iPhone Safari vs Android Chrome zero-install Takeover matrix, and safe canary first-run verification; updated `README.md` (< 10 KB) and `docs/WHAT_LEAVES_YOUR_MACHINE.md`.
+
+### MCP Directory Readiness & OIDC Release Automation
+- Added MCP tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`), `glama.json`, and full OIDC release automation in `.github/workflows/release.yml` (npm Trusted Publishing, Official MCP Registry OIDC, PyPI OIDC, and Homebrew tap sync).
+
 ### Phase 4 — Policy Engine, Drag/Swipe Live Takeover & Zero-CDP Chrome Companion
 - **Declarative Policy Engine (`src/core/policy.mjs`, `opentiara policy check`)**: Automatically loads `~/.opentiara/policy.yaml` (YAML or JSON) to enforce `blocked_origins` (`403 POLICY_DENIED` + audit entry), auto-elevate risk via `critical_origins` and `amount_thresholds` (parsing currency strings like `"$250.00"`), and trigger channel escalation timers (`Slack` / `Discord` / `ntfy` / `Telegram`) for unacknowledged approvals.
 - **Drag/Swipe Live Takeover & Binary Frame Endpoint (`GET /api/handoffs/:id/frame`)**: Adds interpolated CDP `dragAt` (`src/nodes/chrome-cdp.mjs`), Simulator `dragAt`, pointer-gesture drag detection (`> 18px`) with `touch-action: none` in Pocket Inbox PWA, and raw binary image frame responses (`Cache-Control: no-store`).
