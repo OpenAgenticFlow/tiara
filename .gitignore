@@ -58,3 +58,6 @@ tmp/
 
 # Swift Package Manager build artifacts
 mobile/ios/.build/
+
+# Local Private Security Audit Logs (tracked privately via GitHub Security Advisories)
+security/SECURITY_AUDIT_LOG.md

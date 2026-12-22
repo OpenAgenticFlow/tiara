@@ -175,7 +175,7 @@ jobs:
           files: release-assets/*
 
   publish-npm:
-    name: Publish opentiara to npm (optional, secret-gated)
+    name: Publish opentiara to npm (OIDC Trusted Publishing or NPM_TOKEN)
     needs: [github-release]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -188,7 +188,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          registry-url: "https://registry.npmjs.org"
+
+      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
+        run: npm install -g npm@latest && npm --version
 
       - name: Verify zero dependencies, server.json parity & pack dry-run
         run: |
@@ -203,15 +205,108 @@ jobs:
           npm test
           npm pack --dry-run
 
-      - name: Publish to npm when NPM_TOKEN is configured
+      - name: Publish to npm via NPM_TOKEN or OIDC Trusted Publishing
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN_INPUT: ${{ secrets.NPM_TOKEN }}
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "NPM_TOKEN secret not set; skipping npm publish."
-            exit 0
+          set -euo pipefail
+          if [ -n "$NPM_TOKEN_INPUT" ]; then
+            printf "//registry.npmjs.org/:_authToken=%s\n" "$NPM_TOKEN_INPUT" > "$HOME/.npmrc"
+            chmod 600 "$HOME/.npmrc"
+            npm publish --provenance --access public
+            rm -f "$HOME/.npmrc"
+          else
+            set +e
+            OUT="$(npm publish --provenance --access public 2>&1)"
+            STATUS=$?
+            set -e
+            echo "$OUT"
+            if [ "$STATUS" -ne 0 ]; then
+              if echo "$OUT" | grep -qiE "E401|E403|E404|ENEEDAUTH|Trusted Publisher"; then
+                echo "npm OIDC Trusted Publishing not configured yet (and NPM_TOKEN unset); skipping npm publish."
+                exit 0
+              fi
+              exit "$STATUS"
+            fi
           fi
-          npm publish --provenance --access public
+
+  publish-mcp:
+    name: Publish io.github.openkeep/opentiara to Official MCP Registry (OIDC)
+    needs: [publish-npm]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.41
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Wait for live npm package in server.json
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync } from "node:fs";
+          import { setTimeout as sleep } from "node:timers/promises";
+
+          const srv = JSON.parse(readFileSync("server.json", "utf8"));
+          const npmBase = "https://registry.npmjs.org";
+          for (const entry of srv.packages || []) {
+            if (entry.registryType !== "npm") continue;
+            const url = `${npmBase}/${encodeURIComponent(entry.identifier)}/${encodeURIComponent(entry.version)}`;
+            let ready = false;
+            for (let attempt = 1; attempt <= 6; attempt += 1) {
+              const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+              if (res.ok) {
+                const meta = await res.json();
+                if (meta.mcpName === srv.name) {
+                  console.log(`Verified ${entry.identifier}@${entry.version} on npm.`);
+                  ready = true;
+                  break;
+                }
+              } else {
+                await res.body?.cancel();
+              }
+              if (attempt < 6) await sleep(15_000);
+            }
+            if (!ready) {
+              console.log(`npm ${entry.identifier}@${entry.version} not live yet; skipping MCP Registry publish.`);
+              process.exit(0);
+            }
+          }
+          JS
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Download and Sigstore-verify mcp-publisher
+        run: |
+          set -euo pipefail
+          os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+          arch="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
+          archive="mcp-publisher_${os}_${arch}.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          chmod +x mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+
+      - name: Validate, login via OIDC & publish to Official MCP Registry
+        run: |
+          ./mcp-publisher validate server.json
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish --skip-existing server.json
 
   publish-crates:
     name: Publish tiara-guard to crates.io (optional, secret-gated)
@@ -240,7 +335,7 @@ jobs:
           cargo publish --manifest-path tiara-rs/crates/tiara-guard/Cargo.toml
 
   publish-pypi:
-    name: Publish opentiara Python SDK to PyPI (optional, secret-gated)
+    name: Publish opentiara Python SDK to PyPI (OIDC Trusted Publishing or PYPI_API_TOKEN)
     needs: [github-release]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -257,14 +352,67 @@ jobs:
           name: opentiara-python-sdk
           path: dist
 
-      - name: Publish to PyPI when PYPI_API_TOKEN is configured
+      - name: Publish to PyPI via PYPI_API_TOKEN (when configured)
+        if: ${{ secrets.PYPI_API_TOKEN != '' }}
         env:
           TWINE_USERNAME: __token__
           TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
         run: |
-          if [ -z "$TWINE_PASSWORD" ]; then
-            echo "PYPI_API_TOKEN secret not set; skipping PyPI publish."
+          python -m pip install --upgrade twine
+          python -m twine upload --skip-existing --non-interactive dist/*
+
+      - name: Publish to PyPI via OIDC Trusted Publishing (zero-secret)
+        if: ${{ secrets.PYPI_API_TOKEN == '' }}
+        continue-on-error: true
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist
+          skip-existing: true
+
+  update-homebrew-tap:
+    name: Update openkeep/homebrew-tap formulas (optional, token-gated)
+    needs: [github-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Sync Formula/opentiara.rb & Formula/tiara-rs.rb to openkeep/homebrew-tap
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "HOMEBREW_TAP_TOKEN secret not set; skipping automatic homebrew-tap bump."
             exit 0
           fi
-          python -m pip install --upgrade twine
-          python -m twine upload --non-interactive dist/*
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          TARBALL="opentiara-${TAG}.tar.gz"
+          curl --fail --location --silent --show-error \
+            -o "$TARBALL" "https://github.com/openkeep/opentiara/archive/refs/tags/${TAG}.tar.gz"
+          SHA="$(sha256sum "$TARBALL" | awk '{print $1}')"
+          rm -f "$TARBALL"
+
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/openkeep/homebrew-tap.git" tap
+          node scripts/generate-homebrew-formula.mjs \
+            --version "$VERSION" \
+            --sha256 "$SHA" \
+            --out-dir tap/Formula
+          cd tap
+          git config user.name "opentiara-release-bot"
+          git config user.email "actions@users.noreply.github.com"
+          if git diff --quiet; then
+            echo "Homebrew formulas already up to date for ${TAG}."
+            exit 0
+          fi
+          git add Formula/opentiara.rb Formula/tiara-rs.rb
+          git commit -m "chore(formula): bump opentiara & tiara-rs to ${TAG}"
+          git push origin main
