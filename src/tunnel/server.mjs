@@ -505,14 +505,26 @@ export function createTiaraServer({
         origin: args.origin,
         riskLevel: args.riskLevel || args.risk_level,
         boundParams: args.boundParams ?? args.bound_params ?? null,
+        idempotencyKey: args.idempotencyKey ?? args.idempotency_key ?? null,
         tabUrl: args.tabUrl || args.tab_url,
         timeoutSec: args.timeoutSec || args.timeout_sec,
       });
     } else if (name === "tiara_verify_execution") {
-      return activeHandoffQueue.verifyApprovedExecution(args.ticketId || args.ticket_id, {
+      return await activeHandoffQueue.verifyApprovedExecution(args.ticketId || args.ticket_id, {
         action: args.action,
         origin: args.origin,
         params: args.params,
+        idempotencyKey: args.idempotencyKey ?? args.idempotency_key ?? null,
+        leaseSec: args.leaseSec ?? args.lease_sec,
+        domTotalSelector: args.domTotalSelector ?? args.dom_total_selector ?? null,
+        domTotalTolerance: args.domTotalTolerance ?? args.dom_total_tolerance ?? 0,
+      });
+    } else if (name === "tiara_record_outcome") {
+      return activeHandoffQueue.recordExecutionOutcome(args.ticketId || args.ticket_id, {
+        status: args.status,
+        idempotencyKey: args.idempotencyKey ?? args.idempotency_key ?? null,
+        externalRef: args.externalRef ?? args.external_ref ?? "",
+        summary: args.summary || "",
       });
     } else if (name === "tiara_request_takeover") {
       created = await activeHandoffQueue.requestTakeover({
@@ -1089,6 +1101,7 @@ export function createTiaraServer({
               origin: body.origin,
               riskLevel: body.riskLevel || body.risk_level,
               boundParams: body.boundParams ?? body.bound_params ?? null,
+              idempotencyKey: body.idempotencyKey ?? body.idempotency_key ?? null,
               tabUrl: body.tabUrl || body.tab_url,
               timeoutSec: body.timeoutSec || body.timeout_sec,
             });
@@ -1117,7 +1130,7 @@ export function createTiaraServer({
         }
 
         const handoffMatch = pathname.match(
-          /^\/api\/handoffs\/([^/]+)(?:\/(frame|approve|reject|kill|verify-execution|takeover\/action|takeover\/handback))?$/,
+          /^\/api\/handoffs\/([^/]+)(?:\/(frame|approve|reject|kill|verify-execution|outcome|takeover\/action|takeover\/handback))?$/,
         );
         if (handoffMatch) {
           const ticketId = decodeURIComponent(handoffMatch[1]);
@@ -1199,12 +1212,27 @@ export function createTiaraServer({
           }
           if (action === "verify-execution" && req.method === "POST") {
             const body = await readJsonBody(req, apiBodyOpts);
-            const receipt = activeHandoffQueue.verifyApprovedExecution(ticketId, {
+            const receipt = await activeHandoffQueue.verifyApprovedExecution(ticketId, {
               action: body.action,
               origin: body.origin,
               params: body.params,
+              idempotencyKey: body.idempotencyKey ?? body.idempotency_key ?? null,
+              leaseSec: body.leaseSec ?? body.lease_sec,
+              domTotalSelector: body.domTotalSelector ?? body.dom_total_selector ?? null,
+              domTotalTolerance: body.domTotalTolerance ?? body.dom_total_tolerance ?? 0,
             });
             return sendJson(res, 200, receipt);
+          }
+          if (action === "outcome" && req.method === "POST") {
+            const body = await readJsonBody(req, apiBodyOpts);
+            const outcome = activeHandoffQueue.recordExecutionOutcome(ticketId, {
+              status: body.status,
+              idempotencyKey: body.idempotencyKey ?? body.idempotency_key ?? null,
+              externalRef: body.externalRef ?? body.external_ref ?? "",
+              summary: body.summary || "",
+              reconciledBy: body.reconciledBy ?? body.reconciled_by ?? null,
+            });
+            return sendJson(res, 200, outcome);
           }
         }
 

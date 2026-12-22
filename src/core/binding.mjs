@@ -3,6 +3,33 @@ import { SecurityInvariantError } from "../guard/index.mjs";
 
 const MAX_BOUND_PARAMS_BYTES = 8 * 1024;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const IDEMPOTENCY_KEY_RE = /^[\x21-\x7e]{1,128}$/;
+
+export const EXECUTION_STATES = Object.freeze([
+  "PENDING",
+  "APPROVED",
+  "EXECUTING",
+  "COMMITTED",
+  "FAILED",
+  "UNKNOWN_OUTCOME",
+  "DRIFT_BLOCKED",
+]);
+
+/**
+ * Validates and normalizes an optional idempotency key (1-128 printable ASCII, no whitespace).
+ */
+export function normalizeIdempotencyKey(raw) {
+  if (raw === undefined || raw === null) return null;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+  if (!IDEMPOTENCY_KEY_RE.test(trimmed)) {
+    throw new SecurityInvariantError(
+      "idempotency_key must be 1-128 printable ASCII characters without whitespace.",
+      { code: "INVALID_IDEMPOTENCY_KEY", statusCode: 400 },
+    );
+  }
+  return trimmed;
+}
 
 function normalizeValue(val, depth = 0) {
   if (depth > 8) {
@@ -90,7 +117,7 @@ export function computeApprovalDigest({ action = "", origin = "", boundParams = 
  * Sidecar-enforced verification that an execution attempt matches the exact human-approved
  * action, origin, and bound parameters (prevents post-approval parameter tampering & replays).
  */
-export function verifyExecutionBinding(ticket, { action, origin, params } = {}) {
+export function verifyExecutionBinding(ticket, { action, origin, params, idempotencyKey = null } = {}) {
   if (!ticket) {
     throw new SecurityInvariantError("Approval ticket not found.", {
       code: "TICKET_NOT_FOUND",
@@ -108,6 +135,16 @@ export function verifyExecutionBinding(ticket, { action, origin, params } = {}) 
       `Approval ticket ${ticket.id} was already consumed at ${ticket.executionConsumedAt}.`,
       { code: "APPROVAL_ALREADY_CONSUMED", statusCode: 409 },
     );
+  }
+
+  const normalizedKey = normalizeIdempotencyKey(idempotencyKey);
+  if (ticket.idempotencyKey) {
+    if (!normalizedKey || normalizedKey !== ticket.idempotencyKey) {
+      throw new SecurityInvariantError(
+        `Execution idempotency_key mismatch for ticket ${ticket.id}.`,
+        { code: "IDEMPOTENCY_KEY_MISMATCH", statusCode: 403 },
+      );
+    }
   }
 
   const candidateAction = action !== undefined && action !== null ? String(action).trim() : ticket.action;

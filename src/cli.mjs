@@ -1021,6 +1021,20 @@ async function cmdMcp(opts) {
           action: args.action,
           origin: args.origin,
           params: args.params,
+          idempotencyKey: args.idempotencyKey ?? args.idempotency_key ?? null,
+          leaseSec: args.leaseSec ?? args.lease_sec,
+          domTotalSelector: args.domTotalSelector ?? args.dom_total_selector ?? null,
+          domTotalTolerance: args.domTotalTolerance ?? args.dom_total_tolerance ?? 0,
+        });
+      }
+
+      if (name === "tiara_record_outcome") {
+        const tid = args.ticketId || args.ticket_id;
+        return callHub("POST", `/api/handoffs/${encodeURIComponent(tid)}/outcome`, {
+          status: args.status,
+          idempotencyKey: args.idempotencyKey ?? args.idempotency_key ?? null,
+          externalRef: args.externalRef ?? args.external_ref ?? "",
+          summary: args.summary || "",
         });
       }
 

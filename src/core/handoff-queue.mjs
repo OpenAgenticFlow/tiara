@@ -3,9 +3,14 @@ import { AuditLog } from "./audit-log.mjs";
 import {
   canonicalizeBoundParams,
   computeApprovalDigest,
+  normalizeIdempotencyKey,
   verifyExecutionBinding,
 } from "./binding.mjs";
-import { evaluateApprovalPolicy, evaluateVaultBinding } from "./policy.mjs";
+import {
+  evaluateApprovalPolicy,
+  evaluateVaultBinding,
+  extractNumericAmount,
+} from "./policy.mjs";
 import { SpendingLedger } from "./spending-ledger.mjs";
 import { generateApprovalNonce } from "../crypto/device-signing.mjs";
 import { resolveTotpCode } from "../crypto/totp.mjs";
@@ -34,6 +39,7 @@ const TERMINAL_STATUSES = new Set([
 export class HandoffQueue extends EventTarget {
   #tickets = new Map();
   #controllers = new Map();
+  #idempotencyIndex = new Map();
   #vault;
   #simulatorNode;
   #chromeCdpNode;
@@ -885,6 +891,7 @@ export class HandoffQueue extends EventTarget {
     tabUrl = null,
     timeoutSec = 300,
     boundParams = null,
+    idempotencyKey = null,
   } = {}) {
     if (typeof action !== "string" || action.trim().length === 0) {
       throw new SecurityInvariantError("action is required for tiara_request_approval.", {
@@ -899,6 +906,7 @@ export class HandoffQueue extends EventTarget {
       });
     }
 
+    const normIdemKey = normalizeIdempotencyKey(idempotencyKey);
     const ttlMs = Math.max(5, Math.min(900, Number(timeoutSec) || 300)) * 1000;
     const guardCheck = requiresHumanApproval(`${action} ${summary}`);
     const tab = await this.#resolveTab(tabUrl || origin || null);
@@ -911,6 +919,112 @@ export class HandoffQueue extends EventTarget {
 
     const canonBound = canonicalizeBoundParams(boundParams);
     const resolvedOrigin = String(origin || tab?.url || "");
+    const approvalDigest = computeApprovalDigest({
+      action: action.trim(),
+      origin: resolvedOrigin,
+      boundParams: canonBound ? canonBound.canonicalObject : null,
+    });
+
+    // Post-approval idempotency deduplication & reconciliation check (#71)
+    if (normIdemKey && this.#idempotencyIndex.has(normIdemKey)) {
+      const existingId = this.#idempotencyIndex.get(normIdemKey);
+      const existing = this.#tickets.get(existingId);
+      if (existing) {
+        if (existing.approvalDigest !== approvalDigest) {
+          throw new SecurityInvariantError(
+            `idempotency_key "${normIdemKey}" is already bound to a different approval payload.`,
+            {
+              code: "IDEMPOTENCY_CONFLICT",
+              statusCode: 409,
+              details: { existingTicketId: existing.id, idempotencyKey: normIdemKey },
+            },
+          );
+        }
+        if (existing.executionState === "COMMITTED") {
+          return {
+            ticket: structuredClone(existing),
+            deduplicated: true,
+            wait: () =>
+              Promise.resolve({
+                decision: "already_committed",
+                deduplicated: true,
+                ticketId: existing.id,
+                action: existing.action,
+                approvalDigest: existing.approvalDigest,
+                executionState: "COMMITTED",
+                outcome: existing.executionOutcome,
+              }),
+          };
+        }
+        if (
+          existing.executionState === "EXECUTING" ||
+          existing.executionState === "UNKNOWN_OUTCOME"
+        ) {
+          existing.executionState = "UNKNOWN_OUTCOME";
+          existing.updatedAt = new Date().toISOString();
+          existing.timeline.push(
+            this.#entry(
+              "danger",
+              `Duplicate request detected while execution in flight (idempotency_key="${normIdemKey}") — frozen in UNKNOWN_OUTCOME for reconciliation.`,
+            ),
+          );
+          this.#auditLog.record({
+            event: "execution_reconciliation_required",
+            agent: existing.agent,
+            ticketId: existing.id,
+            origin: existing.origin,
+            action: existing.action,
+            status: existing.status,
+            approvalDigest: existing.approvalDigest,
+            meta: { idempotencyKey: normIdemKey, executionState: "UNKNOWN_OUTCOME" },
+          });
+          this.#emit("update", existing);
+          throw new SecurityInvariantError(
+            `Execution for idempotency_key "${normIdemKey}" has an unconfirmed outcome; reconcile via tiara_record_outcome before retrying.`,
+            {
+              code: "RECONCILIATION_REQUIRED",
+              statusCode: 409,
+              details: {
+                ticketId: existing.id,
+                idempotencyKey: normIdemKey,
+                executionState: "UNKNOWN_OUTCOME",
+              },
+            },
+          );
+        }
+        if (existing.status === PAUSE_STATE) {
+          const existingCtrl = this.#controllers.get(existing.id);
+          return {
+            ticket: structuredClone(existing),
+            deduplicated: true,
+            wait: () =>
+              existingCtrl?.waitPromise ||
+              Promise.resolve({
+                decision: "pending",
+                deduplicated: true,
+                ticketId: existing.id,
+                action: existing.action,
+              }),
+          };
+        }
+        if (existing.status === "APPROVED" && existing.executionState === "APPROVED") {
+          return {
+            ticket: structuredClone(existing),
+            deduplicated: true,
+            wait: () =>
+              Promise.resolve({
+                decision: "approved",
+                deduplicated: true,
+                ticketId: existing.id,
+                action: existing.action,
+                approvalDigest: existing.approvalDigest,
+                approvalAttestation: existing.approvalAttestation,
+              }),
+          };
+        }
+      }
+    }
+
     let policyDecision;
     try {
       policyDecision = evaluateApprovalPolicy(this.#policy, {
@@ -977,12 +1091,6 @@ export class HandoffQueue extends EventTarget {
       : policyDecision.effectiveRiskLevel;
     const combinedRules = [...policyDecision.matchedRules, ...capEval.matchedRules];
 
-    const approvalDigest = computeApprovalDigest({
-      action: action.trim(),
-      origin: resolvedOrigin,
-      boundParams: canonBound ? canonBound.canonicalObject : null,
-    });
-
     const ticket = {
       id: ticketId,
       kind: "approval",
@@ -1004,6 +1112,10 @@ export class HandoffQueue extends EventTarget {
       guardReason: guardCheck.blocked ? guardCheck.reason : "Explicit agent HITL gate",
       boundParams: canonBound ? canonBound.canonicalObject : null,
       approvalDigest,
+      idempotencyKey: normIdemKey,
+      executionState: "PENDING",
+      executionLeaseExpiresAt: null,
+      executionOutcome: null,
       executionConsumedAt: null,
       decision: null,
       note: "",
@@ -1041,6 +1153,7 @@ export class HandoffQueue extends EventTarget {
     const ctrl = {
       startedAtMs: Date.now(),
       resolveWait,
+      waitPromise,
       timer: null,
       frameTimer: null,
       escalationTimer: null,
@@ -1048,6 +1161,9 @@ export class HandoffQueue extends EventTarget {
 
     this.#tickets.set(ticketId, ticket);
     this.#controllers.set(ticketId, ctrl);
+    if (normIdemKey) {
+      this.#idempotencyIndex.set(normIdemKey, ticketId);
+    }
 
     if (policyDecision.escalateAfterSec && policyDecision.escalationChannels.length > 0) {
       const escalateMs = Math.max(10, Math.round(policyDecision.escalateAfterSec * 1000));
@@ -1170,6 +1286,7 @@ export class HandoffQueue extends EventTarget {
     const ctrl = {
       startedAtMs: Date.now(),
       resolveWait,
+      waitPromise,
       timer: null,
       frameTimer: null,
       escalationTimer: null,
@@ -1256,6 +1373,7 @@ export class HandoffQueue extends EventTarget {
 
     this.#clearTimers(ctrl);
     ticket.status = "APPROVED";
+    ticket.executionState = "APPROVED";
     ticket.decision = "approved";
     ticket.note = String(note || "");
     ticket.approvalAttestation = attestation || null;
@@ -1292,14 +1410,254 @@ export class HandoffQueue extends EventTarget {
     return this.getTicket(ticketId);
   }
 
-  verifyApprovedExecution(ticketId, { action, origin, params } = {}) {
+  async verifyApprovedExecution(
+    ticketId,
+    {
+      action,
+      origin,
+      params,
+      idempotencyKey = null,
+      leaseSec = 60,
+      domTotalSelector = null,
+      domTotalTolerance = 0,
+    } = {},
+  ) {
     const ticket = this.#tickets.get(ticketId);
+    const normIdemKey = normalizeIdempotencyKey(idempotencyKey);
+
+    // Handle post-approval idempotency retries cleanly (#71)
+    if (ticket && normIdemKey && ticket.idempotencyKey === normIdemKey) {
+      if (ticket.executionState === "COMMITTED") {
+        return {
+          verified: false,
+          deduplicated: true,
+          ticketId: ticket.id,
+          action: ticket.action,
+          origin: ticket.origin,
+          approvalDigest: ticket.approvalDigest || null,
+          executionState: "COMMITTED",
+          outcome: ticket.executionOutcome,
+        };
+      }
+      if (
+        ticket.executionState === "EXECUTING" ||
+        ticket.executionState === "UNKNOWN_OUTCOME"
+      ) {
+        ticket.executionState = "UNKNOWN_OUTCOME";
+        ticket.updatedAt = new Date().toISOString();
+        ticket.timeline.push(
+          this.#entry(
+            "danger",
+            `Retry received after timeout/lease start (idempotency_key="${normIdemKey}") — frozen in UNKNOWN_OUTCOME for reconciliation.`,
+          ),
+        );
+        this.#auditLog.record({
+          event: "execution_reconciliation_required",
+          agent: ticket.agent,
+          ticketId: ticket.id,
+          origin: ticket.origin,
+          action: ticket.action,
+          status: ticket.status,
+          approvalDigest: ticket.approvalDigest || "",
+          meta: { idempotencyKey: normIdemKey, executionState: "UNKNOWN_OUTCOME" },
+        });
+        this.#emit("update", ticket);
+        throw new SecurityInvariantError(
+          `Execution for ticket ${ticket.id} is unconfirmed (${ticket.executionState}); reconcile via tiara_record_outcome before retrying.`,
+          {
+            code: "RECONCILIATION_REQUIRED",
+            statusCode: 409,
+            details: {
+              ticketId: ticket.id,
+              idempotencyKey: normIdemKey,
+              executionState: "UNKNOWN_OUTCOME",
+            },
+          },
+        );
+      }
+    }
+
     try {
-      const receipt = verifyExecutionBinding(ticket, { action, origin, params });
-      ticket.executionConsumedAt = new Date().toISOString();
-      ticket.updatedAt = ticket.executionConsumedAt;
+      const receipt = verifyExecutionBinding(ticket, {
+        action,
+        origin,
+        params,
+        idempotencyKey: normIdemKey,
+      });
+
+      // Live Chrome DOM checkout total re-check (#73)
+      let liveDomAmount = null;
+      if (domTotalSelector !== null && domTotalSelector !== undefined && String(domTotalSelector).trim()) {
+        const selector = String(domTotalSelector).trim();
+        const approvedAmount = extractNumericAmount(ticket.boundParams);
+        if (approvedAmount === null) {
+          throw new SecurityInvariantError(
+            "dom_total_selector requires a numeric bound amount in ticket.boundParams.",
+            { code: "INVALID_DOM_RECHECK", statusCode: 400 },
+          );
+        }
+        let expectedOrigin = null;
+        try {
+          if (ticket.origin) expectedOrigin = new URL(ticket.origin).origin;
+        } catch {
+          expectedOrigin = null;
+        }
+        let domRes;
+        try {
+          domRes = ticket.tabWsUrl
+            ? await this.#chromeCdpNode.readDomText(ticket.tabWsUrl, selector, expectedOrigin)
+            : await this.#simulatorNode.readDomText({ selector, origin: expectedOrigin });
+        } catch (readErr) {
+          this.#auditLog.record({
+            event: "dom_total_unverifiable",
+            agent: ticket.agent,
+            ticketId: ticket.id,
+            origin: ticket.origin,
+            action: ticket.action,
+            status: ticket.status,
+            note: readErr?.message || "DOM read failed",
+            meta: { selector },
+          });
+          throw new SecurityInvariantError(
+            `Unable to verify live DOM total at "${selector}": ${readErr?.message || "DOM read error"}.`,
+            { code: readErr?.code === "FORBIDDEN_DOM_SELECTOR" ? "FORBIDDEN_DOM_SELECTOR" : "DOM_TOTAL_UNVERIFIABLE", statusCode: readErr?.statusCode || 409 },
+          );
+        }
+
+        if (!domRes || domRes.originMismatch || domRes.forbidden || !domRes.found) {
+          const reason = domRes?.originMismatch
+            ? "DOM origin mismatch"
+            : domRes?.forbidden
+            ? "Forbidden password selector"
+            : "Selector not found in live DOM";
+          this.#auditLog.record({
+            event: "dom_total_unverifiable",
+            agent: ticket.agent,
+            ticketId: ticket.id,
+            origin: ticket.origin,
+            action: ticket.action,
+            status: ticket.status,
+            note: reason,
+            meta: { selector },
+          });
+          throw new SecurityInvariantError(
+            `Live DOM checkout total could not be verified (${reason}). Execution halted without consuming approval.`,
+            {
+              code: domRes?.forbidden ? "FORBIDDEN_DOM_SELECTOR" : "DOM_TOTAL_UNVERIFIABLE",
+              statusCode: domRes?.forbidden ? 403 : 409,
+              details: { ticketId: ticket.id, selector, reason },
+            },
+          );
+        }
+
+        liveDomAmount = extractNumericAmount(domRes.text);
+        if (liveDomAmount === null) {
+          this.#auditLog.record({
+            event: "dom_total_unverifiable",
+            agent: ticket.agent,
+            ticketId: ticket.id,
+            origin: ticket.origin,
+            action: ticket.action,
+            status: ticket.status,
+            note: "No numeric total found in DOM text",
+            meta: { selector },
+          });
+          throw new SecurityInvariantError(
+            `Live DOM element "${selector}" did not contain a parseable numeric total.`,
+            { code: "DOM_TOTAL_UNVERIFIABLE", statusCode: 409, details: { ticketId: ticket.id, selector } },
+          );
+        }
+
+        const tolerance = Math.max(0, Number(domTotalTolerance) || 0);
+        if (liveDomAmount > approvedAmount + tolerance) {
+          const nowIso = new Date().toISOString();
+          ticket.status = "DRIFT_BLOCKED";
+          ticket.executionState = "DRIFT_BLOCKED";
+          ticket.executionConsumedAt = nowIso;
+          ticket.updatedAt = nowIso;
+          ticket.timeline.push(
+            this.#entry(
+              "danger",
+              `Live DOM total drifted (${approvedAmount} → ${liveDomAmount} at ${selector}) — execution blocked & re-approval required.`,
+            ),
+          );
+          if (ticket.merchantId) {
+            this.#spendingLedger.demoteMerchant(ticket.merchantId, {
+              reason: "dom_total_drift",
+            });
+          }
+          this.#spendingLedger.release({ ticketId: ticket.id, reason: "dom_total_drift" });
+
+          let reapprovalTicketId = null;
+          let reapprovalBlockedCode = null;
+          try {
+            const fresh = await this.requestApproval({
+              agent: ticket.agent,
+              action: ticket.action,
+              origin: ticket.origin,
+              riskLevel: "critical",
+              tabUrl: ticket.origin,
+              summary: `Live DOM checkout total drifted (${approvedAmount} → ${liveDomAmount} at ${selector}) — re-approval required.`,
+              boundParams: {
+                ...(ticket.boundParams || {}),
+                amount: liveDomAmount,
+                previousApprovedAmount: approvedAmount,
+                previousTicketId: ticket.id,
+              },
+            });
+            reapprovalTicketId = fresh.ticket.id;
+          } catch (reErr) {
+            reapprovalBlockedCode = reErr?.code || "REAPPROVAL_BLOCKED";
+          }
+
+          this.#auditLog.record({
+            event: "dom_total_drift",
+            agent: ticket.agent,
+            ticketId: ticket.id,
+            origin: ticket.origin,
+            action: ticket.action,
+            status: "DRIFT_BLOCKED",
+            approvalDigest: ticket.approvalDigest || "",
+            note: `Drifted from ${approvedAmount} to ${liveDomAmount} at ${selector}`,
+            meta: {
+              approvedAmount,
+              liveDomAmount,
+              selector,
+              reapprovalTicketId,
+              reapprovalBlockedCode,
+            },
+          });
+          this.#emit("update", ticket);
+
+          throw new SecurityInvariantError(
+            `Live DOM checkout total drifted from approved ${approvedAmount} to ${liveDomAmount} at "${selector}". Execution blocked.`,
+            {
+              code: "DOM_TOTAL_DRIFT",
+              statusCode: 409,
+              details: {
+                ticketId: ticket.id,
+                approvedAmount,
+                liveDomAmount,
+                selector,
+                reapprovalTicketId,
+                reapprovalBlockedCode,
+              },
+            },
+          );
+        }
+      }
+
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      ticket.executionState = "EXECUTING";
+      ticket.executionConsumedAt = nowIso;
+      ticket.executionLeaseExpiresAt = nowMs + Math.max(5, Math.min(600, Number(leaseSec) || 60)) * 1000;
+      ticket.updatedAt = nowIso;
       ticket.timeline.push(
-        this.#entry("success", `Sidecar execution binding verified (${ticket.approvalDigest || "digest-ok"}).`),
+        this.#entry(
+          "success",
+          `Sidecar execution binding verified (${ticket.approvalDigest || "digest-ok"})${liveDomAmount !== null ? ` · DOM total=${liveDomAmount}` : ""}.`,
+        ),
       );
       this.#auditLog.record({
         event: "execution_verified",
@@ -1310,23 +1668,138 @@ export class HandoffQueue extends EventTarget {
         status: ticket.status,
         decision: "approved",
         approvalDigest: ticket.approvalDigest || "",
+        meta: {
+          executionState: "EXECUTING",
+          ...(ticket.idempotencyKey ? { idempotencyKey: ticket.idempotencyKey } : {}),
+          ...(liveDomAmount !== null ? { liveDomAmount } : {}),
+        },
       });
       this.#emit("update", ticket);
-      return receipt;
+      return {
+        ...receipt,
+        executionState: "EXECUTING",
+        idempotencyKey: ticket.idempotencyKey || null,
+        executionLeaseExpiresAt: ticket.executionLeaseExpiresAt,
+        liveDomAmount,
+      };
     } catch (err) {
-      this.#auditLog.record({
-        event: "binding_mismatch",
-        agent: ticket?.agent || "",
-        ticketId: String(ticketId || ""),
-        origin: String(origin || ticket?.origin || ""),
-        action: String(action || ticket?.action || ""),
-        status: ticket?.status || "MISSING",
-        approvalDigest: ticket?.approvalDigest || "",
-        note: err?.message || "Binding mismatch",
-        meta: { code: err?.code || "APPROVAL_BINDING_MISMATCH" },
-      });
+      if (
+        err?.code !== "DOM_TOTAL_DRIFT" &&
+        err?.code !== "DOM_TOTAL_UNVERIFIABLE" &&
+        err?.code !== "FORBIDDEN_DOM_SELECTOR"
+      ) {
+        this.#auditLog.record({
+          event: "binding_mismatch",
+          agent: ticket?.agent || "",
+          ticketId: String(ticketId || ""),
+          origin: String(origin || ticket?.origin || ""),
+          action: String(action || ticket?.action || ""),
+          status: ticket?.status || "MISSING",
+          approvalDigest: ticket?.approvalDigest || "",
+          note: err?.message || "Binding mismatch",
+          meta: { code: err?.code || "APPROVAL_BINDING_MISMATCH" },
+        });
+      }
       throw err;
     }
+  }
+
+  /**
+   * Records or reconciles the terminal outcome of an approved execution (#71).
+   * Commits or releases the associated SpendingLedger reservation atomically.
+   */
+  recordExecutionOutcome(
+    ticketId,
+    { status, idempotencyKey = null, externalRef = "", summary = "", reconciledBy = null } = {},
+  ) {
+    const ticket = this.#tickets.get(ticketId);
+    if (!ticket) {
+      throw new SecurityInvariantError("Approval ticket not found.", {
+        code: "TICKET_NOT_FOUND",
+        statusCode: 404,
+      });
+    }
+    const normStatus = String(status || "").trim().toUpperCase();
+    if (!["COMMITTED", "FAILED", "UNKNOWN_OUTCOME"].includes(normStatus)) {
+      throw new SecurityInvariantError(
+        `Invalid execution outcome status "${status}". Use committed, failed, or unknown_outcome.`,
+        { code: "INVALID_OUTCOME_STATUS", statusCode: 400 },
+      );
+    }
+    const normIdemKey = normalizeIdempotencyKey(idempotencyKey);
+    if (ticket.idempotencyKey && normIdemKey && normIdemKey !== ticket.idempotencyKey) {
+      throw new SecurityInvariantError(
+        `idempotency_key mismatch when recording outcome for ticket ${ticket.id}.`,
+        { code: "IDEMPOTENCY_KEY_MISMATCH", statusCode: 403 },
+      );
+    }
+    if (!["EXECUTING", "UNKNOWN_OUTCOME", "APPROVED"].includes(ticket.executionState)) {
+      if (ticket.executionState === "COMMITTED" && normStatus === "COMMITTED") {
+        return {
+          ok: true,
+          deduplicated: true,
+          ticketId: ticket.id,
+          executionState: "COMMITTED",
+          outcome: ticket.executionOutcome,
+        };
+      }
+      throw new SecurityInvariantError(
+        `Cannot record outcome "${normStatus}" from executionState "${ticket.executionState}".`,
+        { code: "INVALID_EXECUTION_TRANSITION", statusCode: 409 },
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    ticket.executionState = normStatus;
+    ticket.executionOutcome = {
+      status: normStatus,
+      externalRef: String(externalRef || "").slice(0, 128),
+      summary: String(summary || "").slice(0, 280),
+      reconciledBy: reconciledBy ? String(reconciledBy).slice(0, 64) : null,
+      recordedAt: nowIso,
+    };
+    ticket.updatedAt = nowIso;
+    ticket.timeline.push(
+      this.#entry(
+        normStatus === "COMMITTED" ? "success" : "danger",
+        `Execution outcome recorded: ${normStatus}${externalRef ? ` (ref=${externalRef})` : ""}.`,
+      ),
+    );
+
+    if (normStatus === "COMMITTED") {
+      this.#spendingLedger.commit({
+        ticketId: ticket.id,
+        reason: externalRef || "execution_committed",
+        probationMinCommits: ticket.probationMinCommits || null,
+      });
+    } else if (normStatus === "FAILED") {
+      this.#spendingLedger.release({ ticketId: ticket.id, reason: "execution_failed" });
+    }
+
+    this.#auditLog.record({
+      event: "execution_outcome_recorded",
+      agent: ticket.agent,
+      ticketId: ticket.id,
+      origin: ticket.origin,
+      action: ticket.action,
+      status: ticket.status,
+      approvalDigest: ticket.approvalDigest || "",
+      note: ticket.executionOutcome.summary,
+      meta: {
+        executionState: normStatus,
+        externalRef: ticket.executionOutcome.externalRef || undefined,
+        reconciledBy: ticket.executionOutcome.reconciledBy || undefined,
+        ...(ticket.idempotencyKey ? { idempotencyKey: ticket.idempotencyKey } : {}),
+      },
+    });
+    this.#emit("update", ticket);
+
+    return {
+      ok: true,
+      ticketId: ticket.id,
+      executionState: normStatus,
+      outcome: structuredClone(ticket.executionOutcome),
+    };
   }
 
   reject(ticketId, { note = "" } = {}) {

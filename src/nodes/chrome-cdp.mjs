@@ -1047,6 +1047,69 @@ export class ChromeCdpNode {
     };
   }
 
+  /**
+   * Reads visible text for a non-sensitive DOM selector (e.g. live checkout total)
+   * while atomically pinning `location.origin` inside the page context. Explicitly
+   * refuses password input fields so secrets can never be exfiltrated via DOM re-check.
+   */
+  async readDomText(wsUrl, selector, expectedOrigin = null) {
+    if (typeof selector !== "string" || selector.trim().length === 0) {
+      throw new SecurityInvariantError("DOM selector is required.", {
+        code: "INVALID_DOM_SELECTOR",
+        statusCode: 400,
+      });
+    }
+    const trimmedSelector = selector.trim();
+    if (/password/i.test(trimmedSelector)) {
+      throw new SecurityInvariantError("Refusing to read DOM text from password selector.", {
+        code: "FORBIDDEN_DOM_SELECTOR",
+        statusCode: 403,
+      });
+    }
+    const payloadJson = JSON.stringify({ selector: trimmedSelector, expectedOrigin });
+    const expression = `(() => {
+      const { selector, expectedOrigin } = ${payloadJson};
+      if (expectedOrigin && location.origin !== expectedOrigin) {
+        return { found: false, originMismatch: true, text: "", selector };
+      }
+      const el = document.querySelector(selector);
+      if (!el) return { found: false, originMismatch: false, text: "", selector };
+      const tag = (el.tagName || "").toLowerCase();
+      const inputType = (el.getAttribute?.("type") || "").toLowerCase();
+      if (tag === "input" && inputType === "password") {
+        return { found: false, originMismatch: false, forbidden: true, text: "", selector };
+      }
+      const raw = (tag === "input" || tag === "textarea")
+        ? String(el.value || "")
+        : String(el.innerText || el.textContent || "");
+      return {
+        found: true,
+        originMismatch: false,
+        forbidden: false,
+        text: raw.replace(/\\s+/g, " ").trim().slice(0, 160),
+        selector,
+      };
+    })()`;
+
+    const res = await this.sendCommand(wsUrl, "Runtime.evaluate", {
+      expression,
+      returnByValue: true,
+    });
+    const value = res?.result?.value ?? {};
+    if (value.forbidden) {
+      throw new SecurityInvariantError("Refusing to read DOM text from password input element.", {
+        code: "FORBIDDEN_DOM_SELECTOR",
+        statusCode: 403,
+      });
+    }
+    return {
+      found: Boolean(value.found),
+      originMismatch: Boolean(value.originMismatch),
+      text: String(value.text || ""),
+      selector: trimmedSelector,
+    };
+  }
+
   async readSanitizedSummary(wsUrl) {
     const res = await this.sendCommand(wsUrl, "Runtime.evaluate", {
       expression:

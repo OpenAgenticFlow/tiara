@@ -161,6 +161,7 @@ export class OpenTiaraClient {
     origin,
     riskLevel = "high",
     boundParams = null,
+    idempotencyKey = null,
     agent = "opentiara-sdk",
     tabUrl,
     timeoutSec,
@@ -173,6 +174,7 @@ export class OpenTiaraClient {
       origin,
       riskLevel,
       boundParams,
+      idempotencyKey,
       agent,
       tabUrl,
       timeoutSec,
@@ -180,13 +182,46 @@ export class OpenTiaraClient {
     });
   }
 
-  async verifyExecution(ticketId, { action, origin, params } = {}) {
+  async verifyExecution(
+    ticketId,
+    {
+      action,
+      origin,
+      params,
+      idempotencyKey = null,
+      leaseSec,
+      domTotalSelector = null,
+      domTotalTolerance = 0,
+    } = {},
+  ) {
     if (!ticketId) throw new Error("ticketId is required.");
     return this.#request("POST", `/api/handoffs/${encodeURIComponent(ticketId)}/verify-execution`, {
       action,
       origin,
       params,
+      idempotencyKey,
+      leaseSec,
+      domTotalSelector,
+      domTotalTolerance,
     });
+  }
+
+  async recordExecutionOutcome(
+    ticketId,
+    { status, idempotencyKey = null, externalRef = "", summary = "", reconciledBy = null } = {},
+  ) {
+    if (!ticketId) throw new Error("ticketId is required.");
+    return this.#request("POST", `/api/handoffs/${encodeURIComponent(ticketId)}/outcome`, {
+      status,
+      idempotencyKey,
+      externalRef,
+      summary,
+      reconciledBy,
+    });
+  }
+
+  async ledger() {
+    return this.#request("GET", "/api/ledger");
   }
 
   async audit({ limit = 100 } = {}) {
