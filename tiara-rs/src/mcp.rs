@@ -20,6 +20,12 @@ pub fn mcp_tools() -> Value {
                     "timeout_sec": { "type": "number" },
                     "wait": { "type": "boolean" }
                 }
+            },
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": false,
+                "openWorldHint": true
             }
         },
         {
@@ -37,6 +43,12 @@ pub fn mcp_tools() -> Value {
                     "timeout_sec": { "type": "number" },
                     "wait": { "type": "boolean" }
                 }
+            },
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": false,
+                "openWorldHint": true
             }
         },
         {
@@ -54,6 +66,12 @@ pub fn mcp_tools() -> Value {
                     "timeout_sec": { "type": "number" },
                     "wait": { "type": "boolean" }
                 }
+            },
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": false,
+                "openWorldHint": true
             }
         },
         {
@@ -71,6 +89,12 @@ pub fn mcp_tools() -> Value {
                     "timeout_sec": { "type": "number" },
                     "wait": { "type": "boolean" }
                 }
+            },
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": false,
+                "openWorldHint": true
             }
         },
         {
@@ -86,6 +110,12 @@ pub fn mcp_tools() -> Value {
                     "max_duration_sec": { "type": "number" },
                     "wait": { "type": "boolean" }
                 }
+            },
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": true,
+                "idempotentHint": false,
+                "openWorldHint": true
             }
         },
         {
@@ -97,6 +127,12 @@ pub fn mcp_tools() -> Value {
                 "properties": {
                     "raw": { "type": "string" }
                 }
+            },
+            "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
             }
         },
         {
@@ -105,6 +141,12 @@ pub fn mcp_tools() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {}
+            },
+            "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
             }
         }
     ])
