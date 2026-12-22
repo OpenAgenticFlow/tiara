@@ -98,7 +98,7 @@ Usage:
   opentiara policy   check [--path <file>] [--action <act>] [--origin <url>] [--amount <num>] [--risk <level>] [--json]
   opentiara extension manifest --extension-id <32-char-id> [--dry-run] [--json]
   opentiara harness  [--port 7743] [--launch-chrome] [--cdp-port 9222]
-  opentiara doctor   [--cdp-url http://127.0.0.1:9222] [--leak-check] [--json]
+  opentiara doctor   [--cdp-url http://127.0.0.1:9222] [--leak-check] [--probe-ws] [--json]
   opentiara validate
   opentiara cdp-tabs [--cdp-url http://127.0.0.1:9222] [--auto-connect]
 `);
@@ -249,7 +249,15 @@ export async function bootHub({
     }
     try {
       log(`Launching isolated loopback Chrome profile (${chromeProfileDir}) on 127.0.0.1:${targetPort}...`);
-      await launchIsolatedChrome({ port: targetPort, userDataDir: chromeProfileDir });
+      const launched = await launchIsolatedChrome({ port: targetPort, userDataDir: chromeProfileDir });
+      if (launched?.cdpUrl) {
+        chromeCdpNode.cdpUrl = launched.cdpUrl;
+      }
+      if (launched?.fallbackFromPort) {
+        log(
+          `Note: 127.0.0.1:${launched.fallbackFromPort} was occupied (e.g. main Chrome remote debugging); isolated Chrome bound to ${launched.cdpUrl}.`,
+        );
+      }
       cdpProbe = await chromeCdpNode.probe();
     } catch (err) {
       log(`Chrome auto-launch skipped: ${err.message}`);
@@ -392,6 +400,7 @@ export async function bootHub({
       await channelManager?.stop();
       await cdpProxy?.stop();
       tunnelHandle?.stop();
+      chromeCdpNode?.close?.();
       if (persistRuntime) removeOwnRuntimeFile(runtimePath);
       await tiaraServer.stop();
     },
@@ -410,19 +419,23 @@ async function cmdValidate() {
 
 async function cmdCdpTabs(cdpUrl, autoConnect = false) {
   const cdp = new ChromeCdpNode({ cdpUrl, autoConnect });
-  const result = await cdp.probe();
-  if (!result.connected) {
-    console.log(`No Chrome CDP listener detected at ${result.cdpUrl}.`);
+  try {
+    const result = await cdp.probe();
+    if (!result.connected) {
+      console.log(`No Chrome CDP listener detected at ${result.cdpUrl}.`);
+      console.log(
+        'Tip: Enable chrome://inspect/#remote-debugging and run with --auto-connect, or launch Chrome with --remote-debugging-port=9222.',
+      );
+      return;
+    }
     console.log(
-      'Tip: Enable chrome://inspect/#remote-debugging and run with --auto-connect, or launch Chrome with --remote-debugging-port=9222.',
+      `Connected to Chrome CDP at ${result.cdpUrl} (${result.tabs.length} page tab(s), mode=${result.discoveryMode || "http"}):`,
     );
-    return;
-  }
-  console.log(
-    `Connected to Chrome CDP at ${result.cdpUrl} (${result.tabs.length} page tab(s), mode=${result.discoveryMode || "http"}):`,
-  );
-  for (const tab of result.tabs) {
-    console.log(`  • ${tab.title} — ${tab.url}`);
+    for (const tab of result.tabs) {
+      console.log(`  • ${tab.title} — ${tab.url}`);
+    }
+  } finally {
+    cdp.close();
   }
 }
 
@@ -448,6 +461,12 @@ async function cmdHarness(opts) {
   if (opts["launch-chrome"]) {
     const cdpPort = Number(opts["cdp-port"] ?? 9222);
     const launched = await launchIsolatedChrome({ port: cdpPort, url: sandboxUrl });
+    if (launched.fallbackFromPort) {
+      console.log(
+        `Note: 127.0.0.1:${launched.fallbackFromPort} was already occupied (e.g. main Chrome remote debugging); bound isolated Chrome to ${launched.cdpUrl} instead.`,
+      );
+      console.log(`Tip: Pass --cdp-url ${launched.cdpUrl} to \`opentiara start\`.`);
+    }
     console.log(
       `Isolated loopback Chrome launched (${launched.cdpUrl}, ready=${launched.ready}, profile=${launched.userDataDir}).`,
     );
@@ -474,11 +493,19 @@ function hasCliBinary(binName) {
 
 async function cmdDoctor(opts) {
   const cdpUrl = String(opts["cdp-url"] || process.env.OPENTIARA_CDP_URL || "http://127.0.0.1:9222");
+  const probeWs = Boolean(opts["probe-ws"]);
   const nodeMajor = Number(process.versions.node.split(".")[0]);
   const chromeBinary = findLocalChromeBinary();
   const activePort = discoverLocalChromeCdp();
-  const cdp = new ChromeCdpNode({ cdpUrl, autoConnect: true });
-  const cdpProbe = await cdp.probe();
+  // Passive by default: never open a browser WebSocket to Chrome's DevToolsActivePort
+  // during `doctor`, which would trigger Chrome 136+'s interactive "Allow remote debugging?" dialog.
+  const cdp = new ChromeCdpNode({ cdpUrl, autoConnect: probeWs });
+  let cdpProbe;
+  try {
+    cdpProbe = await cdp.probe();
+  } finally {
+    cdp.close();
+  }
   const runningHub = await probeRunningHub(DEFAULT_RUNTIME_PATH);
   const hasCloudflared = hasCliBinary("cloudflared");
   const hasTailscale = hasCliBinary("tailscale");
@@ -497,9 +524,15 @@ async function cmdDoctor(opts) {
 
   const recommendations = [];
   if (!cdpProbe.connected) {
-    recommendations.push(
-      "Chrome CDP not detected — run `npx -y opentiara harness --launch-chrome` or `npx -y opentiara start --launch-chrome` (no need to restart your main Chrome).",
-    );
+    if (activePort && !probeWs) {
+      recommendations.push(
+        `Chrome native remote debugging occupies 127.0.0.1:${activePort.port} — \`--launch-chrome\` will automatically pick an open loopback port (e.g. 9333) to avoid conflicts and repeated Allow popups.`,
+      );
+    } else {
+      recommendations.push(
+        "Chrome CDP not detected — run `npx -y opentiara harness --launch-chrome` or `npx -y opentiara start --launch-chrome` (no need to restart your main Chrome).",
+      );
+    }
   }
   if (!hasCloudflared && !hasTailscale) {
     recommendations.push(
@@ -530,8 +563,13 @@ async function cmdDoctor(opts) {
       tabCount: cdpProbe.tabs.length,
     },
     devToolsActivePort: activePort
-      ? { found: true, port: activePort.port, sourcePath: activePort.sourcePath }
-      : { found: false, port: null, sourcePath: null },
+      ? {
+          found: true,
+          port: activePort.port,
+          sourcePath: activePort.sourcePath,
+          passiveOnly: !probeWs,
+        }
+      : { found: false, port: null, sourcePath: null, passiveOnly: !probeWs },
     runningHub: {
       running: Boolean(runningHub),
       baseUrl: runningHub?.baseUrl || null,
@@ -564,7 +602,7 @@ async function cmdDoctor(opts) {
     `  Chrome CDP         : ${report.cdp.connected ? `Connected (${report.cdp.tabCount} tab(s) @ ${report.cdp.cdpUrl}, mode=${report.cdp.discoveryMode || "http"})` : `Not connected (${cdpUrl})`}`,
   );
   console.log(
-    `  DevToolsActivePort : ${report.devToolsActivePort.found ? `Found (port ${report.devToolsActivePort.port})` : "Not found"}`,
+    `  DevToolsActivePort : ${report.devToolsActivePort.found ? `Found (port ${report.devToolsActivePort.port}${report.devToolsActivePort.passiveOnly ? ", passive check — pass --probe-ws to probe live WS" : ""})` : "Not found"}`,
   );
   console.log(
     `  Running Hub        : ${report.runningHub.running ? `Active (${report.runningHub.baseUrl})` : "Stopped"}`,

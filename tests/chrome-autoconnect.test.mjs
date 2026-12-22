@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
   ChromeCdpNode,
   discoverLocalChromeCdp,
+  findAvailableLoopbackPort,
+  isLoopbackPortAvailable,
   parseDevToolsActivePortFile,
 } from "../src/nodes/chrome-cdp.mjs";
 
@@ -54,6 +57,8 @@ function decodeClientFrame(buf) {
 
 function createMockAutoConnectCdpServer() {
   const openSockets = new Set();
+  let upgradeCount = 0;
+  let lastEvaluateSessionId = null;
   const server = http.createServer((req, res) => {
     // Simulate Chrome 136+ --autoConnect where /json/list may be disabled (404)
     res.writeHead(404);
@@ -61,6 +66,7 @@ function createMockAutoConnectCdpServer() {
   });
 
   server.on("upgrade", (req, socket) => {
+    upgradeCount += 1;
     openSockets.add(socket);
     socket.on("close", () => openSockets.delete(socket));
     socket.on("error", () => openSockets.delete(socket));
@@ -118,7 +124,20 @@ function createMockAutoConnectCdpServer() {
               }),
             ),
           );
+        } else if (msg.method === "Target.attachToTarget") {
+          const tid = String(msg.params?.targetId || "UNKNOWN");
+          socket.write(
+            encodeServerTextFrame(
+              JSON.stringify({
+                id: msg.id,
+                result: {
+                  sessionId: `MOCK-SESSION-${tid}`,
+                },
+              }),
+            ),
+          );
         } else if (msg.method === "Runtime.evaluate") {
+          lastEvaluateSessionId = msg.sessionId || null;
           // Verify atomic location.origin check is embedded in the expression
           const hasOriginGuard = String(msg.params?.expression || "").includes("location.origin !== expectedOrigin");
           socket.write(
@@ -140,6 +159,9 @@ function createMockAutoConnectCdpServer() {
       }
     });
   });
+
+  server.getUpgradeCount = () => upgradeCount;
+  server.getLastEvaluateSessionId = () => lastEvaluateSessionId;
 
   server.closeAndDestroy = () => {
     for (const s of openSockets) s.destroy();
@@ -196,17 +218,27 @@ test("ChromeCdpNode autoConnect discovers DevToolsActivePort, queries Target.get
       cdpUrl: "auto",
       discoverOptions: { candidateDirs: [tmpDir] },
     });
-    const probe = await node.probe();
-    assert.equal(probe.connected, true);
-    assert.equal(probe.discoveryMode, "autoconnect");
-    assert.equal(probe.tabs.length, 1);
-    assert.equal(probe.tabs[0].id, "PAGE-TARGET-1");
-    assert.equal(probe.tabs[0].wsUrl, `ws://127.0.0.1:${port}/devtools/page/PAGE-TARGET-1`);
+    try {
+      const probe = await node.probe();
+      assert.equal(probe.connected, true);
+      assert.equal(probe.discoveryMode, "autoconnect");
+      assert.equal(probe.tabs.length, 1);
+      assert.equal(probe.tabs[0].id, "PAGE-TARGET-1");
+      assert.equal(probe.tabs[0].wsUrl, `ws://127.0.0.1:${port}/devtools/page/PAGE-TARGET-1`);
 
-    const tab = await node.findTabByUrl("https://bank.example.com");
-    assert.ok(tab);
-    const inj = await node.injectBlindSecret(tab.wsUrl, "#otp", "849201", "https://bank.example.com");
-    assert.equal(inj.injected, true);
+      const tab = await node.findTabByUrl("https://bank.example.com");
+      assert.ok(tab);
+      const inj = await node.injectBlindSecret(tab.wsUrl, "#otp", "849201", "https://bank.example.com");
+      assert.equal(inj.injected, true);
+      assert.equal(server.getLastEvaluateSessionId(), "MOCK-SESSION-PAGE-TARGET-1");
+
+      // Second probe & command MUST reuse the exact same browser WebSocket (zero repeated Chrome Allow dialogs)
+      const secondProbe = await node.probe();
+      assert.equal(secondProbe.connected, true);
+      assert.equal(server.getUpgradeCount(), 1);
+    } finally {
+      node.close();
+    }
 
     // Fallback cleanly when no DevToolsActivePort exists (Simulator fallback)
     const missingNode = new ChromeCdpNode({
@@ -214,11 +246,31 @@ test("ChromeCdpNode autoConnect discovers DevToolsActivePort, queries Target.get
       autoConnect: true,
       discoverOptions: { candidateDirs: [path.join(tmpDir, "missing")] },
     });
-    const missingProbe = await missingNode.probe();
-    assert.equal(missingProbe.connected, false);
-    assert.equal(missingProbe.autoConnect, true);
+    try {
+      const missingProbe = await missingNode.probe();
+      assert.equal(missingProbe.connected, false);
+      assert.equal(missingProbe.autoConnect, true);
+    } finally {
+      missingNode.close();
+    }
   } finally {
     await server.closeAndDestroy();
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("isLoopbackPortAvailable and findAvailableLoopbackPort detect occupied ports and fall back cleanly", async () => {
+  const blocker = net.createServer();
+  await new Promise((resolve) => blocker.listen(0, "127.0.0.1", resolve));
+  const occupiedPort = blocker.address().port;
+
+  try {
+    assert.equal(await isLoopbackPortAvailable(occupiedPort, "127.0.0.1"), false);
+    const chosen = await findAvailableLoopbackPort(occupiedPort, { fallbackStart: occupiedPort + 1, maxAttempts: 16 });
+    assert.notEqual(chosen, occupiedPort);
+    assert.notEqual(chosen, 9223);
+    assert.equal(await isLoopbackPortAvailable(chosen, "127.0.0.1"), true);
+  } finally {
+    await new Promise((resolve) => blocker.close(resolve));
   }
 });

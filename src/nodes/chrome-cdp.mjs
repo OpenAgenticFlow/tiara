@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { SecurityInvariantError, sanitizeScreenOutput } from "../guard/index.mjs";
@@ -281,19 +282,98 @@ export function buildIsolatedChromeArgs({
 }
 
 /**
+ * Checks whether a loopback TCP port is currently free to bind (IPv4 127.0.0.1 by default).
+ */
+export function isLoopbackPortAvailable(port, host = "127.0.0.1") {
+  const parsedPort = Number(port);
+  if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+    throw new SecurityInvariantError(`Invalid loopback port: ${port}`, {
+      code: "INVALID_CDP_PORT",
+      statusCode: 400,
+    });
+  }
+  const normalizedHost = String(host || "127.0.0.1").trim();
+  if (!LOOPBACK_HOSTS.has(normalizedHost)) {
+    throw new SecurityInvariantError(
+      `Non-loopback host rejected (${normalizedHost}); bind strictly to loopback.`,
+      { code: "NON_LOOPBACK_CDP", statusCode: 403 },
+    );
+  }
+  return new Promise((resolve) => {
+    const probe = net.createServer();
+    probe.unref?.();
+    probe.once("error", () => resolve(false));
+    probe.once("listening", () => {
+      probe.close(() => resolve(true));
+    });
+    probe.listen(parsedPort, normalizedHost);
+  });
+}
+
+/**
+ * Finds an available loopback port, preferring `preferredPort` and automatically
+ * falling back to an open port starting at `fallbackStart` (skipping 9223 used by
+ * BlindCdpProxy) when `preferredPort` is already occupied (e.g. by Chrome's native
+ * `chrome://inspect/#remote-debugging` on 127.0.0.1:9222).
+ */
+export async function findAvailableLoopbackPort(
+  preferredPort = 9222,
+  { host = "127.0.0.1", fallbackStart = 9333, maxAttempts = 64 } = {},
+) {
+  const preferred = Number(preferredPort);
+  if (await isLoopbackPortAvailable(preferred, host)) {
+    return preferred;
+  }
+
+  const start = Number(fallbackStart) || 9333;
+  const attempts = Math.max(1, Number(maxAttempts) || 64);
+  for (let offset = 0; offset < attempts; offset += 1) {
+    const candidate = start + offset;
+    if (candidate === preferred || candidate === 9223 || candidate > 65535) continue;
+    if (await isLoopbackPortAvailable(candidate, host)) {
+      return candidate;
+    }
+  }
+
+  // Final fallback: let the OS assign an ephemeral loopback port
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref?.();
+    srv.once("error", reject);
+    srv.listen(0, host, () => {
+      const addr = srv.address();
+      const chosen = typeof addr === "object" && addr ? addr.port : 0;
+      srv.close(() => resolve(chosen));
+    });
+  });
+}
+
+/**
  * Launches a detached isolated Chromium instance bound strictly to 127.0.0.1
- * and polls `/json/version` until CDP is ready.
+ * and polls `/json/version` until CDP is ready. When `autoFallbackPort` is true
+ * and `127.0.0.1:<port>` is already occupied by a non-HTTP listener (such as
+ * Chrome 136+ `chrome://inspect/#remote-debugging`), automatically selects an
+ * open loopback port so isolated Chrome never collides or falls back to IPv6.
  */
 export async function launchIsolatedChrome({
   port = 9222,
   userDataDir = path.join(os.homedir(), ".opentiara-chrome-profile"),
   url = null,
   waitMs = 6000,
+  autoFallbackPort = true,
   binaryPath = null,
   platform = process.platform,
   env = process.env,
   spawnFn = spawn,
 } = {}) {
+  const parsedPort = Number(port);
+  if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+    throw new SecurityInvariantError(`Invalid Chrome CDP port: ${port}`, {
+      code: "INVALID_CDP_PORT",
+      statusCode: 400,
+    });
+  }
+
   const bin = binaryPath || findLocalChromeBinary({ platform, env });
   if (!bin) {
     throw new Error(
@@ -301,13 +381,45 @@ export async function launchIsolatedChrome({
     );
   }
 
-  const args = buildIsolatedChromeArgs({ port, userDataDir, url });
+  const preferredCdpUrl = assertLoopbackCdpUrl(`http://127.0.0.1:${parsedPort}`);
+  // Reuse if an HTTP-accessible isolated Chrome CDP is already healthy on this port
+  try {
+    const existingRes = await fetch(`${preferredCdpUrl}/json/version`, {
+      signal: AbortSignal.timeout(400),
+    });
+    if (existingRes.ok) {
+      return {
+        launched: false,
+        reused: true,
+        ready: true,
+        pid: null,
+        binaryPath: bin,
+        port: parsedPort,
+        fallbackFromPort: null,
+        cdpUrl: preferredCdpUrl,
+        userDataDir,
+      };
+    }
+  } catch {
+    // Not serving HTTP CDP on preferredPort; check whether the port is occupied below
+  }
+
+  let actualPort = parsedPort;
+  let fallbackFromPort = null;
+  if (autoFallbackPort && !(await isLoopbackPortAvailable(parsedPort, "127.0.0.1"))) {
+    actualPort = await findAvailableLoopbackPort(parsedPort);
+    if (actualPort !== parsedPort) {
+      fallbackFromPort = parsedPort;
+    }
+  }
+
+  const args = buildIsolatedChromeArgs({ port: actualPort, userDataDir, url });
   fs.mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
 
   const child = spawnFn(bin, args, { detached: true, stdio: "ignore" });
   child.unref?.();
 
-  const cdpUrl = assertLoopbackCdpUrl(`http://127.0.0.1:${port}`);
+  const cdpUrl = assertLoopbackCdpUrl(`http://127.0.0.1:${actualPort}`);
   const deadline = Date.now() + Math.max(0, Number(waitMs) || 0);
   let ready = false;
 
@@ -327,9 +439,12 @@ export async function launchIsolatedChrome({
 
   return {
     launched: true,
+    reused: false,
     ready,
     pid: child.pid ?? null,
     binaryPath: bin,
+    port: actualPort,
+    fallbackFromPort,
     cdpUrl,
     userDataDir,
   };
@@ -340,6 +455,10 @@ export async function launchIsolatedChrome({
  * Chrome DevTools Protocol (using Node's native fetch and WebSocket).
  */
 export class ChromeCdpNode {
+  #browserConn = null;
+  #connectingUrl = null;
+  #connectingPromise = null;
+
   constructor({ cdpUrl = "http://127.0.0.1:9222", autoConnect = false, discoverOptions = null } = {}) {
     if (cdpUrl === "auto") {
       this.cdpUrl = "http://127.0.0.1:9222";
@@ -351,6 +470,167 @@ export class ChromeCdpNode {
     this.browserWsUrl = null;
     this.discoveredFrom = null;
     this.discoverOptions = discoverOptions;
+  }
+
+  close() {
+    this.#connectingUrl = null;
+    this.#connectingPromise = null;
+    const conn = this.#browserConn;
+    this.#browserConn = null;
+    if (!conn) return;
+    for (const entry of conn.pending.values()) {
+      clearTimeout(entry.timer);
+      entry.reject(new Error("ChromeCdpNode closed"));
+    }
+    conn.pending.clear();
+    conn.targetSessions.clear();
+    if (conn.ws.readyState === WebSocket.OPEN || conn.ws.readyState === WebSocket.CONNECTING) {
+      try {
+        conn.ws.close();
+      } catch {
+        // ignore close error
+      }
+    }
+  }
+
+  async #ensureBrowserConnection(browserWsUrl) {
+    const safeWsUrl = assertLoopbackCdpUrl(browserWsUrl);
+    if (
+      this.#browserConn &&
+      this.#browserConn.wsUrl === safeWsUrl &&
+      this.#browserConn.ws.readyState === WebSocket.OPEN
+    ) {
+      return this.#browserConn;
+    }
+    if (this.#connectingPromise && this.#connectingUrl === safeWsUrl) {
+      return this.#connectingPromise;
+    }
+
+    // Close any stale connection to a different URL or non-open socket
+    this.close();
+
+    this.#connectingUrl = safeWsUrl;
+    const connectPromise = new Promise((resolve, reject) => {
+      const ws = new WebSocket(safeWsUrl);
+      const conn = {
+        wsUrl: safeWsUrl,
+        ws,
+        nextId: 0,
+        pending: new Map(),
+        targetSessions: new Map(),
+      };
+      let settled = false;
+
+      const failAll = (err) => {
+        if (this.#browserConn === conn) {
+          this.#browserConn = null;
+        }
+        for (const entry of conn.pending.values()) {
+          clearTimeout(entry.timer);
+          entry.reject(err);
+        }
+        conn.pending.clear();
+        conn.targetSessions.clear();
+      };
+
+      const connectTimer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+        reject(new Error(`CDP browser WebSocket connect timed out: ${safeWsUrl}`));
+      }, 5000);
+
+      ws.addEventListener("open", () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(connectTimer);
+        this.#browserConn = conn;
+        resolve(conn);
+      });
+
+      ws.addEventListener("message", (event) => {
+        try {
+          const payload = JSON.parse(String(event.data));
+          if (payload.method === "Target.detachedFromTarget" && payload.params?.sessionId) {
+            for (const [tid, sid] of conn.targetSessions.entries()) {
+              if (sid === payload.params.sessionId) {
+                conn.targetSessions.delete(tid);
+              }
+            }
+            return;
+          }
+          if (payload.id === undefined || !conn.pending.has(payload.id)) return;
+          const entry = conn.pending.get(payload.id);
+          conn.pending.delete(payload.id);
+          clearTimeout(entry.timer);
+          if (payload.error) {
+            entry.reject(
+              new Error(`CDP error (${entry.method}): ${payload.error.message || "unknown"}`),
+            );
+          } else {
+            entry.resolve(payload.result ?? {});
+          }
+        } catch {
+          // Ignore malformed non-matching frames on multiplexed browser socket
+        }
+      });
+
+      ws.addEventListener("error", () => {
+        const err = new Error(`CDP browser WebSocket error (${safeWsUrl})`);
+        if (!settled) {
+          settled = true;
+          clearTimeout(connectTimer);
+          reject(err);
+        }
+        failAll(err);
+      });
+
+      ws.addEventListener("close", () => {
+        const err = new Error(`CDP browser WebSocket closed (${safeWsUrl})`);
+        if (!settled) {
+          settled = true;
+          clearTimeout(connectTimer);
+          reject(err);
+        }
+        failAll(err);
+      });
+    }).finally(() => {
+      if (this.#connectingPromise === connectPromise) {
+        this.#connectingPromise = null;
+        this.#connectingUrl = null;
+      }
+    });
+
+    this.#connectingPromise = connectPromise;
+    return connectPromise;
+  }
+
+  async #sendOnBrowserConn(browserWsUrl, method, params = {}, sessionId = null) {
+    const conn = await this.#ensureBrowserConnection(browserWsUrl);
+    if (conn.ws.readyState !== WebSocket.OPEN) {
+      throw new Error(`CDP browser WebSocket not open for ${method}`);
+    }
+    const id = ++conn.nextId;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        conn.pending.delete(id);
+        reject(new Error(`CDP command timed out: ${method}`));
+      }, 5000);
+      conn.pending.set(id, { resolve, reject, timer, method });
+      try {
+        const frame = { id, method, params };
+        if (sessionId) frame.sessionId = sessionId;
+        conn.ws.send(JSON.stringify(frame));
+      } catch (err) {
+        conn.pending.delete(id);
+        clearTimeout(timer);
+        reject(err);
+      }
+    });
   }
 
   async #probeHttpJsonList(baseUrl) {
@@ -377,7 +657,7 @@ export class ChromeCdpNode {
   async #probeBrowserWsTargets(browserWsUrl, httpBaseUrl) {
     try {
       const parsed = new URL(assertLoopbackCdpUrl(browserWsUrl));
-      const result = await this.sendCommand(browserWsUrl, "Target.getTargets", {});
+      const result = await this.#sendOnBrowserConn(browserWsUrl, "Target.getTargets", {});
       const targetInfos = Array.isArray(result?.targetInfos) ? result.targetInfos : [];
       const tabs = targetInfos
         .filter((item) => item?.type === "page" && typeof item.targetId === "string" && item.targetId.length > 0)
@@ -467,7 +747,7 @@ export class ChromeCdpNode {
     return substr || null;
   }
 
-  async sendCommand(wsUrl, method, params = {}) {
+  async #sendOneShotCommand(wsUrl, method, params = {}) {
     assertLoopbackCdpUrl(wsUrl);
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(wsUrl);
@@ -525,6 +805,75 @@ export class ChromeCdpNode {
         }
       });
     });
+  }
+
+  async sendCommand(wsUrl, method, params = {}) {
+    const safeWsUrl = assertLoopbackCdpUrl(wsUrl);
+
+    // Reuse persistent browser WebSocket session for autoConnect (Chrome 136+ native remote debugging)
+    // so Chrome never re-prompts "Allow remote debugging?" on every CDP command.
+    if (this.browserWsUrl) {
+      if (safeWsUrl === this.browserWsUrl) {
+        return this.#sendOnBrowserConn(this.browserWsUrl, method, params);
+      }
+      try {
+        const targetParsed = new URL(safeWsUrl);
+        const browserParsed = new URL(this.browserWsUrl);
+        const pageMatch = targetParsed.pathname.match(/^\/devtools\/page\/([^/]+)$/);
+        if (targetParsed.host === browserParsed.host && pageMatch) {
+          const targetId = decodeURIComponent(pageMatch[1]);
+          const conn = await this.#ensureBrowserConnection(this.browserWsUrl);
+          let sessionId = conn.targetSessions.get(targetId);
+          if (!sessionId) {
+            try {
+              const attached = await this.#sendOnBrowserConn(
+                this.browserWsUrl,
+                "Target.attachToTarget",
+                { targetId, flatten: true },
+              );
+              if (attached?.sessionId) {
+                sessionId = attached.sessionId;
+                conn.targetSessions.set(targetId, sessionId);
+              }
+            } catch (attachErr) {
+              if (/wasn't found|unknown|not implemented|method not found/i.test(attachErr.message)) {
+                return this.#sendOneShotCommand(safeWsUrl, method, params);
+              }
+              throw attachErr;
+            }
+          }
+          if (sessionId) {
+            try {
+              return await this.#sendOnBrowserConn(this.browserWsUrl, method, params, sessionId);
+            } catch (cmdErr) {
+              if (/session|target closed|no target/i.test(cmdErr.message)) {
+                conn.targetSessions.delete(targetId);
+                const reattached = await this.#sendOnBrowserConn(
+                  this.browserWsUrl,
+                  "Target.attachToTarget",
+                  { targetId, flatten: true },
+                );
+                if (reattached?.sessionId) {
+                  conn.targetSessions.set(targetId, reattached.sessionId);
+                  return this.#sendOnBrowserConn(
+                    this.browserWsUrl,
+                    method,
+                    params,
+                    reattached.sessionId,
+                  );
+                }
+              }
+              throw cmdErr;
+            }
+          }
+        }
+      } catch (err) {
+        if (err instanceof SecurityInvariantError) throw err;
+        throw err;
+      }
+    }
+
+    return this.#sendOneShotCommand(safeWsUrl, method, params);
   }
 
   async captureScreenshot(wsUrl) {
