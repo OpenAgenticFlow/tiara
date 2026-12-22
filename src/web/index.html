@@ -241,6 +241,7 @@
       cursor: crosshair;
     }
     .viewport-stage img { display: block; width: 100%; height: auto; user-select: none; }
+    .viewport-stage.takeover-active img { touch-action: none; -webkit-user-drag: none; }
     .tap-ripple {
       position: absolute; width: 32px; height: 32px; margin-left: -16px; margin-top: -16px;
       border-radius: 999px; border: 3px solid var(--amber); background: rgba(217, 119, 6, 0.24);
@@ -1395,15 +1396,40 @@ npx -y opentiara doctor</pre>
         };
       }
       for (const img of root.querySelectorAll("[data-h-viewport]")) {
-        img.onclick = async (event) => {
+        let dragStart = null;
+        img.onpointerdown = (event) => {
+          const rect = img.getBoundingClientRect();
+          dragStart = {
+            clientX: event.clientX,
+            clientY: event.clientY,
+            x: (event.clientX - rect.left) / rect.width,
+            y: (event.clientY - rect.top) / rect.height,
+          };
+          try { img.setPointerCapture?.(event.pointerId); } catch {}
+        };
+        img.onpointerup = async (event) => {
+          if (!dragStart) return;
+          const start = dragStart;
+          dragStart = null;
           const id = img.dataset.hViewport;
           const rect = img.getBoundingClientRect();
-          const x = (event.clientX - rect.left) / rect.width;
-          const y = (event.clientY - rect.top) / rect.height;
-          spawnRipple(img.parentElement, x, y);
+          const x2 = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+          const y2 = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+          const distPx = Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY);
+          spawnRipple(img.parentElement, x2, y2);
+          const payload =
+            distPx > 18
+              ? {
+                  type: "drag",
+                  x1: Math.max(0, Math.min(1, start.x)),
+                  y1: Math.max(0, Math.min(1, start.y)),
+                  x2,
+                  y2,
+                }
+              : { type: "click", x: x2, y: y2 };
           const res = await api(`/api/handoffs/${id}/takeover/action`, {
             method: "POST",
-            body: JSON.stringify({ type: "click", x, y }),
+            body: JSON.stringify(payload),
           });
           if (res?.ticket) applyTicketUpdate(res.ticket);
         };

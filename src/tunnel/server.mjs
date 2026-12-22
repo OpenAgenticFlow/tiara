@@ -1032,11 +1032,24 @@ export function createTiaraServer({
         }
 
         const handoffMatch = pathname.match(
-          /^\/api\/handoffs\/([^/]+)(?:\/(approve|reject|kill|verify-execution|takeover\/action|takeover\/handback))?$/,
+          /^\/api\/handoffs\/([^/]+)(?:\/(frame|approve|reject|kill|verify-execution|takeover\/action|takeover\/handback))?$/,
         );
         if (handoffMatch) {
           const ticketId = decodeURIComponent(handoffMatch[1]);
           const action = handoffMatch[2] || null;
+
+          if (action === "frame" && req.method === "GET") {
+            const frame = activeHandoffQueue.getTicketFrameBinary(ticketId);
+            if (!frame) return sendJson(res, 404, { error: "Handoff frame not found" });
+            applySecurityHeaders(res);
+            res.writeHead(200, {
+              "Content-Type": frame.contentType,
+              "Content-Length": frame.buffer.length,
+              "Cache-Control": "no-store",
+            });
+            res.end(frame.buffer);
+            return;
+          }
 
           if (!action && req.method === "GET") {
             const ticket = activeHandoffQueue.getTicket(ticketId);

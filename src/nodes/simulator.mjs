@@ -71,6 +71,23 @@ export class SimulatorNode {
     };
   }
 
+  async dragAt({ x1, y1, x2, y2, scene }) {
+    const nx1 = Number(x1);
+    const ny1 = Number(y1);
+    const nx2 = Number(x2);
+    const ny2 = Number(y2);
+    const label = `MacBook Drag (${Math.round(nx1 * 100)}%, ${Math.round(ny1 * 100)}%) → (${Math.round(nx2 * 100)}%, ${Math.round(ny2 * 100)}%)`;
+    return {
+      dragged: true,
+      x1: nx1,
+      y1: ny1,
+      x2: nx2,
+      y2: ny2,
+      scene: scene || "clinic_takeover",
+      label,
+    };
+  }
+
   renderViewportDataUri({
     scene = "hotel",
     status = "RUNNING",

@@ -14,7 +14,7 @@
   "homepage": "https://github.com/openkeep/opentiara#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/openkeep/opentiara.git"
+    "url": "git+https://github.com/openkeep/opentiara.git"
   },
   "bugs": {
     "url": "https://github.com/openkeep/opentiara/issues"
@@ -35,12 +35,13 @@
     "node": ">=22.0.0"
   },
   "bin": {
-    "opentiara": "./src/cli.mjs"
+    "opentiara": "src/cli.mjs"
   },
   "files": [
     "src/",
     "providers/",
     "channels/",
+    "extensions/",
     "integrations/",
     "!**/__pycache__/**",
     "!**/*.pyc",

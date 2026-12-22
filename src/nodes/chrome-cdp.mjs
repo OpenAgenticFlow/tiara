@@ -573,6 +573,54 @@ export class ChromeCdpNode {
     return { clicked: true, x: px, y: py, label: `CDP click (${px}, ${py})` };
   }
 
+  async dragAt(wsUrl, x1, y1, x2, y2, steps = 10, viewportWidth = 1280, viewportHeight = 800) {
+    const { width, height } = await this.#getViewportSize(wsUrl, viewportWidth, viewportHeight);
+    const sx = x1 <= 1 ? Math.round(x1 * width) : Math.round(x1);
+    const sy = y1 <= 1 ? Math.round(y1 * height) : Math.round(y1);
+    const ex = x2 <= 1 ? Math.round(x2 * width) : Math.round(x2);
+    const ey = y2 <= 1 ? Math.round(y2 * height) : Math.round(y2);
+    const totalSteps = Math.max(2, Math.min(30, Number(steps) || 10));
+
+    await this.sendCommand(wsUrl, "Input.dispatchMouseEvent", {
+      type: "mousePressed",
+      x: sx,
+      y: sy,
+      button: "left",
+      clickCount: 1,
+    });
+
+    for (let i = 1; i <= totalSteps; i += 1) {
+      const ratio = i / totalSteps;
+      const mx = Math.round(sx + (ex - sx) * ratio);
+      const my = Math.round(sy + (ey - sy) * ratio);
+      await this.sendCommand(wsUrl, "Input.dispatchMouseEvent", {
+        type: "mouseMoved",
+        x: mx,
+        y: my,
+        button: "left",
+        buttons: 1,
+      });
+    }
+
+    await this.sendCommand(wsUrl, "Input.dispatchMouseEvent", {
+      type: "mouseReleased",
+      x: ex,
+      y: ey,
+      button: "left",
+      clickCount: 1,
+    });
+
+    return {
+      dragged: true,
+      x1: sx,
+      y1: sy,
+      x2: ex,
+      y2: ey,
+      steps: totalSteps,
+      label: `CDP drag (${sx}, ${sy}) → (${ex}, ${ey})`,
+    };
+  }
+
   async typeText(wsUrl, text) {
     const value = String(text ?? "");
     if (!value) return { typed: false, length: 0 };
