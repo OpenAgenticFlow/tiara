@@ -31,28 +31,45 @@ self.addEventListener("push", (event) => {
   }
 
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      tag: payload.tag || "opentiara-alert",
-      icon: "/assets/opentiara-icon.png",
-      badge: "/assets/opentiara-icon.png",
-      requireInteraction: true,
-      data: {
-        url: payload.url || "/",
-        ticketId: payload.ticketId || null,
-        status: payload.status || "",
-      },
-    }),
+    Promise.all([
+      self.registration.showNotification(payload.title, {
+        body: payload.body,
+        tag: payload.tag || "opentiara-alert",
+        icon: "/assets/opentiara-icon.png",
+        badge: "/assets/opentiara-icon.png",
+        requireInteraction: true,
+        data: {
+          url: payload.url || "/",
+          ticketId: payload.ticketId || null,
+          status: payload.status || "",
+        },
+      }),
+      self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
+        for (const client of clientList) {
+          client.postMessage({
+            type: "tiara:sync",
+            ticketId: payload.ticketId || null,
+            status: payload.status || "",
+          });
+        }
+      }),
+    ]),
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const targetUrl = event.notification?.data?.url || "/";
+  const ticketId = event.notification?.data?.ticketId || null;
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if ("focus" in client) {
+          client.postMessage({
+            type: "tiara:sync",
+            ticketId,
+            url: targetUrl,
+          });
           if ("navigate" in client && targetUrl) {
             client.navigate(targetUrl).catch(() => {});
           }
