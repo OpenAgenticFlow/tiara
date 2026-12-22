@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -143,4 +144,13 @@ test("README 1-click Cursor and VS Code MCP install deeplinks decode cleanly and
   const tiaraRsRb = renderTiaraRsFormula({ version: "0.4.1", tarballSha256: fakeSha });
   assert.ok(tiaraRsRb.includes("class TiaraRs < Formula"));
   assert.ok(tiaraRsRb.includes(`sha256 "${fakeSha}"`));
+
+  // CLI --sha256 alias must populate sha256 line
+  const cliRes = spawnSync(
+    process.execPath,
+    [path.join(REPO_ROOT, "scripts/generate-homebrew-formula.mjs"), "--version", "0.4.1", "--sha256", fakeSha],
+    { encoding: "utf8" },
+  );
+  assert.equal(cliRes.status, 0, cliRes.stderr);
+  assert.ok(cliRes.stdout.includes(`sha256 "${fakeSha}"`));
 });
