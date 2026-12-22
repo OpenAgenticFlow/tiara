@@ -1,0 +1,33 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.openkeep/opentiara",
+  "title": "OpenTiara — Human Sidecar (MCP)",
+  "description": "Zero-knowledge Human Sidecar (MCP) for AI agents: Blind SMS OTP (0 B to LLM), 5-second Mobile Live Takeover, and hardcoded PAUSED_FOR_HUMAN approvals.",
+  "version": "0.4.0",
+  "repository": {
+    "url": "https://github.com/openkeep/opentiara",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "opentiara",
+      "version": "0.4.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        },
+        {
+          "type": "positional",
+          "value": "--auto-connect"
+        }
+      ]
+    }
+  ]
+}

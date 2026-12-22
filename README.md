@@ -38,6 +38,12 @@ npx -y opentiara harness --launch-chrome
 claude mcp add opentiara -- npx -y opentiara mcp --auto-connect
 ```
 
+**1-Click IDE & Plugin Install:**
+[<img src="https://img.shields.io/badge/Cursor-Install%20MCP-111827?style=flat-square" alt="Install in Cursor">](cursor://anysphere.cursor-deeplink/mcp/install?name=opentiara&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIm9wZW50aWFyYSIsIm1jcCIsIi0tYXV0by1jb25uZWN0Il19)
+[<img src="https://img.shields.io/badge/VS%20Code-Install%20MCP-007ACC?style=flat-square" alt="Install in VS Code">](https://insiders.vscode.dev/redirect/mcp/install?name=opentiara&config=%7B%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22opentiara%22%2C%22mcp%22%2C%22--auto-connect%22%5D%7D)
+· **Claude Code Plugin**: `/plugin marketplace add openkeep/opentiara` → `/plugin install opentiara@openkeep`
+· **MCP Registry**: [`io.github.openkeep/opentiara`](server.json)
+
 ---
 
 ## Built for Real-World Web Blockers (Passkeys · Turnstile · App-Push)
