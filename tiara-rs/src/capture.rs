@@ -1,4 +1,6 @@
-use crate::vault::{random_bytes, VaultError};
+#[cfg(target_os = "macos")]
+use crate::vault::random_bytes;
+use crate::vault::VaultError;
 use base64::engine::general_purpose::STANDARD as B64_STD;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -116,15 +118,16 @@ pub fn detect_capture_capabilities() -> CaptureCapabilities {
         } else {
             vec![]
         };
+        let has_wayland_capture = !available.is_empty();
         CaptureCapabilities {
             platform: "linux".to_string(),
-            recommended_backend: if !available.is_empty() {
+            recommended_backend: if has_wayland_capture {
                 CaptureBackend::LinuxWaylandPipeWire
             } else {
                 CaptureBackend::Unavailable
             },
             available_backends: available,
-            supports_window_capture: !available.is_empty(),
+            supports_window_capture: has_wayland_capture,
             permission_hint: "Requires a Wayland PipeWire / xdg-desktop-portal session (or grim) for native OS capture; headless Linux uses Chrome CDP.".to_string(),
         }
     }
