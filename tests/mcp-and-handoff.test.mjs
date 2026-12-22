@@ -214,7 +214,9 @@ test("MCP stdio JSON-RPC 2.0 E2E enforces zero-leak blind OTP, takeover handback
     assert.deepEqual(toolNames, [
       "tiara_request_blind_otp",
       "tiara_request_blind_fill",
+      "tiara_request_blind_totp",
       "tiara_request_approval",
+      "tiara_verify_execution",
       "tiara_request_takeover",
       "tiara_status",
     ]);

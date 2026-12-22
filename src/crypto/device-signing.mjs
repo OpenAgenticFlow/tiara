@@ -29,18 +29,20 @@ export function buildApprovalSigningPayload({
   action,
   riskLevel,
   approvalNonce,
+  approvalDigest = "",
 }) {
-  return Buffer.from(
-    [
-      APPROVE_SIGNING_PROTOCOL,
-      String(ticketId || ""),
-      String(origin || ""),
-      String(action || ""),
-      String(riskLevel || "high"),
-      String(approvalNonce || ""),
-    ].join("\n"),
-    "utf8",
-  );
+  const lines = [
+    APPROVE_SIGNING_PROTOCOL,
+    String(ticketId || ""),
+    String(origin || ""),
+    String(action || ""),
+    String(riskLevel || "high"),
+    String(approvalNonce || ""),
+  ];
+  if (approvalDigest) {
+    lines.push(String(approvalDigest));
+  }
+  return Buffer.from(lines.join("\n"), "utf8");
 }
 
 /**

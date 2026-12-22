@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { fileURLToPath } from "node:url";
+import { AuditLog, DEFAULT_AUDIT_LOG_PATH, verifyAuditChain } from "./core/audit-log.mjs";
 import {
   DEFAULT_CONFIG_PATH,
   DEFAULT_DEVICE_STORE_PATH,
@@ -86,6 +87,7 @@ Usage:
   opentiara mcp      [--launch-chrome] [--auto-connect] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel tailscale|cloudflare] [--imessage-otp] [--require-e2e] [--ephemeral] [--no-qr]
   opentiara connect  [agent-id|--all|--list]
   opentiara service  <install|status|uninstall> [--tunnel tailscale|cloudflare|none] [--launch-chrome] [--imessage-otp] [--dry-run]
+  opentiara audit    <verify|export> [--path <file>] [--format jsonl|json] [--json]
   opentiara harness  [--port 7743] [--launch-chrome] [--cdp-port 9222]
   opentiara doctor   [--cdp-url http://127.0.0.1:9222] [--json]
   opentiara validate
@@ -177,12 +179,16 @@ export async function bootHub({
     simulatorNode,
     chromeCdpNode,
   });
+  const auditLog = new AuditLog({
+    filePath: persistRuntime ? path.join(stateDir, "audit.jsonl") : null,
+  });
   const handoffQueue = new HandoffQueue({
     vault,
     simulatorNode,
     chromeCdpNode,
     secretResolver,
     cdpProxy,
+    auditLog,
   });
 
   const tiaraServer = createTiaraServer({
@@ -691,9 +697,19 @@ async function cmdMcp(opts) {
         };
       }
 
+      if (name === "tiara_verify_execution") {
+        const tid = args.ticketId || args.ticket_id;
+        return callHub("POST", `/api/handoffs/${encodeURIComponent(tid)}/verify-execution`, {
+          action: args.action,
+          origin: args.origin,
+          params: args.params,
+        });
+      }
+
       const kindMap = {
         tiara_request_blind_otp: "blind_otp",
         tiara_request_blind_fill: "blind_fill",
+        tiara_request_blind_totp: "blind_totp",
         tiara_request_approval: "approval",
         tiara_request_takeover: "takeover",
       };
@@ -805,6 +821,41 @@ async function cmdService(opts) {
   }
 
   throw new Error(`Unknown service action "${action}". Use: install | status | uninstall`);
+}
+
+async function cmdAudit(opts) {
+  const action = opts._[1] || "verify";
+  const auditPath = String(opts.path || DEFAULT_AUDIT_LOG_PATH);
+
+  if (action === "verify") {
+    const result = verifyAuditChain(auditPath);
+    if (opts.json) {
+      console.log(JSON.stringify({ path: auditPath, ...result }, null, 2));
+    } else if (result.valid) {
+      console.log(`Audit chain VERIFIED (${result.count} entries) — ${auditPath}`);
+    } else {
+      console.error(`Audit chain BROKEN at seq ${result.brokenAtSeq}: ${result.reason}`);
+    }
+    if (!result.valid) process.exit(1);
+    return;
+  }
+
+  if (action === "export") {
+    const format = String(opts.format || "jsonl").toLowerCase();
+    const raw = fs.existsSync(auditPath) ? fs.readFileSync(auditPath, "utf8") : "";
+    if (format === "json") {
+      const entries = raw
+        .split(/\r?\n/)
+        .filter((l) => l.trim().length > 0)
+        .map((l) => JSON.parse(l));
+      console.log(JSON.stringify(entries, null, 2));
+    } else {
+      process.stdout.write(raw);
+    }
+    return;
+  }
+
+  throw new Error(`Unknown audit action "${action}". Use: verify | export`);
 }
 
 async function cmdSetup(opts) {
@@ -955,6 +1006,8 @@ async function main() {
     await cmdConnect(args);
   } else if (command === "service") {
     await cmdService(args);
+  } else if (command === "audit") {
+    await cmdAudit(args);
   } else if (command === "validate") {
     await cmdValidate();
   } else if (command === "cdp-tabs") {

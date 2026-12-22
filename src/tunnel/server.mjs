@@ -396,6 +396,16 @@ export function createTiaraServer({
         requireApproval: args.requireApproval ?? args.require_approval,
         timeoutSec: args.timeoutSec || args.timeout_sec,
       });
+    } else if (name === "tiara_request_blind_totp") {
+      created = await activeHandoffQueue.requestBlindTotp({
+        agent: args.agent,
+        origin: args.origin,
+        vaultRef: args.vaultRef || args.vault_ref,
+        selector: args.selector,
+        tabUrl: args.tabUrl || args.tab_url,
+        requireApproval: args.requireApproval ?? args.require_approval,
+        timeoutSec: args.timeoutSec || args.timeout_sec,
+      });
     } else if (name === "tiara_request_approval") {
       created = await activeHandoffQueue.requestApproval({
         agent: args.agent,
@@ -403,8 +413,15 @@ export function createTiaraServer({
         summary: args.summary,
         origin: args.origin,
         riskLevel: args.riskLevel || args.risk_level,
+        boundParams: args.boundParams ?? args.bound_params ?? null,
         tabUrl: args.tabUrl || args.tab_url,
         timeoutSec: args.timeoutSec || args.timeout_sec,
+      });
+    } else if (name === "tiara_verify_execution") {
+      return activeHandoffQueue.verifyApprovedExecution(args.ticketId || args.ticket_id, {
+        action: args.action,
+        origin: args.origin,
+        params: args.params,
       });
     } else if (name === "tiara_request_takeover") {
       created = await activeHandoffQueue.requestTakeover({
@@ -881,6 +898,16 @@ export function createTiaraServer({
           return sendJson(res, 200, receipt);
         }
 
+        if (req.method === "GET" && pathname === "/api/audit") {
+          const auditLog = activeHandoffQueue.getAuditLog();
+          const limit = Number(url.searchParams.get("limit") || 100);
+          return sendJson(res, 200, {
+            ok: true,
+            verification: auditLog.verify(),
+            entries: auditLog.list({ limit }),
+          });
+        }
+
         // HHP v1.0 Multi-Agent Handoff routes
         if (req.method === "GET" && pathname === "/api/handoffs") {
           return sendJson(res, 200, { handoffs: activeHandoffQueue.listTickets() });
@@ -908,6 +935,16 @@ export function createTiaraServer({
               requireApproval: body.requireApproval ?? body.require_approval,
               timeoutSec: body.timeoutSec || body.timeout_sec,
             });
+          } else if (body.kind === "blind_totp") {
+            created = await activeHandoffQueue.requestBlindTotp({
+              agent: body.agent,
+              origin: body.origin,
+              vaultRef: body.vaultRef || body.vault_ref,
+              selector: body.selector,
+              tabUrl: body.tabUrl || body.tab_url,
+              requireApproval: body.requireApproval ?? body.require_approval,
+              timeoutSec: body.timeoutSec || body.timeout_sec,
+            });
           } else if (body.kind === "approval") {
             created = await activeHandoffQueue.requestApproval({
               agent: body.agent,
@@ -915,6 +952,7 @@ export function createTiaraServer({
               summary: body.summary,
               origin: body.origin,
               riskLevel: body.riskLevel || body.risk_level,
+              boundParams: body.boundParams ?? body.bound_params ?? null,
               tabUrl: body.tabUrl || body.tab_url,
               timeoutSec: body.timeoutSec || body.timeout_sec,
             });
@@ -943,7 +981,7 @@ export function createTiaraServer({
         }
 
         const handoffMatch = pathname.match(
-          /^\/api\/handoffs\/([^/]+)(?:\/(approve|reject|kill|takeover\/action|takeover\/handback))?$/,
+          /^\/api\/handoffs\/([^/]+)(?:\/(approve|reject|kill|verify-execution|takeover\/action|takeover\/handback))?$/,
         );
         if (handoffMatch) {
           const ticketId = decodeURIComponent(handoffMatch[1]);
@@ -1009,6 +1047,15 @@ export function createTiaraServer({
           if (action === "kill" && req.method === "POST") {
             const ticket = activeHandoffQueue.killTicket(ticketId);
             return sendJson(res, 200, { ticket });
+          }
+          if (action === "verify-execution" && req.method === "POST") {
+            const body = await readJsonBody(req, apiBodyOpts);
+            const receipt = activeHandoffQueue.verifyApprovedExecution(ticketId, {
+              action: body.action,
+              origin: body.origin,
+              params: body.params,
+            });
+            return sendJson(res, 200, receipt);
           }
         }
 

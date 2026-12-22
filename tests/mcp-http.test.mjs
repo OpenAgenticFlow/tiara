@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { HandoffQueue } from "../src/core/handoff-queue.mjs";
 import { TiaraOrchestrator } from "../src/core/orchestrator.mjs";
+import { MCP_TOOLS } from "../src/mcp/stdio.mjs";
 import { ChromeCdpNode, SimulatorNode } from "../src/nodes/index.mjs";
 import { createTiaraServer } from "../src/tunnel/server.mjs";
 import { BlindOtpVault } from "../src/vault/index.mjs";
@@ -64,7 +65,7 @@ test("Authenticated Streamable HTTP /mcp enforces Bearer auth, issues Mcp-Sessio
     });
     assert.equal(listRes.status, 200);
     const listJson = await listRes.json();
-    assert.equal(listJson.result.tools.length, 5);
+    assert.equal(listJson.result.tools.length, MCP_TOOLS.length);
 
     // 5. tools/call tiara_request_blind_otp over Streamable HTTP + zero-leak canary!
     const canaryOtp = "918273";

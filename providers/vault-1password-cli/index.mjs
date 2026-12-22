@@ -110,8 +110,11 @@ export function createOnePasswordSecretResolver({
   opBin = "op",
 } = {}) {
   return async function resolveOnePasswordSecret({ vaultRef } = {}) {
-    const { opUri } = parseOnePasswordRef(vaultRef);
-    const args = ["read", "--no-newline", opUri];
+    const { opUri, vault, item, field } = parseOnePasswordRef(vaultRef);
+    const isTotp = /^(?:totp|otp)$/i.test(field);
+    const args = isTotp
+      ? ["item", "get", item, "--vault", vault, "--otp"]
+      : ["read", "--no-newline", opUri];
     try {
       const { stdout } = await runExec(execFileFn, opBin, args, {
         encoding: "utf8",
@@ -119,7 +122,7 @@ export function createOnePasswordSecretResolver({
         maxBuffer: 64 * 1024,
         env,
       });
-      const secret = String(stdout ?? "");
+      const secret = isTotp ? String(stdout ?? "").trim() : String(stdout ?? "");
       if (!secret) {
         return {
           ok: false,
