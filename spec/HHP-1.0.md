@@ -8,7 +8,7 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, and *
 
 ## 1. Purpose & Trust Model
 
-The **Human Handoff Protocol (HHP v1.0)** defines a zero-knowledge, local-first control plane between an **Untrusted AI Agent** (MCP client or HTTP caller), a **Local Hub** (`127.0.0.1` / Tailscale CGNAT `100.64.0.0/10`), and a **Paired Human Companion** (Android APK, iOS/Web PWA, Telegram, ntfy).
+The **Human Handoff Protocol (HHP v1.0)** defines a zero-knowledge, local-first control plane between an **Untrusted AI Agent** (`Claude Code`, `browser-use`, `Playwright MCP`, or any MCP/HTTP caller), a **Local Hub** (`127.0.0.1` / Tailscale CGNAT `100.64.0.0/10`), and a **Paired Human Companion** (Phone Browser PWA, `ntfy`/`Telegram` push channel, or optional Android Companion APK).
 
 ### 1.1 Five Non-Overridable P0 Security Invariants
 1. **Zero Secret Exposure to LLMs:** Plaintext passwords, SMS/push OTP codes, and raw notification bodies **MUST NOT** enter MCP `stdout`, LLM prompts, HTTP responses, SSE streams, push payloads, or disk logs.
@@ -19,7 +19,76 @@ The **Human Handoff Protocol (HHP v1.0)** defines a zero-knowledge, local-first 
 
 ---
 
-## 2. Authentication, Session Rotation & CSRF Protection
+## 2. Transports
+
+### 2.1 MCP `stdio` (Primary Local Transport)
+- **Command:** `npx -y opentiara mcp` (or pure-Rust `tiara-rs mcp`).
+- **Framing:** Newline-delimited UTF-8 JSON-RPC 2.0 (NDJSON). `stdout` is strictly reserved for JSON-RPC 2.0 frames; diagnostics and QR codes write to `stderr`.
+- If a local Hub daemon is already running (`~/.opentiara/runtime.json`, `0600`), `opentiara mcp` attaches automatically so concurrent agents share one **Pocket Inbox**.
+
+### 2.2 Authenticated Streamable HTTP MCP (`POST /mcp` & `DELETE /mcp`)
+Agents inside Docker containers, macOS VMs, or remote workflows connect over authenticated Streamable HTTP without sharing a local `stdio` process:
+
+```json
+{
+  "mcpServers": {
+    "opentiara": {
+      "type": "http",
+      "url": "http://host.docker.internal:7742/mcp",
+      "headers": {
+        "Authorization": "Bearer <YOUR_OPENTIARA_PAIR_TOKEN>"
+      }
+    }
+  }
+}
+```
+
+- Requires constant-time `Authorization: Bearer <token>` (or same-origin `tiara_session` cookie).
+- Issues `Mcp-Session-Id` on `initialize`, returns `202 Accepted` on notifications, supports `Accept: text/event-stream` and `application/vnd.opentiara.e2e+json` (`tiara-e2e-v1`) encrypted payloads, and works identically on both the Node.js Hub and `tiara-rs`.
+
+### 2.3 Authenticated Loopback HTTP + SSE (Non-MCP Clients)
+- `POST /api/handoffs` creates a ticket (`wait: true` blocks until human resolution and returns the sanitized payload).
+- `GET /api/events` streams real-time `snapshot`, `update`, and `handoff` SSE events to paired phones over Cloudflare Tunnel (`cloudflared`) or Tailscale.
+
+---
+
+## 3. Standard MCP Tools & Ticket State Machine
+
+### 3.1 `tiara_request_blind_otp`
+Requests a single-use 4–8 digit OTP scoped strictly to `origin` and injects it directly into `selector` via loopback Chrome CDP with atomic `location.origin === origin` verification.
+- **Inputs:** `origin` (required), `selector` (required), `agent`, `tab_url`, `service_hint`, `timeout_sec` (default `120`).
+- **Sanitized Return:** `{"status":"injected","ticketId":"...","origin":"...","selector":"...","masked":"••••••"}` (0 plaintext bytes).
+
+### 3.2 `tiara_request_blind_fill`
+Resolves a local secret (`vault_ref`) via the cross-platform vault router (`macOS Keychain`, `bw://`, `op://`, `secret-service://`, `wincred://`) gated behind `PAUSED_FOR_HUMAN` approval by default.
+- **Inputs:** `origin` (required), `vault_ref` (required), `selector` (required), `agent`, `tab_url`, `require_approval` (default `true`), `timeout_sec` (default `120`).
+- **Sanitized Return:** `{"status":"filled","ticketId":"...","origin":"...","vaultRef":"...","secretExposedToLlm":false}`.
+
+### 3.3 `tiara_request_approval`
+Hard-halts execution in `PAUSED_FOR_HUMAN` and pushes an approval card to the user's phone.
+- **Inputs:** `action` (required), `summary` (required), `agent`, `origin`, `risk_level` (`medium | high | critical`), `tab_url`, `timeout_sec` (default `300`).
+- **Sanitized Return:** `{"decision":"approved","ticketId":"...","action":"...","signedBy":"pocket_tap","note":""}`.
+
+### 3.4 `tiara_request_takeover`
+Opens a scoped **5-Second Live Touch Takeover** window (~3–4 fps JPEG stream of only the target Chrome tab) on the user's phone so they can clear Passkeys, Cloudflare Turnstile, App-Push (간편인증), or ambiguous UI picks and hand control back.
+- **Inputs:** `reason` (required), `agent`, `tab_url`, `max_duration_sec` (default `180`).
+- **Sanitized Return:** `{"status":"handed_back","ticketId":"...","actionsPerformed":3,"durationMs":4820,"note":"","sanitizedSummary":"<untrusted_screen_output>...</untrusted_screen_output>"}`.
+
+### 3.5 `tiara_status`
+Returns active handoff tickets, Chrome CDP reachability, and server health (strictly redacted; zero secrets).
+
+### 3.6 Ticket State Machine
+```text
+QUEUED
+  ├── tiara_request_blind_otp  ──► AWAITING_OTP     ──► COMPLETED | EXPIRED | KILLED
+  ├── tiara_request_blind_fill ──► PAUSED_FOR_HUMAN ──► COMPLETED | REJECTED | EXPIRED | KILLED
+  ├── tiara_request_approval   ──► PAUSED_FOR_HUMAN ──► APPROVED  | REJECTED | EXPIRED | KILLED
+  └── tiara_request_takeover   ──► LIVE_TAKEOVER    ──► HANDED_BACK | EXPIRED | KILLED
+```
+
+---
+
+## 4. Authentication, Session Rotation & CSRF Protection
 
 - **Pairing Exchange (`POST /auth/pair`):** Exchanges a pairing token (constant-time verified, rate-limited at 10 failures / 60s) for a **rotated 256-bit `tiara_session` cookie** distinct from the pairing token.
 - **Cookie Flags:** `HttpOnly; SameSite=Lax; Path=/` plus `; Secure` whenever served over TLS (`req.socket.encrypted` or `X-Forwarded-Proto: https`).
@@ -28,7 +97,7 @@ The **Human Handoff Protocol (HHP v1.0)** defines a zero-knowledge, local-first 
 
 ---
 
-## 3. Application-Layer E2E Encryption (`tiara-e2e-v1`)
+## 5. Application-Layer E2E Encryption (`tiara-e2e-v1`)
 
 To guarantee zero-knowledge confidentiality even across TLS-terminating tunnels (e.g., Cloudflare Quick Tunnel), HHP v1.0 specifies `tiara-e2e-v1`:
 
@@ -42,7 +111,7 @@ To guarantee zero-knowledge confidentiality even across TLS-terminating tunnels 
 
 ---
 
-## 4. Hardware-Bound Approval Signing (`HHP-APPROVE-V1`)
+## 6. Hardware-Bound Approval Signing (`HHP-APPROVE-V1`)
 
 - Every `PAUSED_FOR_HUMAN` ticket **MUST** include a fresh 128-bit single-use `approvalNonce`.
 - **Device Key Registration (`POST /api/devices/register`):** Registers a paired device's ECDSA P-256 SPKI DER public key (`base64url`), `deviceLabel`, `hardwareBacked`, and `algorithm: "ECDSA-P256-SHA256"`. Returns `keyId = hex(SHA-256(spkiDer)[0..8])`.
@@ -59,18 +128,19 @@ To guarantee zero-knowledge confidentiality even across TLS-terminating tunnels 
 
 ---
 
-## 5. Zero-Trust Blind CDP Firewall (`tiara-cdp-proxy`)
+## 7. Zero-Trust Blind CDP Firewall (`tiara-cdp-proxy`)
 
-When an untrusted agent requires browser access alongside OpenTiara, it **SHOULD** connect through the loopback `tiara-cdp-proxy` rather than raw Chrome CDP. The proxy **MUST**:
+When an untrusted agent requires browser access alongside OpenTiara, it **SHOULD** connect through the loopback `tiara-cdp-proxy` (`--cdp-proxy-port 9223`) rather than raw Chrome CDP. The proxy **MUST**:
 - Block credential/cookie extraction methods (`Network.getCookies`, `Network.getAllCookies`, `Storage.getCookies`, `Network.getRequestPostData`, `Network.getResponseBody`, `Fetch.enable`, `Debugger.setBreakpoint*`, `Debugger.getScriptSource`) with JSON-RPC `-32003`.
 - Block `Runtime.evaluate` / `Runtime.callFunctionOn` / `Page.addScriptToEvaluateOnNewDocument` expressions reading `.value`, `password`, `otp`, `document.cookie`, `localStorage`, `sessionStorage`, `indexedDB`, or `FormData`.
 - Scrub registered ephemeral blind-injected secrets from upstream CDP responses/events.
 
 ---
 
-## 6. Conformance Verification
+## 8. Conformance Verification & JSON Schema
 
-Any HHP v1.0 implementation can be validated black-box using the official cross-runtime conformance suite:
+- Normative JSON Schema: [`spec/hhp-1.0.schema.json`](hhp-1.0.schema.json)
+- Black-box cross-runtime conformance suite (validating both Node.js Hub and Rust `tiara-rs` across all 7 suites including `/mcp`):
 
 ```bash
 npm run conformance
