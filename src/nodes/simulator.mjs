@@ -29,13 +29,32 @@ const CLINIC_SLOTS = [
  */
 export class SimulatorNode {
   #onBlindSecretForTest = null;
+  #onReadDomTextForTest = null;
 
-  constructor({ onBlindSecretForTest = null } = {}) {
+  constructor({ onBlindSecretForTest = null, onReadDomTextForTest = null } = {}) {
     this.#onBlindSecretForTest = onBlindSecretForTest;
+    this.#onReadDomTextForTest = onReadDomTextForTest;
   }
 
   setBlindSecretHookForTest(fn) {
     this.#onBlindSecretForTest = fn;
+  }
+
+  setReadDomTextHookForTest(fn) {
+    this.#onReadDomTextForTest = fn;
+  }
+
+  async readDomText({ selector, origin } = {}) {
+    if (typeof selector !== "string" || selector.trim().length === 0) {
+      return { found: false, originMismatch: false, text: "", selector: "" };
+    }
+    if (/password/i.test(selector)) {
+      return { found: false, originMismatch: false, forbidden: true, text: "", selector };
+    }
+    if (typeof this.#onReadDomTextForTest === "function") {
+      return this.#onReadDomTextForTest({ selector: selector.trim(), origin });
+    }
+    return { found: false, originMismatch: false, text: "", selector: selector.trim() };
   }
 
   async injectBlindSecret({ selector, origin, code }) {

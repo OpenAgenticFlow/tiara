@@ -96,6 +96,7 @@ export const MCP_TOOLS = Object.freeze([
         origin: { type: "string" },
         risk_level: { type: "string", enum: ["medium", "high", "critical"] },
         bound_params: { type: "object", description: "Optional structured parameters (e.g. amount, recipient) cryptographically bound to this approval" },
+        idempotency_key: { type: "string", description: "Optional 1-128 char idempotency key to prevent duplicate approvals/executions after network timeouts" },
         tab_url: { type: "string" },
         timeout_sec: { type: "number", description: "Default 300" },
       },
@@ -110,7 +111,7 @@ export const MCP_TOOLS = Object.freeze([
   {
     name: "tiara_verify_execution",
     description:
-      "Verify and consume a single-use human-approved ticket against exact execution action, origin, and bound_params before executing an irreversible step (sidecar anti-tampering enforcement).",
+      "Verify and consume a single-use human-approved ticket against exact execution action, origin, bound_params, and optional live Chrome DOM checkout total before executing an irreversible step (sidecar anti-tampering & idempotency enforcement).",
     inputSchema: {
       type: "object",
       required: ["ticket_id"],
@@ -119,12 +120,38 @@ export const MCP_TOOLS = Object.freeze([
         action: { type: "string", description: "Action about to be executed" },
         origin: { type: "string", description: "Target origin about to be acted upon" },
         params: { type: "object", description: "Exact parameters about to be submitted (must match bound_params digest)" },
+        idempotency_key: { type: "string", description: "Optional idempotency key matching the approval ticket" },
+        lease_sec: { type: "number", description: "Execution lease window in seconds (default 60)" },
+        dom_total_selector: { type: "string", description: "Optional CSS selector to re-read live checkout total from the pinned Chrome tab before execution" },
+        dom_total_tolerance: { type: "number", description: "Optional numeric rounding tolerance for live DOM total comparison (default 0)" },
       },
     },
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,
       idempotentHint: false,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: "tiara_record_outcome",
+    description:
+      "Record or reconcile the terminal outcome (committed, failed, unknown_outcome) of an approved execution ticket to prevent duplicate actions after timeouts and settle the spending cap ledger.",
+    inputSchema: {
+      type: "object",
+      required: ["ticket_id", "status"],
+      properties: {
+        ticket_id: { type: "string", description: "Approval ticket ID" },
+        status: { type: "string", enum: ["committed", "failed", "unknown_outcome"] },
+        idempotency_key: { type: "string" },
+        external_ref: { type: "string", description: "Optional external order/transaction ID for reconciliation" },
+        summary: { type: "string", description: "Optional sanitized outcome summary" },
+      },
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: false,
     },
   },
