@@ -203,6 +203,7 @@ export class DeviceKeyRegistry {
       action: ticket.action,
       riskLevel: ticket.riskLevel,
       approvalNonce: expectedNonce,
+      approvalDigest: ticket.approvalDigest || "",
     });
 
     let valid = false;

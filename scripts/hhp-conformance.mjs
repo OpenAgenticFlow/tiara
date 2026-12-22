@@ -216,6 +216,7 @@ async function runHhpConformance(label, baseUrl, pairToken) {
     action: appTicket.action,
     riskLevel: appTicket.riskLevel,
     approvalNonce: appTicket.approvalNonce,
+    approvalDigest: appTicket.approvalDigest || "",
   });
   const validSig = crypto.sign("sha256", validPayload, privateKey).toString("base64url");
   const approveEnv = encryptEnvelope({

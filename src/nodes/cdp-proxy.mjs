@@ -8,6 +8,16 @@ const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 
 export const BLIND_CDP_ERROR_CODE = -32003;
 
+const ALWAYS_BLOCKED_DOMAINS = [
+  "Network.",
+  "Storage.",
+  "DOMStorage.",
+  "IndexedDB.",
+  "Fetch.",
+  "Debugger.",
+  "HeapProfiler.",
+];
+
 const ALWAYS_BLOCKED_METHODS = new Set([
   "Network.getCookies",
   "Network.getAllCookies",
@@ -18,12 +28,24 @@ const ALWAYS_BLOCKED_METHODS = new Set([
   "Debugger.setBreakpoint",
   "Debugger.setBreakpointByUrl",
   "Debugger.getScriptSource",
+  "Target.sendMessageToTarget",
+  "Accessibility.getFullAXTree",
+  "DOMSnapshot.captureSnapshot",
+  "Page.captureSnapshot",
+  "Runtime.getProperties",
 ]);
 
 const SHIELDED_BLOCKED_METHODS = new Set([
   "DOM.getAttributes",
   "DOM.getOuterHTML",
   "DOM.getDocument",
+]);
+
+const SHIELDED_SAFE_EVAL_EXPRESSIONS = new Set([
+  "document.title",
+  "location.href",
+  "location.origin",
+  "document.readyState",
 ]);
 
 const SENSITIVE_JS_PATTERNS = [
@@ -169,7 +191,10 @@ export class BlindCdpFirewall {
     const params = cmd.params && typeof cmd.params === "object" ? cmd.params : {};
     const anyShieldActive = targetShielded || this.#shieldedOrigins.size > 0;
 
-    if (ALWAYS_BLOCKED_METHODS.has(method)) {
+    if (
+      ALWAYS_BLOCKED_METHODS.has(method) ||
+      ALWAYS_BLOCKED_DOMAINS.some((prefix) => method.startsWith(prefix))
+    ) {
       this.#blockedCount += 1;
       return {
         allow: false,
@@ -193,6 +218,17 @@ export class BlindCdpFirewall {
       const code = String(
         params.expression || params.functionDeclaration || params.source || "",
       );
+      if (anyShieldActive) {
+        const isSafeShieldedRead =
+          method === "Runtime.evaluate" && SHIELDED_SAFE_EVAL_EXPRESSIONS.has(code.trim());
+        if (!isSafeShieldedRead) {
+          this.#blockedCount += 1;
+          return {
+            allow: false,
+            reason: `Method ${method} is restricted while a Blind Vault/OTP shield is active.`,
+          };
+        }
+      }
       for (const rx of SENSITIVE_JS_PATTERNS) {
         if (rx.test(code)) {
           this.#blockedCount += 1;
@@ -301,14 +337,20 @@ export class BlindCdpProxy {
 
     const server = http.createServer(async (req, res) => {
       try {
-        const reqPath = req.url || "/json/list";
-        if (!reqPath.startsWith("/json")) {
-          res.writeHead(404, { "Content-Type": "application/json; charset=utf-8" });
-          res.end(JSON.stringify({ error: "Only CDP /json* discovery endpoints are proxied." }));
+        const parsedReqUrl = new URL(req.url || "/json/list", "http://127.0.0.1");
+        const reqPath = parsedReqUrl.pathname;
+        const allowedDiscoveryPaths = new Set(["/json", "/json/list", "/json/version"]);
+        if ((req.method || "GET").toUpperCase() !== "GET" || !allowedDiscoveryPaths.has(reqPath)) {
+          res.writeHead(403, { "Content-Type": "application/json; charset=utf-8" });
+          res.end(
+            JSON.stringify({
+              error: "Only GET /json/list and GET /json/version discovery endpoints are permitted by BlindCdpProxy.",
+            }),
+          );
           return;
         }
         const upstreamRes = await fetch(`${this.#upstreamUrl}${reqPath}`, {
-          method: req.method || "GET",
+          method: "GET",
           signal: AbortSignal.timeout(5000),
         });
         const text = await upstreamRes.text();

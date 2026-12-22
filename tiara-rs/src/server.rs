@@ -674,12 +674,14 @@ fn handle_connection(
                             return send_json(&mut stream, 404, &json!({ "error": "Handoff ticket not found" }), None);
                         };
                         let expected_nonce = existing.approval_nonce.as_deref().unwrap_or("");
+                        let approval_digest = existing.approval_digest.as_deref().unwrap_or("");
                         match device_registry.verify_approval(
                             &existing.id,
                             &existing.origin,
                             &existing.action,
                             &existing.risk_level,
                             expected_nonce,
+                            approval_digest,
                             key_id,
                             sig,
                             signed_nonce,

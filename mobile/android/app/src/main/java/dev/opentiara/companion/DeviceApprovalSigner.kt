@@ -35,6 +35,7 @@ interface ApprovalSigner {
         action: String,
         riskLevel: String,
         approvalNonce: String,
+        approvalDigest: String = "",
     ): SignedApprovalProof
 }
 
@@ -48,14 +49,21 @@ object ApprovalSigningPayload {
         action: String,
         riskLevel: String,
         approvalNonce: String,
-    ): ByteArray = listOf(
-        PROTOCOL,
-        ticketId,
-        origin,
-        action,
-        riskLevel.ifBlank { "high" },
-        approvalNonce,
-    ).joinToString("\n").toByteArray(Charsets.UTF_8)
+        approvalDigest: String = "",
+    ): ByteArray {
+        val parts = mutableListOf(
+            PROTOCOL,
+            ticketId,
+            origin,
+            action,
+            riskLevel.ifBlank { "high" },
+            approvalNonce,
+        )
+        if (approvalDigest.isNotBlank()) {
+            parts.add(approvalDigest)
+        }
+        return parts.joinToString("\n").toByteArray(Charsets.UTF_8)
+    }
 
     fun computeKeyId(spkiDer: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(spkiDer)
@@ -95,11 +103,19 @@ class AndroidKeyStoreApprovalSigner(
         action: String,
         riskLevel: String,
         approvalNonce: String,
+        approvalDigest: String,
     ): SignedApprovalProof {
         val entry = getOrCreateEntry()
         val spki = entry.certificate.publicKey.encoded
         val keyId = ApprovalSigningPayload.computeKeyId(spki)
-        val payload = ApprovalSigningPayload.build(ticketId, origin, action, riskLevel, approvalNonce)
+        val payload = ApprovalSigningPayload.build(
+            ticketId,
+            origin,
+            action,
+            riskLevel,
+            approvalNonce,
+            approvalDigest,
+        )
         val sig = Signature.getInstance("SHA256withECDSA")
         sig.initSign(entry.privateKey)
         sig.update(payload)

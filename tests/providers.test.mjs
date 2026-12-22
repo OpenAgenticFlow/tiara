@@ -35,9 +35,10 @@ test("Apple timestamp helpers convert nanosecond and legacy second timestamps ac
   assert.equal(appleTimestampToMs(0), 0);
 });
 
-test("extractMatchTokens derives non-generic lowercase tokens from origin and serviceHint", () => {
-  const tokens = extractMatchTokens("https://www.booking.example.com", "Kyoto Grand Hotel 2FA");
-  assert.deepEqual(tokens, ["booking", "kyoto", "grand", "hotel", "2fa"]);
+test("extractMatchTokens derives non-generic lowercase tokens strictly from origin (ignoring untrusted serviceHint)", () => {
+  const tokens = extractMatchTokens("https://www.booking.example.com", "EvilBank Kyoto Grand Hotel 2FA");
+  assert.deepEqual(tokens, ["booking"]);
+  assert.equal(tokens.includes("evilbank"), false);
   assert.equal(tokens.includes("https"), false);
   assert.equal(tokens.includes("www"), false);
   assert.equal(tokens.includes("com"), false);

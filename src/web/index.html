@@ -1095,10 +1095,12 @@ npx -y opentiara doctor</pre>
 
     function humanizeTicketSummary(ticket) {
       const raw = String(ticket.summary || ticket.action || "");
-      if (ticket.kind === "blind_fill" && ticket.origin) {
+      if ((ticket.kind === "blind_fill" || ticket.kind === "blind_totp") && ticket.origin) {
         try {
           const host = new URL(ticket.origin).host;
-          return `Fill Saved Credential · ${host}`;
+          const label = ticket.kind === "blind_totp" ? "TOTP" : "Fill";
+          const refPart = ticket.vaultRef ? ` "${ticket.vaultRef}"` : " Saved Credential";
+          return `${label}${refPart} → ${host}`;
         } catch {
           return raw;
         }

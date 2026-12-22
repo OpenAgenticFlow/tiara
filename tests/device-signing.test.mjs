@@ -111,6 +111,7 @@ test("HHP-APPROVE-V1 hardware/device ECDSA P-256 signing verifies valid approval
       action: ticket.action,
       riskLevel: ticket.riskLevel,
       approvalNonce: ticket.approvalNonce,
+      approvalDigest: ticket.approvalDigest || "",
     });
     const validSig = crypto.sign("sha256", validPayload, privateKey).toString("base64url");
     const okRes = await fetch(`${base}/api/handoffs/${ticket.id}/approve`, {

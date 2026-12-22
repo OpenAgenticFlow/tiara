@@ -143,9 +143,32 @@ export function parsePolicyObject(raw) {
       ? Number(escRaw.afterSec)
       : null;
 
+  const vaultBindingsRaw = raw.vault_bindings || raw.vaultBindings || null;
+  const vaultBindings = [];
+  if (Array.isArray(vaultBindingsRaw)) {
+    for (const item of vaultBindingsRaw) {
+      if (!item || typeof item !== "object") continue;
+      const ref = String(item.vault_ref || item.vaultRef || "").trim();
+      const origins = normalizeStringList(item.origins || (item.origin ? [item.origin] : []));
+      if (ref && origins.length > 0) {
+        vaultBindings.push({ vault_ref: ref, origins });
+      }
+    }
+  } else if (vaultBindingsRaw && typeof vaultBindingsRaw === "object") {
+    for (const [refKey, val] of Object.entries(vaultBindingsRaw)) {
+      const ref = String(refKey || "").trim();
+      const origins = normalizeStringList(Array.isArray(val) ? val : [val]);
+      if (ref && origins.length > 0) {
+        vaultBindings.push({ vault_ref: ref, origins });
+      }
+    }
+  }
+
   return {
     blocked_origins: normalizeStringList(raw.blocked_origins || raw.blockedOrigins),
     critical_origins: normalizeStringList(raw.critical_origins || raw.criticalOrigins),
+    strict_vault_bindings: Boolean(raw.strict_vault_bindings ?? raw.strictVaultBindings ?? false),
+    vault_bindings: vaultBindings,
     amount_thresholds: {
       high: Number.isFinite(highNum) && highNum >= 0 ? highNum : null,
       critical: Number.isFinite(criticalNum) && criticalNum >= 0 ? criticalNum : null,
@@ -155,6 +178,54 @@ export function parsePolicyObject(raw) {
       channels: normalizeStringList(escRaw.channels),
     },
   };
+}
+
+function vaultRefMatchesRule(vaultRef, ruleRef) {
+  const target = String(vaultRef || "").trim();
+  const rule = String(ruleRef || "").trim();
+  if (!target || !rule) return false;
+  if (rule.endsWith("*")) {
+    return target.startsWith(rule.slice(0, -1));
+  }
+  return target === rule;
+}
+
+/**
+ * Evaluates vault_ref <-> origin binding policy for Blind Fill and Blind TOTP.
+ * Throws VAULT_ORIGIN_MISMATCH (403) when a bound vault_ref is requested for a different origin,
+ * or when strict_vault_bindings is enabled and no binding rule permits the pair.
+ */
+export function evaluateVaultBinding(policy, { vaultRef = "", origin = "" } = {}) {
+  const ref = String(vaultRef || "").trim();
+  const orig = String(origin || "").trim();
+  if (!policy) {
+    return { allowed: true, explicitlyBound: false, matchedRule: null };
+  }
+  const normalized = parsePolicyObject(policy);
+  const matchingRules = normalized.vault_bindings.filter((entry) =>
+    vaultRefMatchesRule(ref, entry.vault_ref),
+  );
+
+  if (matchingRules.length > 0) {
+    for (const rule of matchingRules) {
+      if (rule.origins.some((allowedOrig) => originMatchesRule(orig, allowedOrig))) {
+        return { allowed: true, explicitlyBound: true, matchedRule: rule.vault_ref };
+      }
+    }
+    throw new SecurityInvariantError(
+      `Vault reference "${ref}" is not bound to origin "${orig}" in policy.yaml.`,
+      { code: "VAULT_ORIGIN_MISMATCH", statusCode: 403 },
+    );
+  }
+
+  if (normalized.strict_vault_bindings) {
+    throw new SecurityInvariantError(
+      `Vault reference "${ref}" has no explicit origin binding in strict policy mode.`,
+      { code: "VAULT_ORIGIN_MISMATCH", statusCode: 403 },
+    );
+  }
+
+  return { allowed: true, explicitlyBound: false, matchedRule: null };
 }
 
 /**

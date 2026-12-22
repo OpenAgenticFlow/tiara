@@ -352,9 +352,15 @@ pub fn build_approval_signing_payload(
     action: &str,
     risk_level: &str,
     approval_nonce: &str,
+    approval_digest: &str,
 ) -> Vec<u8> {
-    format!("{APPROVE_SIGNING_PROTOCOL}\n{ticket_id}\n{origin}\n{action}\n{risk_level}\n{approval_nonce}")
-        .into_bytes()
+    if approval_digest.is_empty() {
+        format!("{APPROVE_SIGNING_PROTOCOL}\n{ticket_id}\n{origin}\n{action}\n{risk_level}\n{approval_nonce}")
+            .into_bytes()
+    } else {
+        format!("{APPROVE_SIGNING_PROTOCOL}\n{ticket_id}\n{origin}\n{action}\n{risk_level}\n{approval_nonce}\n{approval_digest}")
+            .into_bytes()
+    }
 }
 
 impl DeviceKeyRegistry {
@@ -411,6 +417,7 @@ impl DeviceKeyRegistry {
         action: &str,
         risk_level: &str,
         expected_nonce: &str,
+        approval_digest: &str,
         device_key_id: &str,
         device_signature_b64u: &str,
         signed_nonce: &str,
@@ -450,8 +457,14 @@ impl DeviceKeyRegistry {
         let der_sig = DerSignature::from_bytes(&sig_der).map_err(|_| {
             VaultError::new("INVALID_DEVICE_SIGNATURE", 403, "Malformed DER ECDSA signature")
         })?;
-        let payload =
-            build_approval_signing_payload(ticket_id, origin, action, risk_level, expected_nonce);
+        let payload = build_approval_signing_payload(
+            ticket_id,
+            origin,
+            action,
+            risk_level,
+            expected_nonce,
+            approval_digest,
+        );
         reg.verifying_key.verify(&payload, &der_sig).map_err(|_| {
             VaultError::new(
                 "INVALID_DEVICE_SIGNATURE",
