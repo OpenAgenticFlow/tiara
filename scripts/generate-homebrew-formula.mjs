@@ -74,7 +74,7 @@ end
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
   const args = parseArgs(process.argv.slice(2));
   const version = args.version || "0.4.1";
-  const tarballSha256 = args["tarball-sha256"] || null;
+  const tarballSha256 = args["tarball-sha256"] || args.sha256 || null;
   const outDir = args["out-dir"] || null;
 
   const opentiaraRb = renderOpentiaraFormula({ version, tarballSha256 });
