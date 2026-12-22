@@ -1,7 +1,8 @@
 import { createNtfyChannel } from "./ntfy-push/index.mjs";
 import { createTelegramChannel } from "./telegram-hitl/index.mjs";
+import { createWebPushChannel } from "./web-push/index.mjs";
 
-export { createNtfyChannel, createTelegramChannel };
+export { createNtfyChannel, createTelegramChannel, createWebPushChannel };
 
 /**
  * Manages outbound alert channels and inbound approval loops attached to a HandoffQueue.
@@ -80,11 +81,15 @@ export function createChannelsFromEnv({
   handoffQueue,
   publicUrl = null,
   callbackSecret = null,
+  webPushChannel = null,
   fetchFn = fetch,
   env = process.env,
   logger = console.error,
 } = {}) {
   const channels = [];
+  if (webPushChannel) {
+    channels.push(webPushChannel);
+  }
   const resolvedSecret = callbackSecret ?? env.OPENTIARA_CALLBACK_SECRET ?? null;
 
   const ntfyTopic = String(env.OPENTIARA_NTFY_TOPIC || "").trim();

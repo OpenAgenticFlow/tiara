@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { HandoffQueue } from "./core/handoff-queue.mjs";
 import { TiaraOrchestrator } from "./core/orchestrator.mjs";
 import { loadWorkflowsFromDir } from "./core/yaml.mjs";
+import { loadOrCreateVapidKeys } from "./crypto/web-push.mjs";
 import { createMcpBridge } from "./mcp/stdio.mjs";
 import {
   BlindCdpProxy,
@@ -21,7 +22,7 @@ import { startCloudflareTunnel } from "./tunnel/cloudflare.mjs";
 import { renderTerminalQr } from "./tunnel/qr.mjs";
 import { createTiaraServer } from "./tunnel/server.mjs";
 import { BlindOtpVault } from "./vault/index.mjs";
-import { createChannelsFromEnv } from "../channels/index.mjs";
+import { createChannelsFromEnv, createWebPushChannel } from "../channels/index.mjs";
 import { createImessageOtpProvider } from "../providers/otp-imessage-macos/index.mjs";
 import { createDefaultSecretResolver } from "../providers/vault-router/index.mjs";
 
@@ -186,10 +187,23 @@ export async function bootHub({
     publicUrl = tunnelHandle.publicUrl;
   }
 
+  const vapidPath = persistRuntime ? path.join(path.dirname(runtimePath), "vapid.json") : null;
+  const pushSubsPath = persistRuntime
+    ? path.join(path.dirname(runtimePath), "push-subscriptions.json")
+    : null;
+  const vapidKeys = loadOrCreateVapidKeys({ filePath: vapidPath });
+  const webPushChannel = createWebPushChannel({
+    vapidKeys,
+    subscriptionsPath: pushSubsPath,
+    logger: (...msg) => console.error(...msg),
+  });
+  tiaraServer.setWebPushChannel(webPushChannel);
+
   const channelManager = createChannelsFromEnv({
     handoffQueue,
     publicUrl,
     callbackSecret,
+    webPushChannel,
     env,
     logger: (...msg) => console.error(...msg),
   });
