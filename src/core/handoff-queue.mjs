@@ -5,6 +5,7 @@ import {
   computeApprovalDigest,
   verifyExecutionBinding,
 } from "./binding.mjs";
+import { evaluateApprovalPolicy } from "./policy.mjs";
 import { generateApprovalNonce } from "../crypto/device-signing.mjs";
 import { resolveTotpCode } from "../crypto/totp.mjs";
 import {
@@ -39,6 +40,7 @@ export class HandoffQueue extends EventTarget {
   #frameIntervalMs;
   #cdpProxy;
   #auditLog;
+  #policy;
 
   constructor({
     vault,
@@ -47,6 +49,7 @@ export class HandoffQueue extends EventTarget {
     secretResolver = null,
     cdpProxy = null,
     auditLog = null,
+    policy = null,
     frameIntervalMs = 400,
   }) {
     super();
@@ -56,7 +59,33 @@ export class HandoffQueue extends EventTarget {
     this.#secretResolver = secretResolver;
     this.#cdpProxy = cdpProxy;
     this.#auditLog = auditLog || new AuditLog();
+    this.#policy = policy || null;
     this.#frameIntervalMs = frameIntervalMs;
+  }
+
+  getPolicy() {
+    return this.#policy;
+  }
+
+  setPolicy(policy) {
+    this.#policy = policy || null;
+  }
+
+  getTicketFrameBinary(ticketId) {
+    const ticket = this.#tickets.get(ticketId);
+    if (!ticket || typeof ticket.viewport !== "string" || !ticket.viewport.startsWith("data:")) {
+      return null;
+    }
+    const commaIdx = ticket.viewport.indexOf(",");
+    if (commaIdx === -1) return null;
+    const header = ticket.viewport.slice(5, commaIdx);
+    const payload = ticket.viewport.slice(commaIdx + 1);
+    const isBase64 = header.endsWith(";base64");
+    const contentType = (isBase64 ? header.slice(0, -7) : header.split(";")[0]) || "application/octet-stream";
+    const buffer = isBase64
+      ? Buffer.from(payload, "base64")
+      : Buffer.from(decodeURIComponent(payload), "utf8");
+    return { contentType, buffer };
   }
 
   getAuditLog() {
@@ -818,6 +847,28 @@ export class HandoffQueue extends EventTarget {
 
     const canonBound = canonicalizeBoundParams(boundParams);
     const resolvedOrigin = String(origin || tab?.url || "");
+    let policyDecision;
+    try {
+      policyDecision = evaluateApprovalPolicy(this.#policy, {
+        action: action.trim(),
+        origin: resolvedOrigin,
+        riskLevel,
+        boundParams: canonBound ? canonBound.canonicalObject : null,
+      });
+    } catch (err) {
+      this.#auditLog.record({
+        event: "policy_denied",
+        agent: String(agent || "mcp-agent"),
+        ticketId,
+        origin: resolvedOrigin,
+        action: action.trim(),
+        status: "DENIED",
+        note: err?.message || "Blocked by policy",
+        meta: { code: err?.code || "POLICY_DENIED" },
+      });
+      throw err;
+    }
+
     const approvalDigest = computeApprovalDigest({
       action: action.trim(),
       origin: resolvedOrigin,
@@ -837,7 +888,8 @@ export class HandoffQueue extends EventTarget {
       tabWsUrl: tab?.wsUrl || null,
       action: action.trim(),
       summary: summary.trim(),
-      riskLevel: ["medium", "high", "critical"].includes(riskLevel) ? riskLevel : "high",
+      riskLevel: policyDecision.effectiveRiskLevel,
+      policyRules: policyDecision.matchedRules,
       guardReason: guardCheck.blocked ? guardCheck.reason : "Explicit agent HITL gate",
       boundParams: canonBound ? canonBound.canonicalObject : null,
       approvalDigest,
@@ -872,10 +924,49 @@ export class HandoffQueue extends EventTarget {
       resolveWait,
       timer: null,
       frameTimer: null,
+      escalationTimer: null,
     };
 
     this.#tickets.set(ticketId, ticket);
     this.#controllers.set(ticketId, ctrl);
+
+    if (policyDecision.escalateAfterSec && policyDecision.escalationChannels.length > 0) {
+      const escalateMs = Math.max(10, Math.round(policyDecision.escalateAfterSec * 1000));
+      ctrl.escalationTimer = setTimeout(() => {
+        if (TERMINAL_STATUSES.has(ticket.status)) return;
+        ticket.escalatedAt = new Date().toISOString();
+        ticket.updatedAt = ticket.escalatedAt;
+        ticket.timeline.push(
+          this.#entry(
+            "hitl",
+            `Policy escalation triggered after ${policyDecision.escalateAfterSec}s → [${policyDecision.escalationChannels.join(", ")}]`,
+          ),
+        );
+        this.#auditLog.record({
+          event: "policy_escalated",
+          agent: ticket.agent,
+          ticketId: ticket.id,
+          origin: ticket.origin,
+          action: ticket.action,
+          status: ticket.status,
+          meta: {
+            afterSec: policyDecision.escalateAfterSec,
+            channels: policyDecision.escalationChannels,
+          },
+        });
+        this.dispatchEvent(
+          new CustomEvent("escalate", {
+            detail: {
+              ticket: structuredClone(ticket),
+              channels: policyDecision.escalationChannels,
+              afterSec: policyDecision.escalateAfterSec,
+            },
+          }),
+        );
+        this.#emit("update", ticket);
+      }, escalateMs);
+      ctrl.escalationTimer.unref?.();
+    }
 
     ctrl.timer = setTimeout(() => {
       if (TERMINAL_STATUSES.has(ticket.status)) return;
@@ -961,6 +1052,7 @@ export class HandoffQueue extends EventTarget {
       resolveWait,
       timer: null,
       frameTimer: null,
+      escalationTimer: null,
     };
 
     this.#tickets.set(ticketId, ticket);
@@ -1183,6 +1275,29 @@ export class HandoffQueue extends EventTarget {
       ticket.cursor = { x: nx, y: ny };
       if (!ticket.tabWsUrl && res.label) ticket.selectedSlot = res.label;
       detail = `Tap: ${res.label}`;
+    } else if (type === "drag") {
+      const nx1 = Math.max(0, Math.min(1, Number(payload.x1)));
+      const ny1 = Math.max(0, Math.min(1, Number(payload.y1)));
+      const nx2 = Math.max(0, Math.min(1, Number(payload.x2)));
+      const ny2 = Math.max(0, Math.min(1, Number(payload.y2)));
+      if ([nx1, ny1, nx2, ny2].some((v) => Number.isNaN(v))) {
+        throw new SecurityInvariantError(
+          "Valid normalized coordinates (x1, y1, x2, y2) required for drag.",
+          { code: "INVALID_COORDINATES", statusCode: 400 },
+        );
+      }
+      const steps = Math.max(2, Math.min(30, Number(payload.steps) || 10));
+      const res = ticket.tabWsUrl
+        ? await this.#chromeCdpNode.dragAt(ticket.tabWsUrl, nx1, ny1, nx2, ny2, steps)
+        : await this.#simulatorNode.dragAt({
+            x1: nx1,
+            y1: ny1,
+            x2: nx2,
+            y2: ny2,
+            scene: "clinic_takeover",
+          });
+      ticket.cursor = { x: nx2, y: ny2 };
+      detail = `Drag: ${res.label}`;
     } else if (type === "type") {
       const text = String(payload.text ?? "");
       if (ticket.tabWsUrl) {
@@ -1333,6 +1448,10 @@ export class HandoffQueue extends EventTarget {
     if (ctrl.frameTimer) {
       clearInterval(ctrl.frameTimer);
       ctrl.frameTimer = null;
+    }
+    if (ctrl.escalationTimer) {
+      clearTimeout(ctrl.escalationTimer);
+      ctrl.escalationTimer = null;
     }
   }
 

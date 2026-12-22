@@ -24,6 +24,11 @@ import {
 } from "./core/onboarding.mjs";
 import { TiaraOrchestrator } from "./core/orchestrator.mjs";
 import {
+  DEFAULT_POLICY_PATH,
+  evaluateApprovalPolicy,
+  parsePolicyFile,
+} from "./core/policy.mjs";
+import {
   getServiceStatus,
   installService,
   uninstallService,
@@ -37,6 +42,7 @@ import {
   SimulatorNode,
   discoverLocalChromeCdp,
   findLocalChromeBinary,
+  generateNativeMessagingManifest,
   launchIsolatedChrome,
 } from "./nodes/index.mjs";
 import { startCloudflareTunnel, startNamedCloudflareTunnel } from "./tunnel/cloudflare.mjs";
@@ -88,6 +94,8 @@ Usage:
   opentiara connect  [agent-id|--all|--list]
   opentiara service  <install|status|uninstall> [--tunnel tailscale|cloudflare|none] [--launch-chrome] [--imessage-otp] [--dry-run]
   opentiara audit    <verify|export> [--path <file>] [--format jsonl|json] [--json]
+  opentiara policy   check [--path <file>] [--action <act>] [--origin <url>] [--amount <num>] [--risk <level>] [--json]
+  opentiara extension manifest --extension-id <32-char-id> [--dry-run] [--json]
   opentiara harness  [--port 7743] [--launch-chrome] [--cdp-port 9222]
   opentiara doctor   [--cdp-url http://127.0.0.1:9222] [--json]
   opentiara validate
@@ -148,6 +156,8 @@ export async function bootHub({
   env = process.env,
   persistRuntime = true,
   runtimePath = DEFAULT_RUNTIME_PATH,
+  policy = undefined,
+  policyPath = undefined,
   log = console.log,
   showQr = true,
 } = {}) {
@@ -182,6 +192,17 @@ export async function bootHub({
   const auditLog = new AuditLog({
     filePath: persistRuntime ? path.join(stateDir, "audit.jsonl") : null,
   });
+  let resolvedPolicy = policy ?? null;
+  if (resolvedPolicy === null) {
+    const candidatePolicyPath = policyPath || (persistRuntime ? path.join(stateDir, "policy.yaml") : null);
+    if (candidatePolicyPath) {
+      try {
+        resolvedPolicy = parsePolicyFile(candidatePolicyPath);
+      } catch (err) {
+        log(`Policy load warning (${candidatePolicyPath}): ${err.message}`);
+      }
+    }
+  }
   const handoffQueue = new HandoffQueue({
     vault,
     simulatorNode,
@@ -189,6 +210,7 @@ export async function bootHub({
     secretResolver,
     cdpProxy,
     auditLog,
+    policy: resolvedPolicy,
   });
 
   const tiaraServer = createTiaraServer({
@@ -998,6 +1020,92 @@ async function cmdSetup(opts) {
   process.on("SIGTERM", shutdown);
 }
 
+function cmdPolicy(opts) {
+  const sub = String(opts._[1] || "check").toLowerCase();
+  if (sub !== "check") {
+    throw new Error(`Unknown policy subcommand "${sub}". Use: opentiara policy check`);
+  }
+  const policyFile = String(opts.path || DEFAULT_POLICY_PATH);
+  const loadedPolicy = parsePolicyFile(policyFile);
+  const action = String(opts.action || "submit_payment");
+  const origin = String(opts.origin || "https://example.com");
+  const riskLevel = String(opts.risk || "medium");
+  const boundParams = opts.amount !== undefined ? { amount: opts.amount } : null;
+
+  let result;
+  let exitCode = 0;
+  try {
+    result = evaluateApprovalPolicy(loadedPolicy, {
+      action,
+      origin,
+      riskLevel,
+      boundParams,
+    });
+  } catch (err) {
+    exitCode = 1;
+    result = {
+      allowed: false,
+      code: err?.code || "POLICY_DENIED",
+      error: err?.message || "Denied by policy",
+      action,
+      origin,
+    };
+  }
+
+  const output = {
+    policyPath: policyFile,
+    policyLoaded: Boolean(loadedPolicy),
+    ...result,
+  };
+
+  if (opts.json) {
+    console.log(JSON.stringify(output, null, 2));
+  } else {
+    console.log(`Policy file : ${policyFile} (${loadedPolicy ? "loaded" : "not found — default allow"})`);
+    if (result.allowed) {
+      console.log(`Decision    : ALLOWED (effectiveRiskLevel=${result.effectiveRiskLevel})`);
+      if (result.matchedRules?.length) {
+        console.log(`Rules       : ${result.matchedRules.join(", ")}`);
+      }
+      if (result.escalateAfterSec) {
+        console.log(`Escalation  : after ${result.escalateAfterSec}s → ${result.escalationChannels.join(", ")}`);
+      }
+    } else {
+      console.log(`Decision    : DENIED (${result.code}) — ${result.error}`);
+    }
+  }
+  if (exitCode !== 0) process.exit(exitCode);
+}
+
+function cmdExtension(opts) {
+  const sub = String(opts._[1] || "manifest").toLowerCase();
+  if (sub !== "manifest") {
+    throw new Error(`Unknown extension subcommand "${sub}". Use: opentiara extension manifest --extension-id <id>`);
+  }
+  const extensionId = String(opts["extension-id"] || opts.id || "").trim();
+  const hostPath = String(opts["host-path"] || fileURLToPath(import.meta.url));
+  const generated = generateNativeMessagingManifest({
+    hostPath,
+    extensionId,
+  });
+
+  if (!opts["dry-run"]) {
+    fs.mkdirSync(path.dirname(generated.manifestPath), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(
+      generated.manifestPath,
+      `${JSON.stringify(generated.manifest, null, 2)}\n`,
+      { mode: 0o600 },
+    );
+  }
+
+  if (opts.json) {
+    console.log(JSON.stringify({ dryRun: Boolean(opts["dry-run"]), ...generated }, null, 2));
+  } else {
+    console.log(`${opts["dry-run"] ? "[dry-run] Would write" : "Wrote"} Native Messaging manifest: ${generated.manifestPath}`);
+    console.log(JSON.stringify(generated.manifest, null, 2));
+  }
+}
+
 async function main() {
   const rawArgv = process.argv.slice(2);
   const args = parseArgs(rawArgv);
@@ -1016,6 +1124,10 @@ async function main() {
     await cmdService(args);
   } else if (command === "audit") {
     await cmdAudit(args);
+  } else if (command === "policy") {
+    cmdPolicy(args);
+  } else if (command === "extension") {
+    cmdExtension(args);
   } else if (command === "validate") {
     await cmdValidate();
   } else if (command === "cdp-tabs") {

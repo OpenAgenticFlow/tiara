@@ -36,8 +36,36 @@ export function createChannelManager({
     }
   };
 
+  const onTicketEscalate = (event) => {
+    const detail = event?.detail;
+    const ticket = detail?.ticket;
+    if (!ticket) return;
+    const targetNames = Array.isArray(detail.channels)
+      ? new Set(detail.channels.map((c) => String(c || "").trim().toLowerCase()))
+      : null;
+    for (const ch of activeChannels) {
+      if (typeof ch.notify !== "function") continue;
+      if (targetNames && targetNames.size > 0) {
+        const chName = String(ch.name || "").toLowerCase();
+        const matched = [...targetNames].some((t) => chName === t || chName.includes(t));
+        if (!matched) continue;
+      }
+      const escalatedTicket = {
+        ...ticket,
+        escalated: true,
+        summary: `[ESCALATED] ${ticket.summary || ticket.action || "Approval Required"}`,
+      };
+      Promise.resolve()
+        .then(() => ch.notify(escalatedTicket))
+        .catch((err) => {
+          logger?.(`[channel:${ch.name || "unknown"}] escalate notify failed: ${err?.message || "error"}`);
+        });
+    }
+  };
+
   if (handoffQueue && typeof handoffQueue.addEventListener === "function") {
     handoffQueue.addEventListener("update", onTicketUpdate);
+    handoffQueue.addEventListener("escalate", onTicketEscalate);
   }
 
   function start() {
@@ -56,6 +84,7 @@ export function createChannelManager({
     started = false;
     if (handoffQueue && typeof handoffQueue.removeEventListener === "function") {
       handoffQueue.removeEventListener("update", onTicketUpdate);
+      handoffQueue.removeEventListener("escalate", onTicketEscalate);
     }
     for (const ch of activeChannels) {
       try {

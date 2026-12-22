@@ -9,3 +9,11 @@ export {
   parseDevToolsActivePortFile,
 } from "./chrome-cdp.mjs";
 export { SimulatorNode } from "./simulator.mjs";
+export {
+  CHROME_EXTENSION_ID_RE,
+  NATIVE_HOST_NAME,
+  decodeNativeMessages,
+  encodeNativeMessage,
+  generateNativeMessagingManifest,
+  resolveNativeMessagingDir,
+} from "./native-messaging.mjs";
