@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="#quickstart"><img src="https://img.shields.io/badge/version-v0.4.0%20%C2%B7%20MCP%20%2B%20tiara--rs-141413?style=flat-square" alt="Version: v0.4.0"></a>
+  <a href="#quickstart"><img src="https://img.shields.io/badge/version-v0.4.1%20%C2%B7%20MCP%20%2B%20tiara--rs-141413?style=flat-square" alt="Version: v0.4.1"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2563EB?style=flat-square" alt="License: Apache-2.0"></a>
   <a href="spec/HHP-1.0.md"><img src="https://img.shields.io/badge/protocol-HHP%20v1.0%20%2B%20MCP-D97706?style=flat-square" alt="Protocol: HHP v1.0 + MCP"></a>
   <a href="docs/WHAT_LEAVES_YOUR_MACHINE.md"><img src="https://img.shields.io/badge/privacy-0%20B%20to%20LLM%20%7C%20zero%20telemetry-15803D?style=flat-square" alt="0 B to LLM | Zero Telemetry"></a>

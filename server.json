@@ -3,7 +3,7 @@
   "name": "io.github.openkeep/opentiara",
   "title": "OpenTiara — Human Sidecar (MCP)",
   "description": "Zero-knowledge Human Sidecar (MCP): Blind OTP/TOTP (0 B to LLM), 5s Live Takeover & HITL approvals.",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "repository": {
     "url": "https://github.com/openkeep/opentiara",
     "source": "github"
@@ -13,7 +13,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "opentiara",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
