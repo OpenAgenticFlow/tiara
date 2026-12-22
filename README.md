@@ -30,9 +30,12 @@
 OpenTiara is a zero-dependency, local-first **Human Sidecar & MCP server ([`HHP v1.0`](spec/HHP-1.0.md))** that wakes your phone *only* when an AI agent hits a **Passkey, Cloudflare Turnstile, App-Push / SMS 2FA, or irreversible checkout/delete** — with **0 secret bytes to LLMs**, **zero cloud**, and **zero telemetry**.
 
 <p align="center">
-  <a href="docs/assets/opentiara-demo-15s.mp4">
-    <img src="docs/assets/opentiara-demo.webp" alt="OpenTiara Live Sidecar Demo — AI pauses at 2FA/Takeover, phone resolves with 0 B secret to LLM" width="100%">
-  </a>
+  <img src="docs/assets/opentiara-story-demo.gif" alt="OpenTiara story: AI agent runs on your MacBook at home, pauses at 2FA on the commute, you approve from your phone in 5s with 0 B to the LLM" width="720">
+</p>
+
+<p align="center">
+  <sub><strong>Real App Walkthrough (0 B to LLM · P-256)</strong></sub><br>
+  <img src="docs/assets/opentiara-launch-motion.gif" alt="OpenTiara real desktop and Android UI: approval pauses, phone signs with P-256, agent resumes, 0 B to the LLM" width="720">
 </p>
 
 <p align="center">
