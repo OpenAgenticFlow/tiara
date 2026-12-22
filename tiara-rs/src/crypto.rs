@@ -569,4 +569,15 @@ mod tests {
         let stale_res = hub.decrypt_envelope_at("POST", "/api/otp/webhook", &stale, now);
         assert_eq!(stale_res.unwrap_err().code, "E2E_STALE_TIMESTAMP");
     }
+
+    #[test]
+    fn bounded_nonce_cache_evicts_fifo_without_clearing_recent() {
+        let mut cache = BoundedNonceCache::default();
+        for i in 0..4100 {
+            cache.insert(format!("n-{i}"));
+        }
+        assert!(!cache.contains("n-0"), "oldest nonce should be evicted FIFO");
+        assert!(cache.contains("n-4099"), "most recent nonce must remain tracked");
+        assert!(cache.contains("n-4000"), "recent nonces must not be bulk-cleared");
+    }
 }
