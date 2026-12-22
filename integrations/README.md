@@ -20,6 +20,6 @@ Any MCP or HTTP agent speaks the same 5 standard **`HHP v1.0`** tools (`tiara_re
 
 | Agent / Runtime | Transport | Entrypoint |
 | :--- | :--- | :--- |
-| **Cursor / Windsurf / VS Code / Claude Desktop / Codex CLI / Cline / Gemini CLI** | MCP `stdio` | Run `npx -y opentiara connect --all` (auto-configures all 8 detected clients) |
+| **Cursor / Windsurf / VS Code / Claude Desktop / Codex CLI / Cline / Gemini CLI** | MCP `stdio` | Run `npx -y opentiara connect --all` (auto-configures all 9 detected clients) · [`integrations/cursor/`](cursor/README.md) |
 | **Docker / Bytebot / Cua / n8n** | Streamable HTTP (`POST /mcp`) | `http://host.docker.internal:7742/mcp` with `Authorization: Bearer <token>` (see [`spec/HHP-1.0.md`](../spec/HHP-1.0.md)) |
 | **OpenClaw / Freefall / DeskDive / Kern** | MCP `stdio` or Streamable HTTP `/mcp` | `npx -y opentiara mcp --auto-connect` |

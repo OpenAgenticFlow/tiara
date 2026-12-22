@@ -8,22 +8,34 @@ Run **Playwright MCP** and **OpenTiara MCP (`HHP v1.0`)** side-by-side against t
 npx -y opentiara start --launch-chrome --tunnel cloudflare
 ```
 
-## 2. Add Both Servers to `mcp.json`
+## 2. Add Both Servers to `mcp.json` (Zero-Trust Blind CDP Proxy)
+
+Copy [`mcp.example.json`](mcp.example.json) into your IDE/agent `mcp.json` so Playwright connects through OpenTiara's loopback **Blind CDP Proxy** (`127.0.0.1:9223`):
 
 ```json
 {
   "mcpServers": {
     "playwright": {
       "command": "npx",
-      "args": ["-y", "@playwright/mcp@latest", "--cdp-endpoint", "http://127.0.0.1:9222"]
+      "args": ["-y", "@playwright/mcp@latest", "--cdp-endpoint", "http://127.0.0.1:9223"]
     },
     "opentiara": {
       "command": "npx",
-      "args": ["-y", "opentiara", "mcp", "--auto-connect"]
+      "args": ["-y", "opentiara", "mcp", "--auto-connect", "--cdp-proxy-port", "9223"]
     }
   }
 }
 ```
 
+## 3. Run the Zero-Leak E2E Demo Script
+
+```bash
+# Instant zero-config self-test (mock CDP + OpenTiara Hub + Blind CDP Proxy + 0-byte OTP canary check)
+node integrations/playwright-mcp/demo-playwright-opentiara.mjs --self-test
+
+# Or run live against `npx -y opentiara harness --launch-chrome` + `opentiara start --cdp-proxy-port 9223`
+node integrations/playwright-mcp/demo-playwright-opentiara.mjs
+```
+
 > [!TIP]
-> For maximum zero-trust isolation (preventing Playwright from reading `document.cookie` or `.value` of blind-filled inputs), start OpenTiara with `--cdp-proxy-port 9223` and point `--cdp-endpoint` to `http://127.0.0.1:9223`.
+> Pointing Playwright's `--cdp-endpoint` to `http://127.0.0.1:9223` blocks `Network.getCookies`, `Storage.*`, and `document.cookie` / password `.value` reads (`-32003 TIARA_BLIND_CDP_BLOCKED`) while letting routine DOM navigation work uninterrupted.

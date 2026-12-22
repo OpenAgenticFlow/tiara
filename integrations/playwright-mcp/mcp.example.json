@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@latest", "--cdp-endpoint", "http://127.0.0.1:9223"]
+    },
+    "opentiara": {
+      "command": "npx",
+      "args": ["-y", "opentiara", "mcp", "--auto-connect", "--cdp-proxy-port", "9223"]
+    }
+  }
+}
