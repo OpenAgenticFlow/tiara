@@ -4,6 +4,16 @@ All notable changes to **OpenTiara** are documented in this file.
 
 ## [Unreleased]
 
+## [v0.4.2] — 2026-12-22 — Chrome CDP Popup Fix & Hero Demo
+
+### Browser Reliability & Developer Experience
+- **Eliminated Repeated Chrome 136+ `"Allow remote debugging?"` Popups (#82)**:
+  - Reuses a single persistent multiplexed browser WebSocket (`Target.attachToTarget` with `flatten: true`) in `--auto-connect` mode instead of opening/closing a new socket per CDP command.
+  - Makes `opentiara doctor` inspect `DevToolsActivePort` passively by default (pass `--probe-ws` to actively probe live browser WebSockets) and isolates `HOME` / `XDG_CONFIG_HOME` in CLI tests (~5× faster test suite).
+  - Automatically falls back to an open IPv4 loopback port (`9333+`, skipping `9223`) when `127.0.0.1:9222` is occupied by Chrome's native remote debugging listener.
+- **Commute-Story Hero GIF & Real-UI Motion Walkthrough (#81)**: Added animated hero preview and launch walkthrough GIFs to `README.md`.
+- **Zero-Secret Homebrew Tap Auto-Sync (#83)**: Accepted `--sha256` CLI alias in `scripts/generate-homebrew-formula.mjs` alongside zero-secret scheduled/manual formula sync in `openkeep/homebrew-tap`.
+
 ## [v0.4.1] — 2026-12-22 — Security Hardening, Phase 4 & Trust-Proof DX
 
 ### Security Hardening (`#65`, `#66`, `#67`, `#68` & Core Invariant Hardening)
