@@ -364,7 +364,7 @@ fn http_server_auth_headers_body_cap_rate_limit_and_zero_canary_leak() {
         raw
     };
     assert!(pair_raw.starts_with("HTTP/1.1 200"));
-    assert!(pair_raw.contains("SameSite=Lax"));
+    assert!(pair_raw.contains("SameSite=Strict"));
     assert!(pair_raw.contains("; Secure"));
     let session_val = pair_raw
         .lines()

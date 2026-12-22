@@ -73,7 +73,7 @@ async function runHhpConformance(label, baseUrl, pairToken) {
   assert.equal(pairRes.status, 200, `${label}: /auth/pair must succeed`);
   const setCookie = pairRes.headers.get("set-cookie") || "";
   assert.equal(setCookie.includes("HttpOnly"), true, `${label}: cookie must be HttpOnly`);
-  assert.equal(setCookie.includes("SameSite=Lax"), true, `${label}: cookie must be SameSite=Lax`);
+  assert.equal(setCookie.includes("SameSite=Strict"), true, `${label}: cookie must be SameSite=Strict`);
   assert.equal(setCookie.includes("Secure"), true, `${label}: HTTPS cookie must be Secure`);
   assert.equal(setCookie.includes(pairToken), false, `${label}: session cookie must be rotated`);
   const cookiePair = setCookie.split(";")[0];

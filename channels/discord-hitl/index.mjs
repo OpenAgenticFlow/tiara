@@ -81,6 +81,9 @@ export function createDiscordChannel({
     ? validateWebhookUrl(webhookUrl, { allowLoopbackForTest })
     : null;
   const notified = new Set();
+  const consumedInteractionIds = new Set();
+  const MAX_INTERACTION_IDS = 4096;
+  const MAX_TIMESTAMP_SKEW_SEC = 300;
 
   function buildEmbedPayload(ticket) {
     const summary = String(ticket.summary || ticket.action || ticket.kind || "Action required").slice(0, 240);
@@ -154,6 +157,14 @@ export function createDiscordChannel({
 
     const signatureHex = headers["x-signature-ed25519"] || headers["X-Signature-Ed25519"] || "";
     const timestamp = headers["x-signature-timestamp"] || headers["X-Signature-Timestamp"] || "";
+    const tsNum = Number(timestamp);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!Number.isFinite(tsNum) || Math.abs(nowSec - tsNum) > MAX_TIMESTAMP_SKEW_SEC) {
+      return {
+        statusCode: 401,
+        body: { error: "Stale or invalid Discord signature timestamp.", code: "STALE_DISCORD_TIMESTAMP" },
+      };
+    }
     const valid = verifyDiscordSignature({ publicKeyHex, signatureHex, timestamp, rawBody });
     if (!valid) {
       return {
@@ -167,6 +178,21 @@ export function createDiscordChannel({
       interaction = JSON.parse(String(rawBody || "{}"));
     } catch {
       return { statusCode: 400, body: { error: "Malformed Discord interaction JSON." } };
+    }
+
+    const interactionId = String(interaction.id || "").trim();
+    if (interactionId && interaction.type !== 1) {
+      if (consumedInteractionIds.has(interactionId)) {
+        return {
+          statusCode: 409,
+          body: { error: "Duplicate Discord interaction replayed.", code: "REPLAYED_INTERACTION" },
+        };
+      }
+      if (consumedInteractionIds.size >= MAX_INTERACTION_IDS) {
+        const oldest = consumedInteractionIds.values().next().value;
+        if (oldest) consumedInteractionIds.delete(oldest);
+      }
+      consumedInteractionIds.add(interactionId);
     }
 
     // Type 1: PING -> PONG (required by Discord Developer Portal endpoint verification)

@@ -93,7 +93,7 @@ test("E2E server enforces auth, blind OTP isolation (zero SSE/state leak), takeo
     const mintedSession = decodeURIComponent(cookieMatch[1]);
     assert.notEqual(mintedSession, "test-pair-secret-token", "Session cookie must be distinct from pairing token");
     assert.equal(setCookie.includes("HttpOnly"), true);
-    assert.equal(setCookie.includes("SameSite=Lax"), true);
+    assert.equal(setCookie.includes("SameSite=Strict"), true);
     assert.equal(setCookie.includes("Secure"), false, "Plain HTTP loopback should not set Secure flag");
 
     // 2b. HTTPS proxy header (Cloudflare Tunnel / Tailscale Serve) sets Secure flag
@@ -108,7 +108,7 @@ test("E2E server enforces auth, blind OTP isolation (zero SSE/state leak), takeo
     assert.equal(httpsPairRes.status, 200);
     const httpsCookie = httpsPairRes.headers.get("set-cookie") || "";
     assert.equal(httpsCookie.includes("Secure"), true, "HTTPS pairing must set Secure cookie attribute");
-    assert.equal(httpsCookie.includes("SameSite=Lax"), true);
+    assert.equal(httpsCookie.includes("SameSite=Strict"), true);
 
     // 2c. Minted session cookie opens authenticated Pocket Inbox (not lock screen) & blocks cross-origin CSRF POST
     const inboxRes = await fetch(`${baseUrl}/`, {

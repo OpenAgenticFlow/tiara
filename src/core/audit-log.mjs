@@ -10,6 +10,20 @@ export const DEFAULT_AUDIT_LOG_PATH = path.join(
 );
 
 const SENSITIVE_KEY_RE = /(?:secret|password|passwd|token|otp|code|cookie|authorization|private)/i;
+const SENSITIVE_NOTE_PATTERNS = [
+  [/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, "Bearer [REDACTED]"],
+  [/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{16,}\b/g, "[REDACTED_GH_TOKEN]"],
+  [/\bsk-[A-Za-z0-9_-]{16,}\b/g, "[REDACTED_API_KEY]"],
+  [/(\b(?:password|passwd|secret|token|otp)\s*[:=]\s*)([^\s,;]+)/gi, "$1[REDACTED]"],
+];
+
+function redactNote(value) {
+  let out = String(value || "").slice(0, 240);
+  for (const [rx, replacement] of SENSITIVE_NOTE_PATTERNS) {
+    out = out.replace(rx, replacement);
+  }
+  return out;
+}
 
 function redactMeta(value, depth = 0) {
   if (value === null || value === undefined || depth > 5) return value ?? null;
@@ -43,7 +57,10 @@ export function computeEntryHash(prevHash, entryWithoutHash) {
 /**
  * Verifies the SHA-256 hash chain of an AuditLog entry array or JSONL file.
  */
-export function verifyAuditChain(input) {
+export function verifyAuditChain(
+  input,
+  { anchorSeq = 0, anchorPrevHash = GENESIS_HASH } = {},
+) {
   let entries;
   if (typeof input === "string") {
     if (!fs.existsSync(input)) {
@@ -70,10 +87,11 @@ export function verifyAuditChain(input) {
     return { valid: false, count: 0, brokenAtSeq: 1, reason: "Invalid audit log input" };
   }
 
-  let expectedPrev = GENESIS_HASH;
+  let expectedPrev = anchorPrevHash || GENESIS_HASH;
+  const baseSeq = Number.isInteger(anchorSeq) && anchorSeq >= 0 ? anchorSeq : 0;
   for (let i = 0; i < entries.length; i += 1) {
     const entry = entries[i];
-    const expectedSeq = i + 1;
+    const expectedSeq = baseSeq + i + 1;
     if (!entry || typeof entry !== "object") {
       return { valid: false, count: entries.length, brokenAtSeq: expectedSeq, reason: "Non-object entry" };
     }
@@ -124,6 +142,8 @@ export class AuditLog {
   #entries = [];
   #seq = 0;
   #lastHash = GENESIS_HASH;
+  #anchorSeq = 0;
+  #anchorPrevHash = GENESIS_HASH;
 
   constructor({ filePath = null, maxEntries = 2000 } = {}) {
     this.#filePath = filePath || null;
@@ -147,7 +167,13 @@ export class AuditLog {
         }
       }
       if (this.#entries.length > this.#maxEntries) {
-        this.#entries = this.#entries.slice(-this.#maxEntries);
+        const dropCount = this.#entries.length - this.#maxEntries;
+        const lastDropped = this.#entries[dropCount - 1];
+        if (lastDropped) {
+          this.#anchorSeq = lastDropped.seq;
+          this.#anchorPrevHash = lastDropped.hash;
+        }
+        this.#entries = this.#entries.slice(dropCount);
       }
     } catch {
       // Preserve safety without crashing startup
@@ -183,7 +209,7 @@ export class AuditLog {
       status: String(status || ""),
       decision: String(decision || ""),
       approvalDigest: String(approvalDigest || ""),
-      note: String(note || "").slice(0, 240),
+      note: redactNote(note),
       meta: meta ? redactMeta(meta) : null,
       prevHash,
     };
@@ -194,7 +220,11 @@ export class AuditLog {
     this.#lastHash = hash;
     this.#entries.push(entry);
     if (this.#entries.length > this.#maxEntries) {
-      this.#entries.shift();
+      const evicted = this.#entries.shift();
+      if (evicted) {
+        this.#anchorSeq = evicted.seq;
+        this.#anchorPrevHash = evicted.hash;
+      }
     }
 
     if (this.#filePath) {
@@ -216,7 +246,12 @@ export class AuditLog {
   }
 
   verify() {
-    return this.#filePath ? verifyAuditChain(this.#filePath) : verifyAuditChain(this.#entries);
+    return this.#filePath
+      ? verifyAuditChain(this.#filePath)
+      : verifyAuditChain(this.#entries, {
+          anchorSeq: this.#anchorSeq,
+          anchorPrevHash: this.#anchorPrevHash,
+        });
   }
 
   exportJsonl() {

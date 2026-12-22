@@ -41,6 +41,11 @@ export class HandoffQueue extends EventTarget {
   #cdpProxy;
   #auditLog;
   #policy;
+  #approvalSecurity = {
+    deviceKeyRegistry: null,
+    requireDeviceSignature: false,
+    enforceSignedCritical: false,
+  };
 
   constructor({
     vault,
@@ -69,6 +74,18 @@ export class HandoffQueue extends EventTarget {
 
   setPolicy(policy) {
     this.#policy = policy || null;
+  }
+
+  setApprovalSecurity({
+    deviceKeyRegistry = null,
+    requireDeviceSignature = false,
+    enforceSignedCritical = false,
+  } = {}) {
+    this.#approvalSecurity = {
+      deviceKeyRegistry: deviceKeyRegistry || null,
+      requireDeviceSignature: Boolean(requireDeviceSignature),
+      enforceSignedCritical: Boolean(enforceSignedCritical),
+    };
   }
 
   getTicketFrameBinary(ticketId) {
@@ -1152,6 +1169,19 @@ export class HandoffQueue extends EventTarget {
         code: "NOT_PAUSED_FOR_HUMAN",
         statusCode: 409,
       });
+    }
+
+    const sec = this.#approvalSecurity;
+    const mustSign =
+      Boolean(sec.requireDeviceSignature) ||
+      (Boolean(sec.enforceSignedCritical) &&
+        (sec.deviceKeyRegistry?.count?.() || 0) > 0 &&
+        ticket.riskLevel === "critical");
+    if (mustSign && !attestation?.verified) {
+      throw new SecurityInvariantError(
+        "Hardware/device ECDSA P-256 signature is required to approve this ticket.",
+        { code: "DEVICE_SIGNATURE_REQUIRED", statusCode: 403 },
+      );
     }
 
     if ((ticket.kind === "blind_fill" || ticket.kind === "blind_totp") && typeof ctrl.onApproveFill === "function") {

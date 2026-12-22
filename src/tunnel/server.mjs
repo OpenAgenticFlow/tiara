@@ -103,12 +103,12 @@ function isHttpsRequest(req) {
 
 function buildSessionCookie(sessionToken, req) {
   const secureFlag = isHttpsRequest(req) ? "; Secure" : "";
-  return `tiara_session=${encodeURIComponent(sessionToken)}; HttpOnly; SameSite=Lax; Path=/${secureFlag}`;
+  return `tiara_session=${encodeURIComponent(sessionToken)}; HttpOnly; SameSite=Strict; Path=/${secureFlag}`;
 }
 
 function buildClearCookie(req) {
   const secureFlag = isHttpsRequest(req) ? "; Secure" : "";
-  return `tiara_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureFlag}`;
+  return `tiara_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureFlag}`;
 }
 
 function assertSameOriginForCookieMutation(req) {
@@ -122,7 +122,9 @@ function assertSameOriginForCookieMutation(req) {
       statusCode: 403,
     });
   }
+  const hasCsrfHeader = String(req.headers["x-tiara-csrf"] || "").trim() === "1";
   const originHeader = req.headers.origin;
+  let hasValidOrigin = false;
   if (typeof originHeader === "string" && originHeader.trim().length > 0) {
     let parsedOrigin;
     try {
@@ -140,6 +142,13 @@ function assertSameOriginForCookieMutation(req) {
         { code: "CSRF_ORIGIN_MISMATCH", statusCode: 403 },
       );
     }
+    hasValidOrigin = true;
+  }
+  if (!hasCsrfHeader && !hasValidOrigin) {
+    throw new SecurityInvariantError(
+      "Cookie-authenticated mutation requires X-Tiara-Csrf: 1 or a verified same-origin Origin header.",
+      { code: "CSRF_HEADER_REQUIRED", statusCode: 403 },
+    );
   }
 }
 
@@ -148,6 +157,10 @@ function applySecurityHeaders(res) {
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("Cache-Control", "no-store");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'",
+  );
 }
 
 function sendJson(res, statusCode, payload, extraHeaders = {}) {
@@ -323,17 +336,29 @@ function renderPairingLockHtml(errorMessage = "") {
     </form>
   </main>
   <script>
-    document.getElementById("pairForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const token = document.getElementById("tokenInput").value.trim();
+    async function exchangePairToken(pairVal) {
       const res = await fetch("/auth/pair", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token })
+        headers: { "Content-Type": "application/json", "X-Tiara-Csrf": "1" },
+        body: JSON.stringify({ token: pairVal })
       });
       if (res.ok) location.reload();
       else if (res.status === 429) alert("Too many failed attempts. Wait 60 seconds.");
-      else alert("Invalid pairing token");
+      else alert("Invalid or expired pairing code");
+    }
+    (function autoConsumeFragmentPair() {
+      const hash = String(window.location.hash || "");
+      const m = hash.match(/[#&]pair=([^&]+)/);
+      if (!m) return;
+      const code = decodeURIComponent(m[1]);
+      const restHash = hash.replace(/([#&])pair=[^&]+/, "").replace(/^&/, "#");
+      try { history.replaceState(null, "", "/" + (restHash && restHash !== "#" ? restHash : "")); } catch {}
+      void exchangePairToken(code);
+    })();
+    document.getElementById("pairForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const token = document.getElementById("tokenInput").value.trim();
+      await exchangePairToken(token);
     });
   </script>
 </body>
@@ -377,9 +402,48 @@ export function createTiaraServer({
       simulatorNode: new SimulatorNode(),
       chromeCdpNode,
     });
+  if (typeof activeHandoffQueue.setApprovalSecurity === "function") {
+    activeHandoffQueue.setApprovalSecurity({
+      deviceKeyRegistry,
+      requireDeviceSignature,
+      enforceSignedCritical,
+    });
+  }
 
   const sseClients = new Set();
   const failedPairAttempts = new Map();
+  const oneTimePairingCodes = new Map();
+  const MAX_ONE_TIME_CODES = 64;
+
+  function mintOneTimePairingCode({ ttlMs = 5 * 60 * 1000 } = {}) {
+    const code = crypto.randomBytes(18).toString("base64url");
+    const now = Date.now();
+    for (const [k, exp] of oneTimePairingCodes.entries()) {
+      if (exp <= now) oneTimePairingCodes.delete(k);
+    }
+    if (oneTimePairingCodes.size >= MAX_ONE_TIME_CODES) {
+      const oldest = oneTimePairingCodes.keys().next().value;
+      if (oldest) oneTimePairingCodes.delete(oldest);
+    }
+    oneTimePairingCodes.set(code, now + Math.max(1000, Number(ttlMs) || 300_000));
+    return code;
+  }
+
+  function consumeOneTimePairingCode(candidate) {
+    if (typeof candidate !== "string" || candidate.length < 16) return false;
+    const now = Date.now();
+    for (const [stored, exp] of oneTimePairingCodes.entries()) {
+      if (exp <= now) {
+        oneTimePairingCodes.delete(stored);
+        continue;
+      }
+      if (isTokenValid(candidate, stored)) {
+        oneTimePairingCodes.delete(stored);
+        return true;
+      }
+    }
+    return false;
+  }
   const MAX_ACTIVE_SESSIONS = 32;
   const sessionStore = new PersistentSessionStore({
     filePath: sessionStorePath,
@@ -486,7 +550,18 @@ export function createTiaraServer({
   }
 
   function getClientKey(req) {
-    return req.socket?.remoteAddress || "local";
+    const remote = String(req.socket?.remoteAddress || "local");
+    const isLoopbackRemote =
+      remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1";
+    if (isLoopbackRemote) {
+      const cfIp = String(req.headers["cf-connecting-ip"] || "").trim();
+      if (cfIp) return `proxy:${cfIp}`;
+      const xff = String(req.headers["x-forwarded-for"] || "")
+        .split(",")[0]
+        .trim();
+      if (xff) return `proxy:${xff}`;
+    }
+    return remote;
   }
 
   function isRateLimited(req) {
@@ -593,7 +668,9 @@ export function createTiaraServer({
           });
         }
         const body = await readJsonBody(req);
-        if (!isTokenValid(body.token, token)) {
+        const validPair =
+          consumeOneTimePairingCode(body.token) || isTokenValid(body.token, token);
+        if (!validPair) {
           recordFailedPair(req);
           return sendJson(res, 401, { error: "Invalid pairing token" });
         }
@@ -1144,7 +1221,7 @@ export function createTiaraServer({
             return sendJson(res, 200, { run });
           }
           if (action === "takeover/click" && req.method === "POST") {
-            const body = await readJsonBody(req);
+            const body = await readJsonBody(req, apiBodyOpts);
             const run = await orchestrator.handleTakeoverClick(runId, {
               x: body.x,
               y: body.y,
@@ -1178,6 +1255,7 @@ export function createTiaraServer({
     host: safeHost,
     handoffQueue: activeHandoffQueue,
     e2ePublicInfo: e2eKeypair.publicInfo(),
+    mintOneTimePairingCode,
     sessionCount() {
       return sessionStore.size();
     },
