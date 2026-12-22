@@ -152,6 +152,8 @@ export async function bootHub({
   secretResolver = createDefaultSecretResolver(),
   imessageOtp = process.env.OPENTIARA_IMESSAGE_OTP === "1",
   requireE2e = process.env.OPENTIARA_REQUIRE_E2E === "1",
+  requireDeviceSignature = process.env.OPENTIARA_REQUIRE_DEVICE_SIGNATURE === "1",
+  enforceSignedCritical = process.env.OPENTIARA_ENFORCE_SIGNED_CRITICAL !== "0",
   callbackSecret = process.env.OPENTIARA_CALLBACK_SECRET || null,
   env = process.env,
   persistRuntime = true,
@@ -222,6 +224,8 @@ export async function bootHub({
     port,
     token: resolvedToken,
     requireE2e,
+    requireDeviceSignature,
+    enforceSignedCritical,
     sessionStorePath,
     deviceStorePath,
   });
@@ -603,6 +607,19 @@ async function cmdStart(opts) {
     publicUrl: typeof opts["public-url"] === "string" ? opts["public-url"] : saved.publicUrl || null,
     imessageOtp: Boolean(opts["imessage-otp"] || process.env.OPENTIARA_IMESSAGE_OTP === "1" || saved.imessageOtp),
     requireE2e: Boolean(opts["require-e2e"] || process.env.OPENTIARA_REQUIRE_E2E === "1"),
+    requireDeviceSignature: Boolean(
+      opts["require-device-signature"] ||
+        process.env.OPENTIARA_REQUIRE_DEVICE_SIGNATURE === "1" ||
+        saved.requireDeviceSignature,
+    ),
+    enforceSignedCritical:
+      opts["no-enforce-signed-critical"]
+        ? false
+        : opts["enforce-signed-critical"] !== undefined
+        ? Boolean(opts["enforce-signed-critical"])
+        : saved.enforceSignedCritical !== undefined
+        ? Boolean(saved.enforceSignedCritical)
+        : process.env.OPENTIARA_ENFORCE_SIGNED_CRITICAL !== "0",
     persistRuntime,
     showQr: !opts["no-qr"],
     log: console.log,

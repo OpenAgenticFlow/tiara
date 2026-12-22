@@ -21,6 +21,8 @@ const ALLOWED_CONFIG_KEYS = new Set([
   "publicUrl",
   "imessageOtp",
   "persistentPair",
+  "requireDeviceSignature",
+  "enforceSignedCritical",
 ]);
 
 function writePrivateFile(filePath, content) {

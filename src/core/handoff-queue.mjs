@@ -5,7 +5,7 @@ import {
   computeApprovalDigest,
   verifyExecutionBinding,
 } from "./binding.mjs";
-import { evaluateApprovalPolicy } from "./policy.mjs";
+import { evaluateApprovalPolicy, evaluateVaultBinding } from "./policy.mjs";
 import { generateApprovalNonce } from "../crypto/device-signing.mjs";
 import { resolveTotpCode } from "../crypto/totp.mjs";
 import {
@@ -279,6 +279,24 @@ export class HandoffQueue extends EventTarget {
       });
     }
 
+    try {
+      evaluateVaultBinding(this.#policy, {
+        vaultRef: vaultRef.trim(),
+        origin: normalizedOrigin,
+      });
+    } catch (err) {
+      this.#auditLog.record({
+        event: "policy_denied",
+        agent: String(agent || "mcp-agent"),
+        origin: normalizedOrigin,
+        action: "blind_fill",
+        status: "DENIED",
+        note: err?.message || "Vault origin binding denied",
+        meta: { code: err?.code || "VAULT_ORIGIN_MISMATCH", vaultRef: vaultRef.trim() },
+      });
+      throw err;
+    }
+
     const ttlMs = Math.max(5, Math.min(600, Number(timeoutSec) || 120)) * 1000;
     const tab = await this.#resolveTab(tabUrl || normalizedOrigin);
     const ticketId = crypto.randomUUID();
@@ -542,7 +560,7 @@ export class HandoffQueue extends EventTarget {
     vaultRef,
     selector,
     tabUrl = null,
-    requireApproval = false,
+    requireApproval = undefined,
     timeoutSec = 60,
   } = {}) {
     const normalizedOrigin = normalizeOrigin(origin);
@@ -559,10 +577,30 @@ export class HandoffQueue extends EventTarget {
       });
     }
 
+    let vaultBinding;
+    try {
+      vaultBinding = evaluateVaultBinding(this.#policy, {
+        vaultRef: vaultRef.trim(),
+        origin: normalizedOrigin,
+      });
+    } catch (err) {
+      this.#auditLog.record({
+        event: "policy_denied",
+        agent: String(agent || "mcp-agent"),
+        origin: normalizedOrigin,
+        action: "blind_totp",
+        status: "DENIED",
+        note: err?.message || "Vault origin binding denied",
+        meta: { code: err?.code || "VAULT_ORIGIN_MISMATCH", vaultRef: vaultRef.trim() },
+      });
+      throw err;
+    }
+
     const ttlMs = Math.max(5, Math.min(300, Number(timeoutSec) || 60)) * 1000;
     const tab = await this.#resolveTab(tabUrl || normalizedOrigin);
     const ticketId = crypto.randomUUID();
-    const needsApproval = Boolean(requireApproval);
+    const needsApproval =
+      requireApproval !== undefined ? Boolean(requireApproval) : !vaultBinding.explicitlyBound;
 
     let resolveWait;
     const waitPromise = new Promise((resolve) => {

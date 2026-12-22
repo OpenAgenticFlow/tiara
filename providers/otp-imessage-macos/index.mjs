@@ -48,9 +48,10 @@ export function msToAppleNs(ms) {
 
 /**
  * Derives lowercase alphanumeric matching tokens (length >= 3, excluding generic
- * URL/domain stop-words) from an origin URL and optional serviceHint.
+ * URL/domain stop-words) strictly from the verified origin hostname.
+ * Untrusted agent-supplied serviceHint is intentionally ignored for routing.
  */
-export function extractMatchTokens(origin, serviceHint = "") {
+export function extractMatchTokens(origin, _untrustedServiceHint = "") {
   const rawParts = [];
 
   if (typeof origin === "string" && origin.trim().length > 0) {
@@ -60,10 +61,6 @@ export function extractMatchTokens(origin, serviceHint = "") {
     } catch {
       rawParts.push(origin);
     }
-  }
-
-  if (typeof serviceHint === "string" && serviceHint.trim().length > 0) {
-    rawParts.push(serviceHint);
   }
 
   const seen = new Set();
@@ -294,8 +291,8 @@ export function createImessageOtpProvider({
     }
 
     const challengeContexts = active.map((challenge) => {
-      const { challengeStartMs, serviceHint } = resolveChallengeStartMs(challenge);
-      const tokens = extractMatchTokens(challenge.allowedOrigin, serviceHint);
+      const { challengeStartMs } = resolveChallengeStartMs(challenge);
+      const tokens = extractMatchTokens(challenge.allowedOrigin);
       return {
         challenge,
         challengeStartMs,
