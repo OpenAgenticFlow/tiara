@@ -66,102 +66,110 @@ class PocketInboxActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#F4F2EC"))
-        }
-
-        // Top action bar (warm editorial linen header)
-        val topBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(36), dp(12), dp(10))
             setBackgroundColor(Color.parseColor("#FFFFFF"))
         }
 
-        fun actionBtn(label: String, bgHex: String, fgHex: String = "#FFFFFF", onClick: () -> Unit): Button {
+        // Minimal Muse-inspired floating top bar
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(36), dp(14), dp(10))
+            setBackgroundColor(Color.parseColor("#FFFFFF"))
+        }
+
+        fun circleIconBtn(label: String, desc: String, onClick: () -> Unit): Button {
             return Button(this).apply {
                 text = label
+                contentDescription = desc
                 isAllCaps = false
-                textSize = 12.5f
+                textSize = 15f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor(fgHex))
+                setTextColor(Color.parseColor("#141413"))
+                gravity = Gravity.CENTER
                 minWidth = 0
                 minimumWidth = 0
-                minHeight = dp(36)
-                minimumHeight = dp(36)
-                setPadding(dp(10), dp(6), dp(10), dp(6))
+                minHeight = 0
+                minimumHeight = 0
+                setPadding(0, 0, 0, 0)
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor(bgHex))
-                    cornerRadius = dp(8).toFloat()
+                    setColor(Color.parseColor("#FFFFFF"))
+                    shape = GradientDrawable.OVAL
+                    setStroke(dp(1), Color.parseColor("#EAE6DE"))
                 }
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { marginEnd = dp(6) }
+                layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
                 setOnClickListener { onClick() }
             }
         }
 
-        val backBtn = actionBtn("← Back", "#F4F2EC", "#151513") {
+        val backBtn = circleIconBtn("✕", "Back to Companion") {
             finish()
-        }.apply {
-            contentDescription = "Back to Companion"
+        }
+
+        val originPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(7), dp(12), dp(7))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#FAF8F4"))
-                cornerRadius = dp(8).toFloat()
-                setStroke(dp(1), Color.parseColor("#D1CBC0"))
+                setColor(Color.parseColor("#F6F5F1"))
+                cornerRadius = dp(999).toFloat()
             }
-        }
-
-        val titleCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(6)
-                marginEnd = dp(6)
+                marginStart = dp(10)
+                marginEnd = dp(10)
             }
         }
 
-        val headerTitle = TextView(this).apply {
-            text = "Pocket Inbox"
-            textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#151513"))
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
+        val statusDot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#15803D"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply {
+                marginEnd = dp(7)
+            }
         }
 
         val originSubtitle = TextView(this).apply {
-            textSize = 11f
+            textSize = 12f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.parseColor("#6B665D"))
+            setTextColor(Color.parseColor("#141413"))
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        titleCol.addView(headerTitle)
-        titleCol.addView(originSubtitle)
+        originPill.addView(statusDot)
+        originPill.addView(originSubtitle)
 
-        val reloadBtn = actionBtn("Reload", "#FAF8F4", "#151513") {
+        val reloadBtn = circleIconBtn("↻", "Reload Live Browser") {
             reloadInbox()
         }.apply {
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#FAF8F4"))
-                cornerRadius = dp(8).toFloat()
-                setStroke(dp(1), Color.parseColor("#D1CBC0"))
-            }
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8)
         }
 
-        val chromeBtn = actionBtn("Chrome", "#141413", "#FFFFFF") {
-            openInChrome()
-        }.apply {
-            (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+        val chromeBtn = Button(this).apply {
+            text = "Chrome ↗"
+            isAllCaps = false
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = dp(38)
+            minimumHeight = dp(38)
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#141413"))
+                cornerRadius = dp(999).toFloat()
+            }
+            setOnClickListener { openInChrome() }
         }
 
         topBar.addView(backBtn)
-        topBar.addView(titleCol)
+        topBar.addView(originPill)
         topBar.addView(reloadBtn)
         topBar.addView(chromeBtn)
 
         val divider = View(this).apply {
-            setBackgroundColor(Color.parseColor("#E2DDD3"))
+            setBackgroundColor(Color.parseColor("#EAE6DE"))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
         }
 
@@ -199,7 +207,7 @@ class PocketInboxActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(24), dp(24), dp(24), dp(24))
-            setBackgroundColor(Color.parseColor("#F4F2EC"))
+            setBackgroundColor(Color.parseColor("#FFFFFF"))
             visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -208,9 +216,9 @@ class PocketInboxActivity : AppCompatActivity() {
         }
 
         errorTitleView = TextView(this).apply {
-            textSize = 18f
+            textSize = 19f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#B91C1C"))
+            setTextColor(Color.parseColor("#DC2626"))
             gravity = Gravity.CENTER
         }
 
@@ -218,18 +226,20 @@ class PocketInboxActivity : AppCompatActivity() {
             textSize = 14f
             setTextColor(Color.parseColor("#6B665D"))
             gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, dp(18))
+            setPadding(0, dp(10), 0, dp(20))
         }
 
         val retryBtn = Button(this).apply {
-            text = "Retry Pocket Inbox"
+            text = "Retry Live Browser"
             isAllCaps = false
-            textSize = 14f
+            textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
+            minHeight = dp(52)
+            minimumHeight = dp(52)
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#141413"))
-                cornerRadius = dp(10).toFloat()
+                cornerRadius = dp(999).toFloat()
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -241,13 +251,14 @@ class PocketInboxActivity : AppCompatActivity() {
         val overlayBackBtn = Button(this).apply {
             text = "Back to Companion"
             isAllCaps = false
-            textSize = 14f
+            textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#151513"))
+            setTextColor(Color.parseColor("#141413"))
+            minHeight = dp(50)
+            minimumHeight = dp(50)
             background = GradientDrawable().apply {
-                setColor(Color.WHITE)
-                cornerRadius = dp(10).toFloat()
-                setStroke(dp(1), Color.parseColor("#D1CBC0"))
+                setColor(Color.parseColor("#EFECE6"))
+                cornerRadius = dp(999).toFloat()
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,

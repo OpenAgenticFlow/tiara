@@ -45,80 +45,78 @@ class QrScanActivity : AppCompatActivity() {
         val density = resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val root = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#141413"))
+        }
+
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
         }
 
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            setBackgroundColor(Color.parseColor("#141413"))
-        }
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
-        }
-        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            topBar.setPadding(dp(12), bars.top + dp(12), dp(12), dp(12))
-            root.setPadding(0, 0, 0, bars.bottom)
-            insets
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP,
+            )
         }
 
-        fun topBarButton(label: String, bgHex: String, onClick: () -> Unit): Button {
+        fun floatingCircleBtn(label: String, desc: String, onClick: () -> Unit): Button {
             return Button(this).apply {
                 text = label
+                contentDescription = desc
                 isAllCaps = false
-                textSize = 13f
+                textSize = 14f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
-                setPadding(dp(12), dp(6), dp(12), dp(6))
+                gravity = Gravity.CENTER
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = 0
+                setPadding(0, 0, 0, 0)
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor(bgHex))
-                    cornerRadius = dp(8).toFloat()
+                    setColor(Color.argb(165, 20, 20, 19))
+                    shape = GradientDrawable.OVAL
+                    setStroke(dp(1), Color.argb(70, 255, 255, 255))
                 }
+                layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
                 setOnClickListener { onClick() }
             }
         }
 
-        val backBtn = topBarButton("Back", "#1E293B") {
+        val backBtn = floatingCircleBtn("✕", "Close QR Scanner") {
             setResult(RESULT_CANCELED)
             finish()
         }
 
         val titleView = TextView(this).apply {
             text = "Scan Pairing QR"
-            textSize = 17f
+            textSize = 16.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
-        torchBtn = topBarButton("Flash", "#334155") {
+        torchBtn = floatingCircleBtn("⚡", "Toggle Flashlight") {
             torchEnabled = !torchEnabled
             if (torchEnabled) {
                 barcodeView.setTorchOn()
-                torchBtn.text = "Flash On"
+                (torchBtn.background as? GradientDrawable)?.setColor(Color.parseColor("#D97706"))
             } else {
                 barcodeView.setTorchOff()
-                torchBtn.text = "Flash"
+                (torchBtn.background as? GradientDrawable)?.setColor(Color.argb(165, 20, 20, 19))
             }
         }
 
         topBar.addView(backBtn)
         topBar.addView(titleView)
         topBar.addView(torchBtn)
-
-        val contentContainer = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
-            )
-        }
 
         barcodeView = DecoratedBarcodeView(this).apply {
             barcodeView.decoderFactory = DefaultDecoderFactory(listOf(BarcodeFormat.QR_CODE))
@@ -129,23 +127,39 @@ class QrScanActivity : AppCompatActivity() {
             )
         }
 
+        val viewfinderFrame = View(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.TRANSPARENT)
+                cornerRadius = dp(28).toFloat()
+                setStroke(dp(2), Color.argb(220, 255, 255, 255))
+            }
+            layoutParams = FrameLayout.LayoutParams(dp(240), dp(240), Gravity.CENTER)
+        }
+
         val hintBanner = TextView(this).apply {
-            text = "Point your camera at the QR code printed by `opentiara start`."
-            textSize = 13f
+            text = "Point at the QR code from `npx opentiara`"
+            textSize = 13.5f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setPadding(dp(18), dp(12), dp(18), dp(12))
             background = GradientDrawable().apply {
-                setColor(Color.argb(185, 15, 23, 42))
-                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(185, 20, 20, 19))
+                cornerRadius = dp(999).toFloat()
             }
             layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
             ).apply {
-                setMargins(dp(16), dp(16), dp(16), dp(24))
+                setMargins(dp(20), dp(16), dp(20), dp(34))
             }
+        }
+
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            topBar.setPadding(dp(16), bars.top + dp(14), dp(16), dp(14))
+            (hintBanner.layoutParams as FrameLayout.LayoutParams).bottomMargin = bars.bottom + dp(34)
+            insets
         }
 
         permissionOverlay = LinearLayout(this).apply {
@@ -243,12 +257,11 @@ class QrScanActivity : AppCompatActivity() {
         permissionOverlay.addView(settingsBtn)
         permissionOverlay.addView(manualBtn)
 
-        contentContainer.addView(barcodeView)
-        contentContainer.addView(hintBanner)
-        contentContainer.addView(permissionOverlay)
-
+        root.addView(barcodeView)
+        root.addView(viewfinderFrame)
+        root.addView(hintBanner)
         root.addView(topBar)
-        root.addView(contentContainer)
+        root.addView(permissionOverlay)
         setContentView(root)
 
         if (!hasCameraPermission()) {
