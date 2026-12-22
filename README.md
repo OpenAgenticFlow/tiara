@@ -28,13 +28,13 @@ OpenTiara is a zero-dependency, local-first **Human Sidecar & MCP server ([`HHP 
 Zero `git clone`, zero `node_modules`, zero mobile app install (Node.js 22+):
 
 ```bash
-# 1. Try the local 2FA + Passkey/Turnstile + Takeover sandbox (auto-launches isolated Chrome)
+# 1. 30-second guided setup: auto-connects Claude Code / Cursor, prints QR & runs 10s phone test
+npx -y opentiara
+
+# Or run the local 2FA + Passkey/Turnstile + Takeover sandbox directly (auto-launches Chrome)
 npx -y opentiara harness --launch-chrome
 
-# 2. Start Pocket Inbox (scan terminal QR -> opens Phone Browser PWA over 5G)
-npx -y opentiara start --auto-connect --tunnel cloudflare
-
-# 3. Plug into Claude Code in 1 line (or browser-use / Playwright MCP)
+# Or attach directly to Claude Code in 1 line (or browser-use / Playwright MCP)
 claude mcp add opentiara -- npx -y opentiara mcp --auto-connect
 ```
 
@@ -68,7 +68,7 @@ You do **not** need to install an app to start:
 
 | Tier | Channel | Setup | Best For |
 | :---: | :--- | :--- | :--- |
-| **1 (Default)** | **Phone Browser PWA** | Scan terminal QR in iPhone Safari or Android Chrome | **Zero app install** — 5s Live Touch Takeover, 1-tap `PAUSED_FOR_HUMAN` approvals, AutoFill Blind OTP |
+| **1 (Default)** | **Phone Browser PWA + Lock-Screen Push** | Scan QR → tap **Enable Lock-Screen Push** (VAPID Web Push) | **Zero app install** — lock-screen wakeup, 5s Live Touch Takeover, 1-tap `PAUSED_FOR_HUMAN` approvals |
 | **2 (Optional)** | **`ntfy` / Telegram** | Set `OPENTIARA_NTFY_TOPIC` or `OPENTIARA_TELEGRAM_BOT_TOKEN` | Lock-screen push alerts + HMAC-signed remote Approve/Reject |
 | **3 (Power User)** | **Android APK / iOS Shortcuts & SwiftUI** | Optional [`mobile/android/`](mobile/android/) or [`mobile/ios/`](mobile/ios/) | Background Blind-OTP relay, Dynamic Island Live Activities & hardware-signed approvals |
 

@@ -8,7 +8,7 @@ OpenTiara is designed so you can start in **under 30 seconds without installing 
 
 | Tier | Setup | Best For | Capabilities |
 | :--- | :--- | :--- | :--- |
-| **Tier 1 · Default (Zero Install)** | Scan terminal QR with iPhone or Android camera → opens **Pocket Inbox PWA** in Safari / Chrome | **95% of users** — zero App Store / APK install | 5-second Live Touch Takeover (Passkeys, Turnstile, CAPTCHAs), 1-tap `PAUSED_FOR_HUMAN` Approve/Reject, iOS/Android manual & AutoFill Blind OTP over Cloudflare Tunnel or Tailscale |
+| **Tier 1 · Default (Zero Install)** | Run `npx -y opentiara` → scan QR in iPhone Safari or Android Chrome → tap **Enable Lock-Screen Push** | **95% of users** — zero App Store / APK install | **Zero-dep RFC 8291/8292 Web Push lock-screen wakeups** (iPhone *Add to Home Screen* & Android Chrome), 10-second phone handshake test, 5-second Live Touch Takeover, 1-tap `PAUSED_FOR_HUMAN` Approve/Reject, AutoFill Blind OTP |
 | **Tier 2 · Optional Push Channels** | Set `OPENTIARA_NTFY_TOPIC` or `OPENTIARA_TELEGRAM_BOT_TOKEN` + `OPENTIARA_TELEGRAM_CHAT_ID` | Lock-screen wakeups while phone is in your pocket | Sanitized push alerts with `/#ticket=<id>` deep links + HMAC-SHA256 signed Approve/Reject callbacks (zero secrets in push payloads) |
 | **Tier 3 · Optional Power-User Companion** | Install [`mobile/android/`](../mobile/android/) APK or [`mobile/ios/`](../mobile/ios/) iOS Shortcuts / SwiftUI Live Activities | Power users who want silent background SMS/OTP relay, Dynamic Island countdowns, or hardware-backed signing | Android `RECEIVE_SMS` + Keystore ECDSA (`hw=true`), iPhone Shortcuts silent Blind-OTP ([`mobile/ios/shortcuts/`](../mobile/ios/shortcuts/README.md)), SwiftUI Live Activities |
 
