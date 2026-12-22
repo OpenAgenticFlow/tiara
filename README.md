@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="#quickstart"><img src="https://img.shields.io/badge/version-v0.4.2%20%C2%B7%20MCP%20%2B%20tiara--rs-141413?style=flat-square" alt="Version: v0.4.2"></a>
+  <a href="#quickstart"><img src="https://img.shields.io/badge/version-v0.5.0%20%C2%B7%20MCP%20%2B%20tiara--rs-141413?style=flat-square" alt="Version: v0.5.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2563EB?style=flat-square" alt="License: Apache-2.0"></a>
   <a href="spec/HHP-1.0.md"><img src="https://img.shields.io/badge/protocol-HHP%20v1.0%20%2B%20MCP-D97706?style=flat-square" alt="Protocol: HHP v1.0 + MCP"></a>
   <a href="docs/WHAT_LEAVES_YOUR_MACHINE.md"><img src="https://img.shields.io/badge/privacy-0%20B%20to%20LLM%20%7C%20zero%20telemetry-15803D?style=flat-square" alt="0 B to LLM | Zero Telemetry"></a>
@@ -140,6 +140,6 @@ Also auto-wires **Antigravity, Cursor, VS Code, Windsurf, Codex CLI, Gemini CLI,
 
 ## Roadmap, Contributing & License
 
-- **Milestones**: `v0.1`–`v0.4` *Shipped* · **`v0.5`** *Active* ([GitHub Milestones](https://github.com/openkeep/opentiara/milestones))
+- **Milestones**: `v0.1`–`v0.5` *Shipped* · **`v0.6`** *Active* ([GitHub Milestones](https://github.com/openkeep/opentiara/milestones))
 - **Contribute**: Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and pick a [`good first issue`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 - **License**: **Apache-2.0** ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)) · Report security issues privately via [GitHub Security Advisories](https://github.com/openkeep/opentiara/security/advisories/new)
