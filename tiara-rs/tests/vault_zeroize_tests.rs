@@ -497,6 +497,19 @@ fn mcp_stdio_preserves_zero_leak_and_guard_invariants() {
     assert!(tool_names.contains(&"tiara_request_human_approval"));
     assert!(tool_names.contains(&"tiara_sanitize_screen_output"));
 
+    // Every tool declares explicit boolean MCP annotations (OpenAI directory / trust scanners)
+    for tool in lines[1]["result"]["tools"].as_array().unwrap() {
+        let ann = &tool["annotations"];
+        for key in ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"] {
+            assert!(
+                ann[key].is_boolean(),
+                "tool {} missing boolean annotation {}",
+                tool["name"],
+                key
+            );
+        }
+    }
+
     // Approval & blind_fill (even with require_approval=false) halt in PAUSED_FOR_HUMAN
     let approval_payload: Value =
         serde_json::from_str(lines[2]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();

@@ -23,6 +23,12 @@ export const MCP_TOOLS = Object.freeze([
         timeout_sec: { type: "number", description: "Challenge TTL in seconds (default 120)" },
       },
     },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
   },
   {
     name: "tiara_request_blind_fill",
@@ -41,6 +47,12 @@ export const MCP_TOOLS = Object.freeze([
         timeout_sec: { type: "number", description: "Default 120" },
       },
     },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
   },
   {
     name: "tiara_request_blind_totp",
@@ -58,6 +70,12 @@ export const MCP_TOOLS = Object.freeze([
         require_approval: { type: "boolean", description: "Optional PAUSED_FOR_HUMAN gate (default false for ephemeral TOTP)" },
         timeout_sec: { type: "number", description: "Default 60" },
       },
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
     },
   },
   {
@@ -78,6 +96,12 @@ export const MCP_TOOLS = Object.freeze([
         timeout_sec: { type: "number", description: "Default 300" },
       },
     },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
   },
   {
     name: "tiara_verify_execution",
@@ -92,6 +116,12 @@ export const MCP_TOOLS = Object.freeze([
         origin: { type: "string", description: "Target origin about to be acted upon" },
         params: { type: "object", description: "Exact parameters about to be submitted (must match bound_params digest)" },
       },
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
     },
   },
   {
@@ -108,6 +138,12 @@ export const MCP_TOOLS = Object.freeze([
         max_duration_sec: { type: "number", description: "Default 180" },
       },
     },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
   },
   {
     name: "tiara_status",
@@ -116,6 +152,12 @@ export const MCP_TOOLS = Object.freeze([
     inputSchema: {
       type: "object",
       properties: {},
+    },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
     },
   },
 ]);
