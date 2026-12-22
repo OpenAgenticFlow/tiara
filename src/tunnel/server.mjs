@@ -18,6 +18,7 @@ import { SimulatorNode } from "../nodes/simulator.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const WEB_INDEX_PATH = path.join(REPO_ROOT, "src/web/index.html");
+const WEB_SW_PATH = path.join(REPO_ROOT, "src/web/sw.js");
 const ICON_PATH = path.join(REPO_ROOT, "docs/assets/opentiara-icon.png");
 
 const LOOPBACK_BIND_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
@@ -325,6 +326,7 @@ export function createTiaraServer({
   vault,
   chromeCdpNode,
   ntfyChannel = null,
+  webPushChannel = null,
   host = "127.0.0.1",
   port = 7742,
   token = crypto.randomBytes(24).toString("base64url"),
@@ -334,6 +336,7 @@ export function createTiaraServer({
 } = {}) {
   const safeHost = assertSafeBindHost(host);
   let activeNtfyChannel = ntfyChannel;
+  let activeWebPushChannel = webPushChannel;
   const e2eKeypair = createE2eKeypair();
   const e2eReplayCache = new E2eReplayCache();
   const deviceKeyRegistry = new DeviceKeyRegistry();
@@ -507,6 +510,20 @@ export function createTiaraServer({
         if (fs.existsSync(ICON_PATH)) {
           res.writeHead(200, { "Content-Type": "image/png" });
           fs.createReadStream(ICON_PATH).pipe(res);
+        } else {
+          res.writeHead(404).end();
+        }
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/sw.js") {
+        applySecurityHeaders(res);
+        if (fs.existsSync(WEB_SW_PATH)) {
+          res.writeHead(200, {
+            "Content-Type": "application/javascript; charset=utf-8",
+            "Service-Worker-Allowed": "/",
+          });
+          fs.createReadStream(WEB_SW_PATH).pipe(res);
         } else {
           res.writeHead(404).end();
         }
@@ -757,6 +774,40 @@ export function createTiaraServer({
           return sendJson(res, 200, { challenges: vault.listActiveChallenges() });
         }
 
+        if (req.method === "GET" && pathname === "/api/push/vapid-key") {
+          return sendJson(res, 200, {
+            enabled: Boolean(activeWebPushChannel),
+            publicKey: activeWebPushChannel ? activeWebPushChannel.getPublicKey() : null,
+            subscriptionCount: activeWebPushChannel ? activeWebPushChannel.count() : 0,
+          });
+        }
+
+        if (req.method === "POST" && pathname === "/api/push/subscribe") {
+          if (!activeWebPushChannel) {
+            return sendJson(res, 503, { error: "Web Push channel is not enabled.", code: "WEB_PUSH_DISABLED" });
+          }
+          const body = await readJsonBody(req, apiBodyOpts);
+          const result = activeWebPushChannel.subscribe(body.subscription || body);
+          return sendJson(res, 200, result);
+        }
+
+        if (req.method === "POST" && pathname === "/api/push/unsubscribe") {
+          if (!activeWebPushChannel) {
+            return sendJson(res, 503, { error: "Web Push channel is not enabled.", code: "WEB_PUSH_DISABLED" });
+          }
+          const body = await readJsonBody(req, apiBodyOpts);
+          const result = activeWebPushChannel.unsubscribe(body.endpoint);
+          return sendJson(res, 200, result);
+        }
+
+        if (req.method === "POST" && pathname === "/api/push/test") {
+          if (!activeWebPushChannel) {
+            return sendJson(res, 503, { error: "Web Push channel is not enabled.", code: "WEB_PUSH_DISABLED" });
+          }
+          const delivery = await activeWebPushChannel.sendTestPush();
+          return sendJson(res, 200, { ok: true, ...delivery });
+        }
+
         if (req.method === "GET" && pathname === "/api/status") {
           const cdp = await chromeCdpNode.probe();
           return sendJson(res, 200, {
@@ -766,6 +817,10 @@ export function createTiaraServer({
             e2e: {
               ...e2eKeypair.publicInfo(),
               requireE2e: Boolean(requireE2e),
+            },
+            webPush: {
+              enabled: Boolean(activeWebPushChannel),
+              subscriptionCount: activeWebPushChannel ? activeWebPushChannel.count() : 0,
             },
             registeredDevices: deviceKeyRegistry.count(),
             workflows: orchestrator.listWorkflows(),
@@ -1017,6 +1072,9 @@ export function createTiaraServer({
     e2ePublicInfo: e2eKeypair.publicInfo(),
     setNtfyChannel(channel) {
       activeNtfyChannel = channel || null;
+    },
+    setWebPushChannel(channel) {
+      activeWebPushChannel = channel || null;
     },
     start() {
       return new Promise((resolve, reject) => {
