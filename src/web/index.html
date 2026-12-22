@@ -701,17 +701,17 @@ POST /api/otp/webhook
       <div class="two-col">
         <section class="pane">
           <div class="pane-head">
-            <span class="pane-kicker">Plug Into Claude Code, Cursor, or OpenClaw</span>
+            <span class="pane-kicker">Plug Into Claude Code, browser-use, or Playwright MCP</span>
             <button class="btn btn-sm btn-ghost" id="copyMcpCmdBtn" type="button">Copy CLI</button>
           </div>
           <p style="margin:0;font-size:12.5px;color:var(--muted);">One-line MCP registration (shares this running Pocket Inbox automatically):</p>
-          <pre class="code-block" id="mcpCliSnippet">claude mcp add opentiara -- node /path/to/opentiara/src/cli.mjs mcp</pre>
+          <pre class="code-block" id="mcpCliSnippet">claude mcp add opentiara -- npx -y opentiara mcp --auto-connect</pre>
           <p style="margin:4px 0 0;font-size:12.5px;color:var(--muted);">Generic <code>mcp.json</code> configuration:</p>
           <pre class="code-block">{
   "mcpServers": {
     "opentiara": {
-      "command": "node",
-      "args": ["/path/to/opentiara/src/cli.mjs", "mcp"]
+      "command": "npx",
+      "args": ["-y", "opentiara", "mcp", "--auto-connect"]
     }
   }
 }</pre>
@@ -728,9 +728,9 @@ POST /api/otp/webhook
             <div class="kv-row"><span class="kv-label">Registered Phones</span><span class="kv-value" id="connectDevicesVal">0 hardware keys</span></div>
             <div class="kv-row"><span class="kv-label">Chrome CDP</span><span class="kv-value" id="connectCdpVal">Simulator mode</span></div>
           </div>
-          <div class="pane-kicker" style="margin-top:4px;">Real Chrome 2FA Sandbox</div>
-          <pre class="code-block">npm run harness
-# Open http://127.0.0.1:7743 in Chrome (--remote-debugging-port=9222)</pre>
+          <div class="pane-kicker" style="margin-top:4px;">Real Chrome 2FA, Passkey &amp; Turnstile Sandbox</div>
+          <pre class="code-block">npx -y opentiara harness --launch-chrome
+npx -y opentiara doctor</pre>
         </section>
       </div>
     </section>
@@ -808,6 +808,13 @@ POST /api/otp/webhook
         short: "04 Live Takeover",
         stuck: "Clinic slot picker / CAPTCHA requires your personal judgment.",
         solve: "5-second live touch mirror lets you tap Thu 10:30 AM from your phone & hand back.",
+        mcpTool: "tiara_request_takeover",
+      },
+      "passkey-turnstile-takeover": {
+        num: "05",
+        short: "05 Passkey / Turnstile",
+        stuck: "Cloudflare Turnstile, WebAuthn Passkey, or bank App-Push blocks headless agents.",
+        solve: "Local Chrome session reuse + 5-second live touch takeover clears human gates cleanly.",
         mcpTool: "tiara_request_takeover",
       },
     };

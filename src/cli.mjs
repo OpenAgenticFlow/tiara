@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -8,7 +9,14 @@ import { HandoffQueue } from "./core/handoff-queue.mjs";
 import { TiaraOrchestrator } from "./core/orchestrator.mjs";
 import { loadWorkflowsFromDir } from "./core/yaml.mjs";
 import { createMcpBridge } from "./mcp/stdio.mjs";
-import { BlindCdpProxy, ChromeCdpNode, SimulatorNode } from "./nodes/index.mjs";
+import {
+  BlindCdpProxy,
+  ChromeCdpNode,
+  SimulatorNode,
+  discoverLocalChromeCdp,
+  findLocalChromeBinary,
+  launchIsolatedChrome,
+} from "./nodes/index.mjs";
 import { startCloudflareTunnel } from "./tunnel/cloudflare.mjs";
 import { renderTerminalQr } from "./tunnel/qr.mjs";
 import { createTiaraServer } from "./tunnel/server.mjs";
@@ -50,9 +58,10 @@ function printHelp() {
   console.log(`OpenTiara v0.4 CLI — Open-Source Human Sidecar (MCP) & Pocket Inbox
 
 Usage:
-  opentiara start   [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--auto-connect] [--cdp-proxy-port 9223] [--tunnel cloudflare] [--imessage-otp] [--require-e2e] [--no-qr]
-  opentiara mcp     [--port 7742] [--cdp-url http://127.0.0.1:9222] [--auto-connect] [--cdp-proxy-port 9223] [--tunnel cloudflare] [--imessage-otp] [--require-e2e] [--no-qr]
-  opentiara harness [--port 7743]
+  opentiara start    [--launch-chrome] [--auto-connect] [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel cloudflare] [--imessage-otp] [--require-e2e] [--no-qr]
+  opentiara mcp      [--launch-chrome] [--auto-connect] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel cloudflare] [--imessage-otp] [--require-e2e] [--no-qr]
+  opentiara harness  [--port 7743] [--launch-chrome] [--cdp-port 9222]
+  opentiara doctor   [--cdp-url http://127.0.0.1:9222] [--json]
   opentiara validate
   opentiara cdp-tabs [--cdp-url http://127.0.0.1:9222] [--auto-connect]
 `);
@@ -96,6 +105,8 @@ export async function bootHub({
   port = 7742,
   cdpUrl = "http://127.0.0.1:9222",
   autoConnect = process.env.OPENTIARA_CHROME_AUTOCONNECT === "1",
+  launchChrome = false,
+  chromeProfileDir = path.join(os.homedir(), ".opentiara-chrome-profile"),
   cdpProxyPort = process.env.OPENTIARA_CDP_PROXY_PORT ? Number(process.env.OPENTIARA_CDP_PROXY_PORT) : null,
   token = undefined,
   tunnel = null,
@@ -145,7 +156,25 @@ export async function bootHub({
   });
 
   const addr = await tiaraServer.start();
-  const cdpProbe = await chromeCdpNode.probe();
+  let cdpProbe = await chromeCdpNode.probe();
+  if (!cdpProbe.connected && launchChrome) {
+    let targetPort = 9222;
+    try {
+      const parsedPort = Number(new URL(chromeCdpNode.cdpUrl).port);
+      if (Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535) {
+        targetPort = parsedPort;
+      }
+    } catch {
+      // default 9222
+    }
+    try {
+      log(`Launching isolated loopback Chrome profile (${chromeProfileDir}) on 127.0.0.1:${targetPort}...`);
+      await launchIsolatedChrome({ port: targetPort, userDataDir: chromeProfileDir });
+      cdpProbe = await chromeCdpNode.probe();
+    } catch (err) {
+      log(`Chrome auto-launch skipped: ${err.message}`);
+    }
+  }
   const displayHost = addr.host.includes(":") ? `[${addr.host}]` : addr.host;
   const localBaseUrl = `http://${displayHost}:${addr.port}`;
   let tunnelHandle = null;
@@ -196,14 +225,16 @@ export async function bootHub({
   log("\nOpenTiara v0.4 Human Sidecar running (local-first, zero telemetry)\n");
   log(`  Pair Pocket Inbox : ${pairUrl}`);
   log(`  Local Control Hub : ${localBaseUrl}`);
+  log(`  Mobile Onboarding : Tier 1 (Default) Phone Browser PWA — zero app install needed`);
+  log(`                      Tier 2 (Optional) ntfy / Telegram push alerts | Tier 3 Android Companion APK`);
   if (publicUrl) {
     log(`  5G Tunnel Active  : ${publicUrl}`);
   } else if (addr.host === "127.0.0.1" || addr.host === "localhost") {
-    log(`  5G Phone Access   : npm start -- --tunnel cloudflare`);
+    log(`  5G Phone Access   : npx -y opentiara start --tunnel cloudflare`);
   }
   log(`  Blind OTP Webhook : POST ${pairBase}/api/otp/webhook`);
   log(
-    `  Chrome CDP Node   : ${cdpProbe.connected ? `Connected (${cdpProbe.tabs.length} tab(s) @ ${cdpUrl})` : `Not detected (${cdpUrl}) — Simulator ready`}`,
+    `  Chrome CDP Node   : ${cdpProbe.connected ? `Connected (${cdpProbe.tabs.length} tab(s) @ ${cdpProbe.cdpUrl})` : `Not detected (${cdpUrl}) — Simulator ready (or re-run with --launch-chrome)`}`,
   );
   if (imessageProvider) {
     log(`  iMessage OTP      : Active (macOS chat.db scoped reader)`);
@@ -218,7 +249,7 @@ export async function bootHub({
 
   if (showQr) {
     try {
-      log("\nScan with iPhone or Android camera to open Pocket Inbox:\n");
+      log("\nScan with your iPhone or Android camera to open Pocket Inbox PWA (zero app install needed):\n");
       log(renderTerminalQr(pairUrl));
     } catch {
       // Skip QR if payload exceeds version capacity
@@ -291,8 +322,18 @@ async function cmdHarness(opts) {
     server.listen(port, "127.0.0.1", resolve);
   });
   const addr = server.address();
-  console.log(`OpenTiara 2FA & Takeover Sandbox running at http://127.0.0.1:${addr.port}`);
-  console.log("Open this URL in Chrome (--remote-debugging-port=9222) for safe real-device tests.");
+  const sandboxUrl = `http://127.0.0.1:${addr.port}`;
+  console.log(`OpenTiara 2FA, Passkey/Turnstile & Takeover Sandbox running at ${sandboxUrl}`);
+
+  if (opts["launch-chrome"]) {
+    const cdpPort = Number(opts["cdp-port"] ?? 9222);
+    const launched = await launchIsolatedChrome({ port: cdpPort, url: sandboxUrl });
+    console.log(
+      `Isolated loopback Chrome launched (${launched.cdpUrl}, ready=${launched.ready}, profile=${launched.userDataDir}).`,
+    );
+  } else {
+    console.log("Tip: Re-run with --launch-chrome to open an isolated loopback Chrome automatically.");
+  }
 
   const shutdown = () => {
     server.closeAllConnections?.();
@@ -300,6 +341,95 @@ async function cmdHarness(opts) {
   };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
+}
+
+function hasCliBinary(binName) {
+  try {
+    const res = spawnSync(binName, ["--version"], { stdio: "ignore", timeout: 1500 });
+    return res.status === 0;
+  } catch {
+    return false;
+  }
+}
+
+async function cmdDoctor(opts) {
+  const cdpUrl = String(opts["cdp-url"] || process.env.OPENTIARA_CDP_URL || "http://127.0.0.1:9222");
+  const nodeMajor = Number(process.versions.node.split(".")[0]);
+  const chromeBinary = findLocalChromeBinary();
+  const activePort = discoverLocalChromeCdp();
+  const cdp = new ChromeCdpNode({ cdpUrl, autoConnect: true });
+  const cdpProbe = await cdp.probe();
+  const runningHub = await probeRunningHub(DEFAULT_RUNTIME_PATH);
+  const hasCloudflared = hasCliBinary("cloudflared");
+  const hasTailscale = hasCliBinary("tailscale");
+
+  const recommendations = [];
+  if (!cdpProbe.connected) {
+    recommendations.push(
+      "Chrome CDP not detected — run `npx -y opentiara harness --launch-chrome` or `npx -y opentiara start --launch-chrome` (no need to restart your main Chrome).",
+    );
+  }
+  if (!hasCloudflared && !hasTailscale) {
+    recommendations.push(
+      "Install `cloudflared` (or `tailscale`) to pair your phone browser PWA over 5G with zero open ports.",
+    );
+  }
+
+  const report = {
+    ok: nodeMajor >= 22,
+    openTiaraVersion: "0.4.0",
+    nodeVersion: process.version,
+    nodeSupported: nodeMajor >= 22,
+    chromeBinary,
+    cdp: {
+      connected: cdpProbe.connected,
+      cdpUrl: cdpProbe.cdpUrl,
+      discoveryMode: cdpProbe.discoveryMode || null,
+      tabCount: cdpProbe.tabs.length,
+    },
+    devToolsActivePort: activePort
+      ? { found: true, port: activePort.port, sourcePath: activePort.sourcePath }
+      : { found: false, port: null, sourcePath: null },
+    runningHub: {
+      running: Boolean(runningHub),
+      baseUrl: runningHub?.baseUrl || null,
+      publicUrl: runningHub?.publicUrl || null,
+    },
+    tunnels: {
+      cloudflared: hasCloudflared,
+      tailscale: hasTailscale,
+    },
+    recommendations,
+  };
+
+  if (opts.json) {
+    console.log(JSON.stringify(report, null, 2));
+    return;
+  }
+
+  console.log(`OpenTiara v${report.openTiaraVersion} Doctor\n`);
+  console.log(`  Node.js            : ${report.nodeVersion} (${report.nodeSupported ? "OK" : "Requires >= 22"})`);
+  console.log(`  Chrome Binary      : ${report.chromeBinary || "Not found (set OPENTIARA_CHROME_BIN)"}`);
+  console.log(
+    `  Chrome CDP         : ${report.cdp.connected ? `Connected (${report.cdp.tabCount} tab(s) @ ${report.cdp.cdpUrl}, mode=${report.cdp.discoveryMode || "http"})` : `Not connected (${cdpUrl})`}`,
+  );
+  console.log(
+    `  DevToolsActivePort : ${report.devToolsActivePort.found ? `Found (port ${report.devToolsActivePort.port})` : "Not found"}`,
+  );
+  console.log(
+    `  Running Hub        : ${report.runningHub.running ? `Active (${report.runningHub.baseUrl})` : "Stopped"}`,
+  );
+  console.log(
+    `  5G Tunnels         : cloudflared=${report.tunnels.cloudflared ? "yes" : "no"}, tailscale=${report.tunnels.tailscale ? "yes" : "no"}`,
+  );
+  if (report.recommendations.length > 0) {
+    console.log("\nRecommended next steps:");
+    for (const rec of report.recommendations) {
+      console.log(`  • ${rec}`);
+    }
+  } else {
+    console.log("\nAll checks look good — ready for zero-install Phone PWA pairing.");
+  }
 }
 
 async function cmdStart(opts) {
@@ -313,6 +443,7 @@ async function cmdStart(opts) {
     port,
     cdpUrl,
     autoConnect: Boolean(opts["auto-connect"] || process.env.OPENTIARA_CHROME_AUTOCONNECT === "1"),
+    launchChrome: Boolean(opts["launch-chrome"]),
     cdpProxyPort: opts["cdp-proxy-port"] !== undefined ? Number(opts["cdp-proxy-port"]) : null,
     token: typeof opts.token === "string" ? opts.token : undefined,
     tunnel: opts.tunnel === "cloudflare" ? "cloudflare" : null,
@@ -354,6 +485,7 @@ async function cmdMcp(opts) {
       port: requestedPort,
       cdpUrl,
       autoConnect: Boolean(opts["auto-connect"] || process.env.OPENTIARA_CHROME_AUTOCONNECT === "1"),
+      launchChrome: Boolean(opts["launch-chrome"]),
       tunnel: opts.tunnel === "cloudflare" ? "cloudflare" : null,
       imessageOtp: Boolean(opts["imessage-otp"] || process.env.OPENTIARA_IMESSAGE_OTP === "1"),
       persistRuntime: false,
@@ -442,6 +574,8 @@ async function main() {
       String(args["cdp-url"] || "http://127.0.0.1:9222"),
       Boolean(args["auto-connect"] || process.env.OPENTIARA_CHROME_AUTOCONNECT === "1"),
     );
+  } else if (command === "doctor" || command === "cdp-doctor") {
+    await cmdDoctor(args);
   } else if (command === "harness") {
     await cmdHarness(args);
   } else if (command === "mcp") {

@@ -1,6 +1,6 @@
 /**
  * Zero-dependency MCP stdio (newline-delimited JSON-RPC 2.0) bridge exposing
- * the Human Handoff Protocol (HHP v0.1) tools to Claude Code, Freefall,
+ * the Human Handoff Protocol (HHP v1.0) tools to Claude Code, browser-use,
  * DeskDive, OpenClaw, Cursor, and any MCP-compatible agent.
  *
  * CRITICAL: stdout is strictly reserved for JSON-RPC 2.0 messages.

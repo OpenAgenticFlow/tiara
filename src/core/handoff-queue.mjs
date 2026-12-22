@@ -20,7 +20,7 @@ const TERMINAL_STATUSES = new Set([
 
 /**
  * Layer 2 (tiara-core): Concurrent multi-agent Handoff Queue powering the
- * Human Handoff Protocol (HHP v0.1) across MCP stdio and HTTP callers.
+ * Human Handoff Protocol (HHP v1.0) across MCP stdio and HTTP callers.
  */
 export class HandoffQueue extends EventTarget {
   #tickets = new Map();

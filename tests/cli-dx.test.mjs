@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+  SimulatorNode,
+  buildIsolatedChromeArgs,
+  findLocalChromeBinary,
+} from "../src/nodes/index.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const CLI_PATH = path.resolve(__dirname, "../src/cli.mjs");
+
+test("findLocalChromeBinary resolves OS-specific binaries and respects OPENTIARA_CHROME_BIN", () => {
+  const custom = findLocalChromeBinary({
+    platform: "linux",
+    env: { OPENTIARA_CHROME_BIN: "/opt/custom/chrome" },
+    existsSync: (p) => p === "/opt/custom/chrome",
+  });
+  assert.equal(custom, "/opt/custom/chrome");
+
+  const mac = findLocalChromeBinary({
+    platform: "darwin",
+    env: {},
+    existsSync: (p) => p === "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  });
+  assert.equal(mac, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
+
+  const linux = findLocalChromeBinary({
+    platform: "linux",
+    env: {},
+    existsSync: (p) => p === "/usr/bin/chromium",
+  });
+  assert.equal(linux, "/usr/bin/chromium");
+
+  const win = findLocalChromeBinary({
+    platform: "win32",
+    env: { LOCALAPPDATA: "D:\\AppData\\Local" },
+    existsSync: (p) => p.endsWith("chrome.exe"),
+  });
+  assert.ok(win && win.endsWith("chrome.exe"));
+
+  const none = findLocalChromeBinary({
+    platform: "linux",
+    env: {},
+    existsSync: () => false,
+  });
+  assert.equal(none, null);
+});
+
+test("buildIsolatedChromeArgs strictly enforces loopback binding and valid CDP port", () => {
+  const args = buildIsolatedChromeArgs({
+    port: 9333,
+    userDataDir: "/tmp/opentiara-test-profile",
+    url: "http://127.0.0.1:7743",
+  });
+  assert.ok(args.includes("--remote-debugging-address=127.0.0.1"));
+  assert.ok(args.includes("--remote-debugging-port=9333"));
+  assert.ok(args.includes("--user-data-dir=/tmp/opentiara-test-profile"));
+  assert.equal(args[args.length - 1], "http://127.0.0.1:7743");
+
+  assert.throws(() => buildIsolatedChromeArgs({ port: 0 }), /Invalid Chrome CDP port/);
+  assert.throws(() => buildIsolatedChromeArgs({ port: 70000 }), /Invalid Chrome CDP port/);
+  assert.throws(() => buildIsolatedChromeArgs({ port: 9222, userDataDir: "" }), /userDataDir is required/);
+});
+
+test("opentiara doctor --json returns structured diagnostics without leaking secrets", () => {
+  const res = spawnSync(process.execPath, [CLI_PATH, "doctor", "--cdp-url", "http://127.0.0.1:19228", "--json"], {
+    encoding: "utf8",
+    env: { ...process.env, OPENTIARA_RUNTIME_PATH: "/nonexistent/opentiara-runtime.json" },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.ok, true);
+  assert.equal(report.openTiaraVersion, "0.4.0");
+  assert.equal(typeof report.cdp.connected, "boolean");
+  assert.equal(typeof report.tunnels.cloudflared, "boolean");
+  assert.equal(typeof report.tunnels.tailscale, "boolean");
+  assert.equal(report.runningHub.running, false);
+  assert.equal("token" in report.runningHub, false);
+  assert.ok(Array.isArray(report.recommendations));
+});
+
+test("SimulatorNode renders and handles clicks for passkey_turnstile scene", async () => {
+  const sim = new SimulatorNode();
+  const svgUri = sim.renderViewportDataUri({
+    scene: "passkey_turnstile",
+    status: "TAKEOVER",
+    stepTitle: "Complete Turnstile / Passkey",
+  });
+  assert.ok(svgUri.startsWith("data:image/svg+xml;base64,"));
+  const decoded = Buffer.from(svgUri.slice("data:image/svg+xml;base64,".length), "base64").toString("utf8");
+  assert.ok(decoded.includes("Turnstile"));
+  assert.ok(decoded.includes("Passkey"));
+
+  const click = await sim.clickAt({ x: 0.25, y: 0.6, scene: "passkey_turnstile" });
+  assert.equal(click.clicked, true);
+  assert.ok(click.label.includes("Turnstile"));
+});
