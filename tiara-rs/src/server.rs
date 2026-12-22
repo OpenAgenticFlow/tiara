@@ -721,7 +721,22 @@ fn handle_connection(
                         Err(err) => return send_vault_error(&mut stream, &err),
                     };
                     let kind = body.get("type").and_then(|v| v.as_str()).unwrap_or("click");
-                    if let Some(ws_url) = str_field(&body, "wsUrl", "ws_url") {
+                    let Some(existing_ticket) = store.get_ticket(ticket_id) else {
+                        return send_json(&mut stream, 404, &json!({ "error": "Handoff ticket not found" }), None);
+                    };
+                    if let Some(caller_ws) = str_field(&body, "wsUrl", "ws_url") {
+                        if existing_ticket.tab_ws_url.as_deref() != Some(caller_ws) {
+                            return send_vault_error(
+                                &mut stream,
+                                &VaultError::new(
+                                    "TAKEOVER_TARGET_MISMATCH",
+                                    403,
+                                    "Takeover CDP target is pinned to the ticket's server-resolved tab.",
+                                ),
+                            );
+                        }
+                    }
+                    if let Some(ws_url) = existing_ticket.tab_ws_url.as_deref() {
                         let client = match crate::cdp::RustCdpClient::new(&store.cdp_url, false) {
                             Ok(c) => c,
                             Err(err) => return send_vault_error(&mut stream, &err),
@@ -851,12 +866,12 @@ fn is_https_headers(headers: &HashMap<String, String>) -> bool {
 
 fn build_session_cookie(session_token: &str, headers: &HashMap<String, String>) -> String {
     let secure = if is_https_headers(headers) { "; Secure" } else { "" };
-    format!("tiara_session={session_token}; HttpOnly; SameSite=Lax; Path=/{secure}")
+    format!("tiara_session={session_token}; HttpOnly; SameSite=Strict; Path=/{secure}")
 }
 
 fn build_clear_cookie(headers: &HashMap<String, String>) -> String {
     let secure = if is_https_headers(headers) { "; Secure" } else { "" };
-    format!("tiara_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0{secure}")
+    format!("tiara_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{secure}")
 }
 
 fn check_cookie_csrf(headers: &HashMap<String, String>) -> Result<(), VaultError> {
@@ -869,6 +884,11 @@ fn check_cookie_csrf(headers: &HashMap<String, String>) -> Result<(), VaultError
             ));
         }
     }
+    let has_csrf_header = headers
+        .get("x-tiara-csrf")
+        .map(|v| v.trim() == "1")
+        .unwrap_or(false);
+    let mut has_valid_origin = false;
     if let Some(origin) = headers.get("origin") {
         let trimmed = origin.trim();
         if !trimmed.is_empty() {
@@ -885,7 +905,15 @@ fn check_cookie_csrf(headers: &HashMap<String, String>) -> Result<(), VaultError
                     format!("Cross-origin cookie mutation blocked ({origin_host} != {req_host})."),
                 ));
             }
+            has_valid_origin = true;
         }
+    }
+    if !has_csrf_header && !has_valid_origin {
+        return Err(VaultError::new(
+            "CSRF_HEADER_REQUIRED",
+            403,
+            "Cookie-authenticated mutation requires X-Tiara-Csrf: 1 or a verified same-origin Origin header.",
+        ));
     }
     Ok(())
 }
@@ -974,6 +1002,7 @@ fn send_json_with_extra_header(
          X-Frame-Options: DENY\r\n\
          Referrer-Policy: no-referrer\r\n\
          Cache-Control: no-store\r\n\
+         Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'\r\n\
          {extra_line}\r\n",
         body.len()
     );

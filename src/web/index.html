@@ -882,7 +882,12 @@ npx -y opentiara doctor</pre>
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function isSafeViewportUri(uri) {
+      return typeof uri === "string" && /^data:image\/(?:jpeg|png|webp|svg\+xml);(?:base64|charset=utf-8),/i.test(uri);
     }
 
     function getHashTicketId() {
@@ -906,11 +911,87 @@ npx -y opentiara doctor</pre>
       btn.addEventListener("click", () => switchView(btn.dataset.view));
     }
 
+    function b64uEncode(bytes) {
+      let bin = "";
+      const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      for (let i = 0; i < arr.length; i += 1) bin += String.fromCharCode(arr[i]);
+      return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    }
+    function b64uDecode(str) {
+      const norm = String(str).replace(/-/g, "+").replace(/_/g, "/");
+      const pad = norm.length % 4 === 0 ? "" : "=".repeat(4 - (norm.length % 4));
+      const bin = atob(norm + pad);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    async function encryptE2eEnvelope(method, pathname, payloadObj) {
+      const hubPubBytes = b64uDecode(state.e2e.pub);
+      const hubKey = await window.crypto.subtle.importKey(
+        "raw",
+        hubPubBytes,
+        { name: "ECDH", namedCurve: "P-256" },
+        false,
+        [],
+      );
+      const ephem = await window.crypto.subtle.generateKey(
+        { name: "ECDH", namedCurve: "P-256" },
+        true,
+        ["deriveBits"],
+      );
+      const ephemPubRaw = new Uint8Array(await window.crypto.subtle.exportKey("raw", ephem.publicKey));
+      const sharedBits = await window.crypto.subtle.deriveBits({ name: "ECDH", public: hubKey }, ephem.privateKey, 256);
+      const hkdfKey = await window.crypto.subtle.importKey("raw", sharedBits, "HKDF", false, ["deriveKey"]);
+      const salt = window.crypto.getRandomValues(new Uint8Array(16));
+      const iv = window.crypto.getRandomValues(new Uint8Array(12));
+      const ts = Date.now();
+      const aesKey = await window.crypto.subtle.deriveKey(
+        { name: "HKDF", hash: "SHA-256", salt, info: new TextEncoder().encode("tiara-e2e-v1:aes-256-gcm") },
+        hkdfKey,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt"],
+      );
+      const aad = new TextEncoder().encode(`tiara-e2e-v1|${String(method).toUpperCase()}|${pathname}|${ts}`);
+      const pt = new TextEncoder().encode(JSON.stringify(payloadObj ?? {}));
+      const sealed = new Uint8Array(await window.crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad, tagLength: 128 }, aesKey, pt));
+      const ct = sealed.slice(0, sealed.length - 16);
+      const tag = sealed.slice(sealed.length - 16);
+      return {
+        v: "tiara-e2e-v1",
+        kid: state.e2e.keyId,
+        epk: b64uEncode(ephemPubRaw),
+        salt: b64uEncode(salt),
+        iv: b64uEncode(iv),
+        ts,
+        ct: b64uEncode(ct),
+        tag: b64uEncode(tag),
+      };
+    }
+
     async function api(url, opts = {}) {
-      const res = await fetch(url, {
-        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
-        ...opts,
-      });
+      const method = String(opts.method || "GET").toUpperCase();
+      const headers = { "Content-Type": "application/json", "X-Tiara-Csrf": "1", ...(opts.headers || {}) };
+      let body = opts.body;
+      if (
+        method !== "GET" &&
+        method !== "HEAD" &&
+        state.e2e?.requireE2e &&
+        state.e2e?.pub &&
+        window.crypto?.subtle &&
+        typeof body === "string"
+      ) {
+        try {
+          const parsedUrl = new URL(url, window.location.origin);
+          const env = await encryptE2eEnvelope(method, parsedUrl.pathname, body ? JSON.parse(body) : {});
+          body = JSON.stringify(env);
+          headers["Content-Type"] = "application/vnd.tiara.e2e+json";
+        } catch {
+          // Fall back to standard JSON if encryption setup fails
+        }
+      }
+      const res = await fetch(url, { ...opts, method, headers, body });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       return data;
@@ -1236,7 +1317,7 @@ npx -y opentiara doctor</pre>
               ${ticket.boundParams ? Object.entries(ticket.boundParams).slice(0, 4).map(([k, v]) => `<div class="kv-row"><span class="kv-label">🔒 ${escapeHtml(k)}</span><span class="kv-value">${escapeHtml(typeof v === "object" ? JSON.stringify(v) : String(v))}</span></div>`).join("") : ""}
               ${ticket.boundParams && ticket.approvalDigest ? `<div class="kv-row"><span class="kv-label">Binding</span><span class="kv-value emerald">${escapeHtml(String(ticket.approvalDigest).slice(0, 22))}…</span></div>` : ""}
             </div>
-            ${ticket.viewport ? `<div class="viewport-stage" style="min-height:0;max-height:170px;"><img src="${ticket.viewport}" alt="Approval preview" /></div>` : ""}
+            ${isSafeViewportUri(ticket.viewport) ? `<div class="viewport-stage" style="min-height:0;max-height:170px;"><img src="${escapeHtml(ticket.viewport)}" alt="Approval preview" /></div>` : ""}
             <div class="action-bar">
               <button class="btn btn-primary" data-h-approve="${ticket.id}" type="button" style="flex:1;">Approve &amp; Continue</button>
               <button class="btn btn-danger" data-h-reject="${ticket.id}" type="button">Reject</button>
@@ -1249,7 +1330,7 @@ npx -y opentiara doctor</pre>
             </div>
             <h3 class="ticket-title">${escapeHtml(humanizeTicketSummary(ticket))}</h3>
             <p style="margin:0;font-size:12px;color:var(--muted);">Tap directly on the live Chrome mirror below, type if needed, then tap <strong>Hand Back to Agent</strong>.</p>
-            ${ticket.viewport ? `<div class="viewport-stage takeover-active" style="min-height:0;"><img data-h-viewport="${ticket.id}" src="${ticket.viewport}" alt="Live Takeover Mirror" /></div>` : ""}
+            ${isSafeViewportUri(ticket.viewport) ? `<div class="viewport-stage takeover-active" style="min-height:0;"><img data-h-viewport="${escapeHtml(ticket.id)}" src="${escapeHtml(ticket.viewport)}" alt="Live Takeover Mirror" /></div>` : ""}
             <div class="action-bar">
               <input class="text-input" id="type-${ticket.id}" type="text" placeholder="Type text to focused input..." />
               <button class="btn btn-sm btn-primary" data-h-type="${ticket.id}" type="button">Type</button>

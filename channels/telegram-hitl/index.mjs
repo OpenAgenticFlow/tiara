@@ -93,9 +93,11 @@ function formatTelegramAlert(ticket) {
 export function createTelegramChannel({
   botToken,
   allowedChatId,
+  allowedUserIds = null,
   apiBaseUrl = "https://api.telegram.org",
   publicUrl = null,
   callbackSecret = null,
+  callbackTtlSec = 900,
   pollTimeoutSec = 25,
   fetchFn = fetch,
   handoffQueue = null,
@@ -115,6 +117,16 @@ export function createTelegramChannel({
       code: "INVALID_TELEGRAM_CHAT_ID",
       statusCode: 400,
     });
+  }
+  const allowedUsersSet =
+    Array.isArray(allowedUserIds) && allowedUserIds.length > 0
+      ? new Set(allowedUserIds.map((u) => String(u).trim()).filter(Boolean))
+      : null;
+
+  function isActorAllowed(fromObj) {
+    if (!allowedUsersSet) return true;
+    const uid = String(fromObj?.id ?? "").trim();
+    return Boolean(uid && allowedUsersSet.has(uid));
   }
 
   const safeApiBaseUrl = assertSafeApiUrl(apiBaseUrl, "Telegram apiBaseUrl");
@@ -148,21 +160,23 @@ export function createTelegramChannel({
     }
   }
 
-  function signShortToken(op, key) {
-    return crypto.createHmac("sha256", hmacKey).update(`${op}:${key}`, "utf8").digest("hex").slice(0, 16);
+  function signShortToken(op, key, tsPart = "") {
+    const msg = tsPart ? `${op}:${key}:${tsPart}` : `${op}:${key}`;
+    return crypto.createHmac("sha256", hmacKey).update(msg, "utf8").digest("hex").slice(0, 16);
   }
 
   function buildCallbackData(op, ticketId) {
     const idStr = String(ticketId);
-    // Format: "<op>:<key>:<16-hex-hmac>" => overhead is 1 + 1 + 1 + 16 = 19 bytes.
-    const maxKeyBytes = MAX_CALLBACK_DATA_BYTES - 19;
+    const tsPart = Math.floor(Date.now() / 1000).toString(36);
+    // Format: "<op>:<key>:<ts36>:<16-hex-hmac>" => overhead = 1 + 1 + 1 + tsPart.length + 1 + 16
+    const maxKeyBytes = MAX_CALLBACK_DATA_BYTES - (20 + tsPart.length);
     let key = idStr;
     if (Buffer.byteLength(idStr, "utf8") > maxKeyBytes) {
       key = crypto.createHash("sha256").update(idStr, "utf8").digest("hex").slice(0, 12);
     }
     rememberShortKey(key, idStr);
-    const sig16 = signShortToken(op, key);
-    const data = `${op}:${key}:${sig16}`;
+    const sig16 = signShortToken(op, key, tsPart);
+    const data = `${op}:${key}:${tsPart}:${sig16}`;
     if (Buffer.byteLength(data, "utf8") > MAX_CALLBACK_DATA_BYTES) {
       throw new Error("Telegram callback_data exceeded 64-byte limit.");
     }
@@ -174,12 +188,21 @@ export function createTelegramChannel({
     const firstColon = rawData.indexOf(":");
     const lastColon = rawData.lastIndexOf(":");
     if (firstColon <= 0 || lastColon <= firstColon + 1) return null;
+    const secondLastColon = rawData.lastIndexOf(":", lastColon - 1);
+    if (secondLastColon <= firstColon + 1) return null;
     const op = rawData.slice(0, firstColon);
-    const key = rawData.slice(firstColon + 1, lastColon);
+    const key = rawData.slice(firstColon + 1, secondLastColon);
+    const tsPart = rawData.slice(secondLastColon + 1, lastColon);
     const sig = rawData.slice(lastColon + 1);
-    if (!["a", "r"].includes(op) || !key || !sig) return null;
+    if (!["a", "r"].includes(op) || !key || !tsPart || !sig) return null;
 
-    const expected = signShortToken(op, key);
+    const issuedSec = Number.parseInt(tsPart, 36);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!Number.isFinite(issuedSec) || Math.abs(nowSec - issuedSec) > Math.max(30, Number(callbackTtlSec) || 900)) {
+      return null;
+    }
+
+    const expected = signShortToken(op, key, tsPart);
     const sigBuf = Buffer.from(sig, "utf8");
     const expBuf = Buffer.from(expected, "utf8");
     if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
@@ -258,6 +281,9 @@ export function createTelegramChannel({
       if (incomingChatId !== cleanChatId) {
         return { ok: false, ignored: true, reason: "UNAUTHORIZED_CHAT" };
       }
+      if (!isActorAllowed(cq.from)) {
+        return { ok: false, ignored: true, reason: "UNAUTHORIZED_USER" };
+      }
 
       const parsed = parseAndVerifyCallbackData(cq.data);
       if (!parsed) {
@@ -303,6 +329,9 @@ export function createTelegramChannel({
       const incomingChatId = String(msg.chat?.id ?? "");
       if (incomingChatId !== cleanChatId) {
         return { ok: false, ignored: true, reason: "UNAUTHORIZED_CHAT" };
+      }
+      if (!isActorAllowed(msg.from)) {
+        return { ok: false, ignored: true, reason: "UNAUTHORIZED_USER" };
       }
 
       const text = String(msg.text || "").trim();

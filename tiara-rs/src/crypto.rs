@@ -14,7 +14,7 @@ use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use zeroize::Zeroizing;
@@ -340,10 +340,35 @@ struct RegisteredDevice {
     verifying_key: VerifyingKey,
 }
 
+#[derive(Default)]
+struct BoundedNonceCache {
+    order: VecDeque<String>,
+    set: HashSet<String>,
+}
+
+impl BoundedNonceCache {
+    fn contains(&self, nonce: &str) -> bool {
+        self.set.contains(nonce)
+    }
+
+    fn insert(&mut self, nonce: String) {
+        if self.set.contains(&nonce) {
+            return;
+        }
+        if self.order.len() >= MAX_REPLAY_ENTRIES {
+            if let Some(oldest) = self.order.pop_front() {
+                self.set.remove(&oldest);
+            }
+        }
+        self.order.push_back(nonce.clone());
+        self.set.insert(nonce);
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct DeviceKeyRegistry {
     devices: Arc<Mutex<HashMap<String, RegisteredDevice>>>,
-    consumed_nonces: Arc<Mutex<HashSet<String>>>,
+    consumed_nonces: Arc<Mutex<BoundedNonceCache>>,
 }
 
 pub fn build_approval_signing_payload(
@@ -475,9 +500,6 @@ impl DeviceKeyRegistry {
 
         {
             let mut nonces = self.consumed_nonces.lock().unwrap();
-            if nonces.len() >= 4096 {
-                nonces.clear();
-            }
             nonces.insert(expected_nonce.to_string());
         }
 

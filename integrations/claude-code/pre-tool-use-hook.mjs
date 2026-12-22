@@ -17,7 +17,7 @@ import path from "node:path";
 import { requiresHumanApproval } from "../../src/guard/index.mjs";
 
 const DESTRUCTIVE_CLI_PATTERNS = [
-  /\brm\s+-[a-zA-Z]*[rf][a-zA-Z]*\b/i,
+  /\brm\s+(?:-[a-zA-Z]*[rf][a-zA-Z]*|--recursive\b|--force\b)/i,
   /\bgit\s+push\b[^\n]*(?:--force\b|-f\b|--force-with-lease\b)/i,
   /\bgit\s+reset\s+--hard\b/i,
   /\bgit\s+clean\s+-[a-zA-Z]*f/i,
@@ -26,8 +26,17 @@ const DESTRUCTIVE_CLI_PATTERNS = [
   /\bdrop\s+(?:table|database|schema)\b/i,
   /\btruncate\s+table\b/i,
   /\bmkfs\b|\bdd\s+if=/i,
-  /\bchmod\s+-R\s+777\b/i,
+  /\bchmod\s+(?:-R|--recursive)\s+777\b/i,
 ];
+
+function normalizeShellCommand(rawCommand) {
+  return String(rawCommand || "")
+    .replace(/(?:^|[;&|]\s*)(?:sudo\s+)?(?:\/[A-Za-z0-9._-]+)+\/([A-Za-z0-9._-]+)/g, (m, bin) =>
+      m.replace(/(?:\/[A-Za-z0-9._-]+)+\//, ""),
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 function readStdin() {
   return new Promise((resolve, reject) => {
@@ -69,10 +78,11 @@ export function inspectClaudeToolCall(event) {
   const toolName = String(event?.tool_name || event?.toolName || "");
   const input = event?.tool_input || event?.toolInput || {};
   const command = typeof input.command === "string" ? input.command : "";
-  const serialized = `${toolName} ${command} ${JSON.stringify(input)}`;
+  const normalizedCommand = normalizeShellCommand(command);
+  const serialized = `${toolName} ${normalizedCommand} ${JSON.stringify(input)}`;
 
   for (const rx of DESTRUCTIVE_CLI_PATTERNS) {
-    if (rx.test(command || serialized)) {
+    if (rx.test(normalizedCommand || serialized)) {
       return {
         requiresApproval: true,
         action: toolName.toLowerCase() === "bash" ? "destructive_shell_command" : toolName || "destructive_tool",
@@ -107,7 +117,8 @@ async function main() {
   try {
     event = JSON.parse(raw);
   } catch {
-    process.exit(0);
+    console.error("[opentiara-hook] BLOCKED (fail-closed): Malformed JSON tool payload on stdin.");
+    process.exit(2);
   }
 
   const check = inspectClaudeToolCall(event);

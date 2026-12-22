@@ -6,6 +6,10 @@
  * CRITICAL: stdout is strictly reserved for JSON-RPC 2.0 messages.
  */
 
+import { StringDecoder } from "node:string_decoder";
+
+const MAX_STDIO_LINE_BYTES = 1024 * 1024;
+
 export const MCP_TOOLS = Object.freeze([
   {
     name: "tiara_request_blind_otp",
@@ -296,6 +300,7 @@ export function createMcpBridge({
 
   let buffer = "";
   let stopped = false;
+  const decoder = new StringDecoder("utf8");
 
   function send(msg) {
     if (stopped || output.writableEnded) return;
@@ -308,12 +313,29 @@ export function createMcpBridge({
   }
 
   function onData(chunk) {
-    buffer += chunk.toString("utf8");
+    buffer += Buffer.isBuffer(chunk) ? decoder.write(chunk) : String(chunk ?? "");
+    if (Buffer.byteLength(buffer, "utf8") > MAX_STDIO_LINE_BYTES && !buffer.includes("\n")) {
+      buffer = "";
+      send({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32600, message: "Invalid Request: line exceeds 1 MB cap" },
+      });
+      return;
+    }
     let nlIdx;
     while ((nlIdx = buffer.indexOf("\n")) !== -1) {
       const line = buffer.slice(0, nlIdx).trim();
       buffer = buffer.slice(nlIdx + 1);
       if (!line) continue;
+      if (Buffer.byteLength(line, "utf8") > MAX_STDIO_LINE_BYTES) {
+        send({
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -32600, message: "Invalid Request: line exceeds 1 MB cap" },
+        });
+        continue;
+      }
       let parsed;
       try {
         parsed = JSON.parse(line);
