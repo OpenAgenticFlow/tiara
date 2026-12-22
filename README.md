@@ -70,7 +70,7 @@ You do **not** need to install an app to start:
 | :---: | :--- | :--- | :--- |
 | **1 (Default)** | **Phone Browser PWA** | Scan terminal QR in iPhone Safari or Android Chrome | **Zero app install** — 5s Live Touch Takeover, 1-tap `PAUSED_FOR_HUMAN` approvals, AutoFill Blind OTP |
 | **2 (Optional)** | **`ntfy` / Telegram** | Set `OPENTIARA_NTFY_TOPIC` or `OPENTIARA_TELEGRAM_BOT_TOKEN` | Lock-screen push alerts + HMAC-signed remote Approve/Reject |
-| **3 (Power User)** | **Android Companion APK** | Optional APK from [GitHub Releases](https://github.com/openkeep/opentiara/releases) | Background `RECEIVE_SMS` / `NotificationListener` auto-relay & Android Keystore ECDSA (`hw=true`) signing |
+| **3 (Power User)** | **Android APK / iOS Shortcuts & SwiftUI** | Optional [`mobile/android/`](mobile/android/) or [`mobile/ios/`](mobile/ios/) | Background Blind-OTP relay, Dynamic Island Live Activities & hardware-signed approvals |
 
 Full setup guide: [`docs/MOBILE_ONBOARDING.md`](docs/MOBILE_ONBOARDING.md).
 

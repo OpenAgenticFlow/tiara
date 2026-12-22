@@ -55,3 +55,6 @@ screenshots/
 *.swo
 *~
 tmp/
+
+# Swift Package Manager build artifacts
+mobile/ios/.build/
