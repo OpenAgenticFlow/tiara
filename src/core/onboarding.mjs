@@ -655,28 +655,223 @@ export function uninstallClaudeCodeShield({ homeDir = os.homedir(), dryRun = fal
   return { removed: true, dryRun: Boolean(dryRun), settingsPath };
 }
 
+function getJsonAgentTargets({ homeDir = os.homedir(), platform = process.platform, env = process.env } = {}) {
+  const paths = resolveAgentPaths({ homeDir, platform, env });
+  return [
+    { id: "claude-code", configPath: paths.claudeCodeConfig, rootKey: "mcpServers" },
+    { id: "claude-desktop", configPath: paths.claudeDesktopConfig, rootKey: "mcpServers" },
+    { id: "cursor", configPath: paths.cursorConfig, rootKey: "mcpServers" },
+    { id: "vscode", configPath: paths.vscodeConfig, rootKey: "servers" },
+    { id: "windsurf", configPath: paths.windsurfConfig, rootKey: "mcpServers" },
+    { id: "cline", configPath: paths.clineConfig, rootKey: "mcpServers" },
+    { id: "gemini-cli", configPath: paths.geminiConfig, rootKey: "mcpServers" },
+    { id: "antigravity", configPath: paths.antigravityConfig, rootKey: "mcpServers" },
+    { id: "openclaw", configPath: paths.openclawConfig, rootKey: "mcpServers" },
+  ];
+}
+
+function isWrappedByOpenTiaraProxy(entry) {
+  if (!entry || typeof entry !== "object" || !Array.isArray(entry.args)) return false;
+  const args = entry.args.map((a) => String(a));
+  const opentiaraIdx = args.indexOf("opentiara");
+  const proxyIdx = args.indexOf("proxy");
+  const dashDashIdx = args.indexOf("--");
+  return opentiaraIdx >= 0 && proxyIdx > opentiaraIdx && dashDashIdx > proxyIdx && dashDashIdx < args.length - 1;
+}
+
 /**
- * Checks whether the OpenTiara firewall shield is currently installed in Claude Code.
+ * Wraps third-party stdio MCP server entries across detected JSON agent configs
+ * with `npx -y opentiara proxy --server-name <name> -- <origCmd> [origArgs...]`
+ * so every MCP `tools/call` and upstream `tools/list` passes through the firewall.
  */
-export function getShieldStatus({ homeDir = os.homedir() } = {}) {
-  const settingsPath = resolveClaudeSettingsPath(homeDir);
-  if (!fs.existsSync(settingsPath)) {
-    return { claudeCode: { installed: false, settingsPath, matcher: null } };
+export function wrapAgentMcpConfigs({
+  agentIds = null,
+  homeDir = os.homedir(),
+  platform = process.platform,
+  env = process.env,
+  dryRun = false,
+} = {}) {
+  const allowedSet = Array.isArray(agentIds) && agentIds.length > 0 ? new Set(agentIds) : null;
+  const targets = getJsonAgentTargets({ homeDir, platform, env }).filter(
+    (t) => !allowedSet || allowedSet.has(t.id),
+  );
+
+  const wrapped = [];
+  const skipped = [];
+  let agentsUpdated = 0;
+
+  for (const target of targets) {
+    if (!fs.existsSync(target.configPath)) continue;
+    let data;
+    try {
+      const raw = fs.readFileSync(target.configPath, "utf8");
+      if (!raw.trim()) continue;
+      data = JSON.parse(raw);
+    } catch (err) {
+      skipped.push({ agentId: target.id, configPath: target.configPath, reason: `parse_error:${err.message}` });
+      continue;
+    }
+
+    const bucket = data?.[target.rootKey];
+    if (!bucket || typeof bucket !== "object" || Array.isArray(bucket)) continue;
+
+    let modified = false;
+    for (const [serverName, entry] of Object.entries(bucket)) {
+      if (serverName === "opentiara") {
+        skipped.push({ agentId: target.id, serverName, reason: "self" });
+        continue;
+      }
+      if (!entry || typeof entry !== "object" || typeof entry.command !== "string" || !entry.command.trim()) {
+        skipped.push({ agentId: target.id, serverName, reason: "non_stdio" });
+        continue;
+      }
+      if (isWrappedByOpenTiaraProxy(entry)) {
+        skipped.push({ agentId: target.id, serverName, reason: "already_wrapped" });
+        continue;
+      }
+
+      const origArgs = Array.isArray(entry.args) ? entry.args : [];
+      bucket[serverName] = {
+        ...entry,
+        command: "npx",
+        args: ["-y", "opentiara", "proxy", "--server-name", serverName, "--", entry.command, ...origArgs],
+      };
+      wrapped.push({ agentId: target.id, configPath: target.configPath, serverName });
+      modified = true;
+    }
+
+    if (modified) {
+      agentsUpdated += 1;
+      if (!dryRun) {
+        const backupPath = `${target.configPath}.bak`;
+        fs.copyFileSync(target.configPath, backupPath);
+        try {
+          fs.chmodSync(backupPath, 0o600);
+        } catch {
+          // ignore chmod on Windows
+        }
+        fs.writeFileSync(target.configPath, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
+      }
+    }
   }
-  try {
-    const data = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
-    const existingPre = Array.isArray(data?.hooks?.PreToolUse) ? data.hooks.PreToolUse : [];
-    const entry = existingPre.find(isOpenTiaraHookEntry);
-    return {
-      claudeCode: {
+
+  return { agentsUpdated, dryRun: Boolean(dryRun), wrapped, skipped };
+}
+
+/**
+ * Unwraps MCP server entries previously wrapped with `opentiara proxy -- <origCmd> [origArgs...]`.
+ */
+export function unwrapAgentMcpConfigs({
+  agentIds = null,
+  homeDir = os.homedir(),
+  platform = process.platform,
+  env = process.env,
+  dryRun = false,
+} = {}) {
+  const allowedSet = Array.isArray(agentIds) && agentIds.length > 0 ? new Set(agentIds) : null;
+  const targets = getJsonAgentTargets({ homeDir, platform, env }).filter(
+    (t) => !allowedSet || allowedSet.has(t.id),
+  );
+
+  const unwrapped = [];
+  let agentsUpdated = 0;
+
+  for (const target of targets) {
+    if (!fs.existsSync(target.configPath)) continue;
+    let data;
+    try {
+      const raw = fs.readFileSync(target.configPath, "utf8");
+      if (!raw.trim()) continue;
+      data = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+
+    const bucket = data?.[target.rootKey];
+    if (!bucket || typeof bucket !== "object" || Array.isArray(bucket)) continue;
+
+    let modified = false;
+    for (const [serverName, entry] of Object.entries(bucket)) {
+      if (!isWrappedByOpenTiaraProxy(entry)) continue;
+      const args = entry.args.map((a) => String(a));
+      const dashDashIdx = args.indexOf("--");
+      const origCmd = args[dashDashIdx + 1];
+      const origArgs = entry.args.slice(dashDashIdx + 2);
+      bucket[serverName] = {
+        ...entry,
+        command: origCmd,
+        args: origArgs,
+      };
+      unwrapped.push({ agentId: target.id, configPath: target.configPath, serverName });
+      modified = true;
+    }
+
+    if (modified) {
+      agentsUpdated += 1;
+      if (!dryRun) {
+        const backupPath = `${target.configPath}.bak`;
+        fs.copyFileSync(target.configPath, backupPath);
+        try {
+          fs.chmodSync(backupPath, 0o600);
+        } catch {
+          // ignore chmod on Windows
+        }
+        fs.writeFileSync(target.configPath, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
+      }
+    }
+  }
+
+  return { agentsUpdated, dryRun: Boolean(dryRun), unwrapped };
+}
+
+/**
+ * Checks whether the OpenTiara firewall shield is currently installed in Claude Code
+ * and counts third-party MCP servers wrapped with `opentiara proxy`.
+ */
+export function getShieldStatus({
+  homeDir = os.homedir(),
+  platform = process.platform,
+  env = process.env,
+} = {}) {
+  const settingsPath = resolveClaudeSettingsPath(homeDir);
+  let claudeCode = { installed: false, settingsPath, matcher: null };
+  if (fs.existsSync(settingsPath)) {
+    try {
+      const data = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
+      const existingPre = Array.isArray(data?.hooks?.PreToolUse) ? data.hooks.PreToolUse : [];
+      const entry = existingPre.find(isOpenTiaraHookEntry);
+      claudeCode = {
         installed: Boolean(entry),
         settingsPath,
         matcher: entry?.matcher || null,
-      },
-    };
-  } catch {
-    return { claudeCode: { installed: false, settingsPath, matcher: null } };
+      };
+    } catch {
+      // ignore parse failure
+    }
   }
+
+  const wrappedServers = [];
+  for (const target of getJsonAgentTargets({ homeDir, platform, env })) {
+    if (!fs.existsSync(target.configPath)) continue;
+    try {
+      const data = JSON.parse(fs.readFileSync(target.configPath, "utf8"));
+      const bucket = data?.[target.rootKey];
+      if (!bucket || typeof bucket !== "object") continue;
+      for (const [serverName, entry] of Object.entries(bucket)) {
+        if (isWrappedByOpenTiaraProxy(entry)) {
+          wrappedServers.push({ agentId: target.id, serverName, configPath: target.configPath });
+        }
+      }
+    } catch {
+      // ignore unreadable configs
+    }
+  }
+
+  return {
+    claudeCode,
+    wrappedMcpCount: wrappedServers.length,
+    wrappedServers,
+  };
 }
 
 /**

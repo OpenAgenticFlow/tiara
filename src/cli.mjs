@@ -34,6 +34,8 @@ import {
   installClaudeCodeShield,
   openInDefaultBrowser,
   uninstallClaudeCodeShield,
+  unwrapAgentMcpConfigs,
+  wrapAgentMcpConfigs,
 } from "./core/onboarding.mjs";
 import { formatScanReport, scanSkillsAndMcp } from "./firewall/scanner.mjs";
 import { runFirewallDemo } from "./firewall/demo.mjs";
@@ -44,6 +46,7 @@ import {
   evaluateApprovalPolicy,
   parsePolicyFile,
   parsePolicyObject,
+  updatePolicyFirewall,
 } from "./core/policy.mjs";
 import { SpendingLedger } from "./core/spending-ledger.mjs";
 import {
@@ -113,7 +116,8 @@ function printHelp() {
 
 Usage:
   opentiara          (30-second interactive setup wizard in a terminal)
-  opentiara shield   [status|uninstall] [--dry-run] [--json]
+  opentiara shield   [status|uninstall] [--wrap-mcp|--unwrap-mcp] [--mode smart|strict|audit] [--agent <id>] [--dry-run] [--json]
+  opentiara allow    <path|domain|tool> <value> | --remove <kind> <value> | --list [--policy <file>] [--json]
   opentiara scan     [path...] [--no-defaults] [--json]
   opentiara watch    [--hub-url http://127.0.0.1:7742] [--token <TOKEN>] [--no-color]
   opentiara demo     [firewall] [--fast] [--json]
@@ -1931,6 +1935,7 @@ async function cmdProxy(rawArgv) {
 function cmdShield(opts) {
   const action = String(opts._[1] || "install").toLowerCase();
   const dryRun = Boolean(opts["dry-run"]);
+  const agentIds = opts.agent ? [String(opts.agent)] : null;
   const hookScriptPath = path.join(REPO_ROOT, "integrations", "claude-code", "pre-tool-use-hook.mjs");
   const openclawPluginPath = path.join(REPO_ROOT, "integrations", "openclaw", "opentiara-firewall-plugin.mjs");
 
@@ -1944,14 +1949,16 @@ function cmdShield(opts) {
     console.log(
       `Claude Code PreToolUse Shield: ${cc.installed ? `ACTIVE (${cc.matcher})` : "NOT INSTALLED"} — ${cc.settingsPath}`,
     );
+    console.log(`Wrapped 3rd-party MCP Servers: ${status.wrappedMcpCount}`);
     console.log(`OpenClaw tool:pre Plugin:      ${openclawPluginPath}`);
     return;
   }
 
   if (action === "uninstall" || action === "remove") {
     const res = uninstallClaudeCodeShield({ dryRun });
+    const unwrapRes = opts["unwrap-mcp"] ? unwrapAgentMcpConfigs({ agentIds, dryRun }) : null;
     if (opts.json) {
-      console.log(JSON.stringify(res, null, 2));
+      console.log(JSON.stringify({ claudeCode: res, ...(unwrapRes ? { unwrap: unwrapRes } : {}) }, null, 2));
       return;
     }
     console.log(
@@ -1959,12 +1966,47 @@ function cmdShield(opts) {
         ? `Removed OpenTiara firewall shield from ${res.settingsPath}${dryRun ? " (dry-run)" : ""}.`
         : `No OpenTiara firewall shield entry found in ${res.settingsPath}.`,
     );
+    if (unwrapRes) {
+      console.log(`Unwrapped ${unwrapRes.unwrapped.length} MCP server(s) across ${unwrapRes.agentsUpdated} agent config(s).`);
+    }
+    return;
+  }
+
+  if (opts["unwrap-mcp"] && !opts["wrap-mcp"] && !opts.mode) {
+    const unwrapRes = unwrapAgentMcpConfigs({ agentIds, dryRun });
+    if (opts.json) {
+      console.log(JSON.stringify(unwrapRes, null, 2));
+      return;
+    }
+    console.log(
+      `Unwrapped ${unwrapRes.unwrapped.length} MCP server(s) across ${unwrapRes.agentsUpdated} agent config(s)${dryRun ? " (dry-run)" : ""}.`,
+    );
     return;
   }
 
   const res = installClaudeCodeShield({ hookScriptPath, dryRun });
+  const wrapRes = opts["wrap-mcp"] ? wrapAgentMcpConfigs({ agentIds, dryRun }) : null;
+  const modeRes =
+    opts.mode && !dryRun
+      ? updatePolicyFirewall({
+          filePath: opts.policy ? String(opts.policy) : DEFAULT_POLICY_PATH,
+          mode: String(opts.mode),
+        })
+      : null;
+
   if (opts.json) {
-    console.log(JSON.stringify({ claudeCode: res, openclawPluginPath }, null, 2));
+    console.log(
+      JSON.stringify(
+        {
+          claudeCode: res,
+          openclawPluginPath,
+          ...(wrapRes ? { wrapMcp: wrapRes } : {}),
+          ...(modeRes ? { policy: modeRes } : {}),
+        },
+        null,
+        2,
+      ),
+    );
     return;
   }
   console.log(
@@ -1972,8 +2014,67 @@ function cmdShield(opts) {
   );
   console.log(`   Claude Code hook: ${res.settingsPath}`);
   console.log(`   Matcher:          ${res.matcher}`);
+  if (wrapRes) {
+    console.log(
+      `   Wrapped MCPs:     ${wrapRes.wrapped.length} server(s) across ${wrapRes.agentsUpdated} agent config(s)${dryRun ? " (dry-run)" : ""}`,
+    );
+    for (const item of wrapRes.wrapped) {
+      console.log(`     • ${item.agentId}: ${item.serverName}`);
+    }
+  }
+  if (modeRes) {
+    console.log(`   Firewall mode:    ${modeRes.firewall.mode} (${modeRes.filePath})`);
+  }
   console.log(`   OpenClaw plugin:  ${openclawPluginPath}`);
   console.log(`   Next: run \`npx -y opentiara scan\` to audit installed SKILL.md & MCP configs.`);
+}
+
+function cmdAllow(opts) {
+  const policyPath = opts.policy ? String(opts.policy) : DEFAULT_POLICY_PATH;
+
+  if (opts.list) {
+    const existing = parsePolicyFile(policyPath) || parsePolicyObject({});
+    if (opts.json) {
+      console.log(JSON.stringify({ policyPath, firewall: existing.firewall }, null, 2));
+      return;
+    }
+    const fw = existing.firewall;
+    console.log(`OpenTiara Firewall Allowlists (${policyPath}) — mode: ${fw.mode}`);
+    console.log(`  paths:   ${fw.allowlist_paths.length ? fw.allowlist_paths.join(", ") : "(none)"}`);
+    console.log(`  domains: ${fw.allowlist_domains.length ? fw.allowlist_domains.join(", ") : "(none)"}`);
+    console.log(`  tools:   ${fw.allowlist_tools.length ? fw.allowlist_tools.join(", ") : "(none)"}`);
+    return;
+  }
+
+  const isRemove = Boolean(opts.remove);
+  const kind = String(isRemove ? opts.remove : opts._[1] || "").trim().toLowerCase();
+  const value = String(isRemove ? opts._[1] || "" : opts._[2] || "").trim();
+
+  if (!["path", "domain", "tool"].includes(kind) || !value) {
+    throw new Error(
+      "Usage: opentiara allow <path|domain|tool> <value> | --remove <path|domain|tool> <value> | --list",
+    );
+  }
+
+  const patch = { filePath: policyPath };
+  if (isRemove) {
+    if (kind === "path") patch.removePath = value;
+    else if (kind === "domain") patch.removeDomain = value;
+    else patch.removeTool = value;
+  } else {
+    if (kind === "path") patch.addPath = value;
+    else if (kind === "domain") patch.addDomain = value;
+    else patch.addTool = value;
+  }
+
+  const res = updatePolicyFirewall(patch);
+  if (opts.json) {
+    console.log(JSON.stringify({ ok: true, action: isRemove ? "removed" : "added", kind, value, ...res }, null, 2));
+    return;
+  }
+  console.log(
+    `${isRemove ? "Removed" : "Allowlisted"} ${kind} "${value}" in ${res.filePath} (mode: ${res.firewall.mode}).`,
+  );
 }
 
 function cmdScan(opts) {
@@ -2080,6 +2181,8 @@ async function main() {
     await cmdSetup(args);
   } else if (command === "shield") {
     cmdShield(args);
+  } else if (command === "allow") {
+    cmdAllow(args);
   } else if (command === "scan") {
     cmdScan(args);
   } else if (command === "watch") {

@@ -623,3 +623,161 @@ export function evaluateApprovalPolicy(
     escalationChannels,
   };
 }
+
+function serializeYamlValue(val, indent = 0) {
+  const pad = "  ".repeat(indent);
+  if (val === null || val === undefined) return "null";
+  if (typeof val === "boolean" || typeof val === "number") return String(val);
+  if (typeof val === "string") {
+    return JSON.stringify(val);
+  }
+  if (Array.isArray(val)) {
+    if (val.length === 0) return "[]";
+    return `\n${val.map((item) => `${pad}  - ${serializeYamlValue(item, indent + 2)}`).join("\n")}`;
+  }
+  if (typeof val === "object") {
+    const entries = Object.entries(val).filter(([, v]) => v !== undefined && v !== null);
+    if (entries.length === 0) return "{}";
+    return `\n${entries
+      .map(([k, v]) => {
+        const rendered = serializeYamlValue(v, indent + 1);
+        return rendered.startsWith("\n") ? `${pad}  ${k}:${rendered}` : `${pad}  ${k}: ${rendered}`;
+      })
+      .join("\n")}`;
+  }
+  return JSON.stringify(String(val));
+}
+
+/**
+ * Serializes a normalized OpenTiara policy object cleanly into zero-dependency YAML.
+ */
+export function serializePolicyYaml(policyObj) {
+  const norm = parsePolicyObject(policyObj || {});
+  const out = {};
+  if (norm.preset) out.preset = norm.preset;
+  if (norm.blocked_origins.length > 0) out.blocked_origins = norm.blocked_origins;
+  if (norm.critical_origins.length > 0) out.critical_origins = norm.critical_origins;
+  if (norm.hard_freeze_critical_origins === false) out.hard_freeze_critical_origins = false;
+  if (norm.strict_vault_bindings) out.strict_vault_bindings = true;
+  if (norm.vault_bindings.length > 0) {
+    out.vault_bindings = {};
+    for (const entry of norm.vault_bindings) {
+      out.vault_bindings[entry.vault_ref] = entry.origins;
+    }
+  }
+  if (norm.dom_total_selectors.length > 0) out.dom_total_selectors = norm.dom_total_selectors;
+  if (norm.amount_thresholds.high !== null || norm.amount_thresholds.critical !== null) {
+    out.amount_thresholds = {};
+    if (norm.amount_thresholds.high !== null) out.amount_thresholds.high = norm.amount_thresholds.high;
+    if (norm.amount_thresholds.critical !== null) {
+      out.amount_thresholds.critical = norm.amount_thresholds.critical;
+    }
+  }
+  if (norm.spending_caps) {
+    out.spending_caps = norm.spending_caps;
+  }
+  if (norm.escalation.after_sec && norm.escalation.channels.length > 0) {
+    out.escalation = norm.escalation;
+  }
+  if (norm.audit_anchoring && norm.audit_anchoring.mode !== "off") {
+    out.audit_anchoring = norm.audit_anchoring;
+  }
+  out.firewall = norm.firewall;
+
+  const lines = [];
+  for (const [key, val] of Object.entries(out)) {
+    const rendered = serializeYamlValue(val, 0);
+    if (rendered.startsWith("\n")) {
+      lines.push(`${key}:${rendered}`);
+    } else {
+      lines.push(`${key}: ${rendered}`);
+    }
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/**
+ * Updates `firewall` settings (mode & allowlists) in `policy.yaml` (or JSON policy file)
+ * while preserving all unrelated policy blocks, creating a `0600` `.bak` backup.
+ */
+export function updatePolicyFirewall({
+  filePath = DEFAULT_POLICY_PATH,
+  mode = null,
+  addPath = null,
+  addDomain = null,
+  addTool = null,
+  removePath = null,
+  removeDomain = null,
+  removeTool = null,
+} = {}) {
+  const existed = Boolean(filePath && fs.existsSync(filePath));
+  let isJson = false;
+  let existingRaw = "";
+  let basePolicy = parsePolicyObject({});
+
+  if (existed) {
+    existingRaw = fs.readFileSync(filePath, "utf8").trim();
+    isJson = existingRaw.startsWith("{");
+    basePolicy = parsePolicyFile(filePath) || parsePolicyObject({});
+  }
+
+  const fw = { ...basePolicy.firewall };
+  if (mode !== null && mode !== undefined) {
+    const cleanMode = String(mode).trim().toLowerCase();
+    if (!["smart", "strict", "audit"].includes(cleanMode)) {
+      throw new SecurityInvariantError(
+        `Invalid firewall mode "${mode}". Valid modes: smart, strict, audit.`,
+        { code: "INVALID_FIREWALL_MODE", statusCode: 400 },
+      );
+    }
+    fw.mode = cleanMode;
+  }
+
+  const addUnique = (arr, item) => {
+    const val = String(item || "").trim();
+    if (!val) return arr;
+    return arr.includes(val) ? arr : [...arr, val];
+  };
+  const removeItem = (arr, item) => {
+    const val = String(item || "").trim();
+    return arr.filter((x) => x !== val);
+  };
+
+  if (addPath) fw.allowlist_paths = addUnique(fw.allowlist_paths, addPath);
+  if (addDomain) fw.allowlist_domains = addUnique(fw.allowlist_domains, addDomain);
+  if (addTool) fw.allowlist_tools = addUnique(fw.allowlist_tools, addTool);
+  if (removePath) fw.allowlist_paths = removeItem(fw.allowlist_paths, removePath);
+  if (removeDomain) fw.allowlist_domains = removeItem(fw.allowlist_domains, removeDomain);
+  if (removeTool) fw.allowlist_tools = removeItem(fw.allowlist_tools, removeTool);
+
+  const updated = parsePolicyObject({ ...basePolicy, firewall: fw });
+
+  fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
+  let backupPath = null;
+  if (existed) {
+    backupPath = `${filePath}.bak`;
+    fs.copyFileSync(filePath, backupPath);
+    try {
+      fs.chmodSync(backupPath, 0o600);
+    } catch {
+      // ignore chmod on Windows
+    }
+  }
+
+  const content = isJson
+    ? `${JSON.stringify(updated, null, 2)}\n`
+    : serializePolicyYaml(updated);
+  fs.writeFileSync(filePath, content, { mode: 0o600 });
+  try {
+    fs.chmodSync(filePath, 0o600);
+  } catch {
+    // ignore chmod on Windows
+  }
+
+  return {
+    filePath,
+    format: isJson ? "json" : "yaml",
+    backupPath,
+    firewall: updated.firewall,
+  };
+}
