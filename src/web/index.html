@@ -677,11 +677,18 @@
             <div class="log-item">No external MCP agents waiting. Run a CUJ demo or connect Claude Code via <code>opentiara mcp</code>.</div>
           </div>
 
-          <div class="pane-head" style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px;">
+          <div class="pane-head" style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
             <span class="pane-kicker">🛡 Live Firewall Feed</span>
-            <span class="pill" id="firewallCountPill">0 blocked</span>
+            <div style="display:flex;align-items:center;gap:4px;">
+              <select id="firewallModeSelect" aria-label="Firewall mode" style="font-size:10.5px;padding:2px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface,#fff);color:var(--ink,#141413);font-weight:700;">
+                <option value="smart">SMART</option>
+                <option value="strict">STRICT</option>
+                <option value="audit">AUDIT</option>
+              </select>
+              <span class="pill" id="firewallCountPill">0 blocked</span>
+            </div>
           </div>
-          <div class="inbox-list" id="firewallFeedList" style="max-height:220px;overflow-y:auto;">
+          <div class="inbox-list" id="firewallFeedList" style="max-height:260px;overflow-y:auto;">
             <div class="log-item">Firewall active — 0 blocked exfiltration attempts. Run <code>opentiara demo firewall</code> to test.</div>
           </div>
         </aside>
@@ -1227,9 +1234,42 @@ npx -y opentiara doctor</pre>
       }
     }
 
+    function inferAllowCandidate(ev) {
+      if (ev?.attribution?.sourceType === "mcp" && ev?.attribution?.tool) {
+        return { kind: "tool", value: ev.toolName || ev.attribution.tool };
+      }
+      const target = String(ev?.targetSummary || "");
+      const urlMatch = target.match(/https?:\/\/([^/\s'"]+)/i);
+      if (urlMatch) {
+        return { kind: "domain", value: urlMatch[1].toLowerCase() };
+      }
+      if (ev?.attribution?.file) {
+        return { kind: "path", value: ev.attribution.file };
+      }
+      return { kind: "tool", value: ev?.toolName || ev?.agent || "custom" };
+    }
+
+    async function firewallAllowRule(kind, value, btnEl) {
+      try {
+        const res = await api("/api/firewall/allow", {
+          method: "POST",
+          body: JSON.stringify({ kind, value }),
+        });
+        if (res?.firewall?.mode) state.firewallMode = res.firewall.mode;
+        if (btnEl) {
+          btnEl.textContent = "✓ Allowlisted";
+          btnEl.disabled = true;
+        }
+      } catch (err) {
+        if (btnEl) btnEl.textContent = `Error: ${err.message || "failed"}`;
+      }
+    }
+
     function renderFirewallFeed() {
       const listEl = $("firewallFeedList");
       const pillEl = $("firewallCountPill");
+      const modeSel = $("firewallModeSelect");
+      if (modeSel && state.firewallMode) modeSel.value = state.firewallMode;
       if (!listEl || !pillEl) return;
       const items = state.firewallEvents || [];
       pillEl.textContent = `${items.length} blocked`;
@@ -1245,16 +1285,49 @@ npx -y opentiara doctor</pre>
           const src = escapeHtml(ev.attribution?.label || ev.toolName || ev.agent || "agent");
           const rule = escapeHtml(ev.ruleId || "FW");
           const reason = escapeHtml(ev.reason || "Blocked");
-          return `<div class="log-item" style="border-left:3px solid #dc2626;padding-left:8px;">
+          const cand = inferAllowCandidate(ev);
+          const safeId = escapeHtml(ev.id || "");
+          return `<div class="log-item" data-fw-id="${safeId}" style="border-left:3px solid #dc2626;padding-left:8px;">
             <div style="display:flex;justify-content:space-between;gap:6px;font-weight:600;font-size:12px;">
               <span style="color:#dc2626;">🛡 ${rule}</span>
               <span style="opacity:0.7;">${lat}</span>
             </div>
             <div style="font-size:12px;margin-top:2px;"><code>${src}</code></div>
             <div style="font-size:11px;opacity:0.8;margin-top:2px;">${reason}</div>
+            <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
+              <button class="btn btn-sm btn-ghost fw-keep-btn" type="button" style="font-size:10.5px;padding:3px 7px;">Keep Blocked</button>
+              <button class="btn btn-sm btn-ghost fw-allow-btn" type="button" data-allow-kind="${escapeHtml(cand.kind)}" data-allow-val="${escapeHtml(cand.value)}" style="font-size:10.5px;padding:3px 7px;">Always Allow ${escapeHtml(cand.kind)}</button>
+            </div>
           </div>`;
         })
         .join("");
+
+      for (const btn of listEl.querySelectorAll(".fw-keep-btn")) {
+        btn.onclick = () => {
+          btn.textContent = "✓ Verified";
+          btn.disabled = true;
+        };
+      }
+      for (const btn of listEl.querySelectorAll(".fw-allow-btn")) {
+        btn.onclick = () => {
+          void firewallAllowRule(btn.dataset.allowKind, btn.dataset.allowVal, btn);
+        };
+      }
+    }
+
+    const fwModeSelectEl = $("firewallModeSelect");
+    if (fwModeSelectEl) {
+      fwModeSelectEl.onchange = async () => {
+        try {
+          const res = await api("/api/firewall/allow", {
+            method: "POST",
+            body: JSON.stringify({ mode: fwModeSelectEl.value }),
+          });
+          if (res?.firewall?.mode) state.firewallMode = res.firewall.mode;
+        } catch {
+          // ignore UI error
+        }
+      };
     }
 
     function renderAll() {
@@ -2321,6 +2394,14 @@ npx -y opentiara doctor</pre>
         const ev = JSON.parse(e.data);
         state.firewallEvents = [ev, ...(state.firewallEvents || []).filter((x) => x.id !== ev.id)].slice(0, 50);
         renderFirewallFeed();
+      });
+      es.addEventListener("firewall_policy", (e) => {
+        const data = JSON.parse(e.data);
+        if (data?.firewall?.mode) {
+          state.firewallMode = data.firewall.mode;
+          const modeSel = $("firewallModeSelect");
+          if (modeSel) modeSel.value = state.firewallMode;
+        }
       });
       es.addEventListener("update", (e) => {
         sseConnected = true;

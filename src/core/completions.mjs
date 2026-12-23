@@ -28,7 +28,7 @@ const TOP_COMMANDS = Object.freeze([
 ]);
 
 const SUBCOMMAND_ARGS = Object.freeze({
-  shield: ["status", "uninstall", "--wrap-mcp", "--unwrap-mcp", "--mode", "--agent", "--policy", "--dry-run", "--json"],
+  shield: ["status", "uninstall", "--all", "--wrap-mcp", "--unwrap-mcp", "--mode", "--agent", "--policy", "--dry-run", "--json"],
   allow: ["path", "domain", "tool", "--remove", "--list", "--policy", "--json"],
   scan: ["--no-defaults", "--json"],
   watch: ["--hub-url", "--token", "--no-color"],
