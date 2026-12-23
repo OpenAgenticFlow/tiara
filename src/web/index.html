@@ -349,6 +349,38 @@
       background: var(--emerald-bg); color: var(--emerald); border: 1px solid var(--emerald-border);
       width: fit-content;
     }
+    .receipt-drawer {
+      margin-top: 6px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--subtle);
+      padding: 6px 10px;
+      font-size: 11.5px;
+    }
+    .receipt-drawer > summary {
+      cursor: pointer;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--ink);
+      user-select: none;
+    }
+    .receipt-section {
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px dashed var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .receipt-stage {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
 
     /* CUJ Demo Studio Grid */
     .cuj-grid {
@@ -713,6 +745,16 @@ POST /api/otp/webhook
 
       <section class="pane">
         <div class="pane-head">
+          <span class="pane-kicker">Execution Receipts (Before → Approved → After)</span>
+          <span class="pill emerald">HHP-RECEIPT-V1</span>
+        </div>
+        <div id="receiptsList" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="log-item">Completed, approved, or blocked handoffs appear here as inspectable Before → Approved → After receipts.</div>
+        </div>
+      </section>
+
+      <section class="pane">
+        <div class="pane-head">
           <span class="pane-kicker">Security Audit &amp; Timeline Stream</span>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button class="btn btn-sm btn-ghost audit-filter active" data-filter="all" type="button">All</button>
@@ -905,6 +947,9 @@ npx -y opentiara doctor</pre>
       for (const btn of document.querySelectorAll("[data-view]")) {
         btn.classList.toggle("active", btn.dataset.view === viewName);
       }
+      if (viewName === "audit") {
+        void refreshReceipts();
+      }
     }
 
     for (const btn of document.querySelectorAll("[data-view]")) {
@@ -1026,12 +1071,102 @@ npx -y opentiara doctor</pre>
       renderAll();
     }
 
+    function renderReceiptDrawerHtml(receiptOrTicket) {
+      const isProj = Boolean(receiptOrTicket?.before && receiptOrTicket?.approved && receiptOrTicket?.after);
+      const before = isProj ? receiptOrTicket.before : {
+        action: receiptOrTicket.action || receiptOrTicket.kind || "",
+        origin: receiptOrTicket.origin || "",
+        boundParams: receiptOrTicket.boundParams || null,
+        approvalDigest: receiptOrTicket.approvalDigest || null,
+        pageStateDigest: receiptOrTicket.pageStateDigest || null,
+      };
+      const approved = isProj ? receiptOrTicket.approved : {
+        decision: receiptOrTicket.decision || null,
+        signedBy: receiptOrTicket.signedBy || receiptOrTicket.approvalAttestation?.deviceLabel || null,
+        approvalAttestation: receiptOrTicket.approvalAttestation || null,
+        approvedAt: receiptOrTicket.approvedAt || null,
+      };
+      const after = isProj ? receiptOrTicket.after : {
+        executionState: receiptOrTicket.executionState || receiptOrTicket.status || "",
+        liveDomAmount: receiptOrTicket.liveDomAmount ?? null,
+        livePageStateDigest: receiptOrTicket.livePageStateDigest || null,
+        executionOutcome: receiptOrTicket.executionOutcome || null,
+        masked: receiptOrTicket.masked || null,
+        durationMs: receiptOrTicket.durationMs ?? null,
+        auditRefs: [],
+      };
+      const att = approved.approvalAttestation;
+      const digestShort = before.approvalDigest ? `${String(before.approvalDigest).slice(0, 20)}…` : "";
+      const psdShort = before.pageStateDigest ? `${String(before.pageStateDigest).slice(0, 20)}…` : "";
+      const livePsdShort = after.livePageStateDigest ? `${String(after.livePageStateDigest).slice(0, 20)}…` : "";
+      const auditHtml = Array.isArray(after.auditRefs) && after.auditRefs.length > 0
+        ? `<div class="kv-row"><span class="kv-label">Audit Chain</span><span class="kv-value">${after.auditRefs.slice(-3).map((r) => `#${escapeHtml(String(r.seq))}:${escapeHtml(r.event)}(${escapeHtml(String(r.hash || "").slice(0, 8))})`).join(", ")}</span></div>`
+        : "";
+      return `
+        <details class="receipt-drawer">
+          <summary>Receipt · Before → Approved → After</summary>
+          <div class="receipt-section">
+            <span class="receipt-stage">1 · Before (Proposed Intent)</span>
+            <div class="kv-row"><span class="kv-label">Action</span><span class="kv-value">${escapeHtml(before.action)}</span></div>
+            ${before.origin ? `<div class="kv-row"><span class="kv-label">Origin</span><span class="kv-value">${escapeHtml(before.origin)}</span></div>` : ""}
+            ${before.boundParams ? `<div class="kv-row"><span class="kv-label">Params</span><span class="kv-value">${escapeHtml(JSON.stringify(before.boundParams).slice(0, 120))}</span></div>` : ""}
+            ${digestShort ? `<div class="kv-row"><span class="kv-label">Binding</span><span class="kv-value emerald">${escapeHtml(digestShort)}</span></div>` : ""}
+            ${psdShort ? `<div class="kv-row"><span class="kv-label">State Hash</span><span class="kv-value emerald">${escapeHtml(psdShort)}</span></div>` : ""}
+          </div>
+          <div class="receipt-section">
+            <span class="receipt-stage">2 · Approved (Human Authorization)</span>
+            <div class="kv-row"><span class="kv-label">Decision</span><span class="kv-value">${escapeHtml(approved.decision || "n/a")}</span></div>
+            ${approved.signedBy ? `<div class="kv-row"><span class="kv-label">Signed By</span><span class="kv-value">${escapeHtml(approved.signedBy)}</span></div>` : ""}
+            ${att?.verified ? `<div class="kv-row"><span class="kv-label">Attestation</span><span class="kv-value emerald">${escapeHtml(att.hardwareBacked ? "StrongBox/TEE P-256" : "P-256")} · ${escapeHtml(String(att.keyId || "").slice(0, 12))}</span></div>` : ""}
+            ${approved.approvedAt ? `<div class="kv-row"><span class="kv-label">Approved At</span><span class="kv-value">${escapeHtml(approved.approvedAt)}</span></div>` : ""}
+          </div>
+          <div class="receipt-section">
+            <span class="receipt-stage">3 · After (Execution &amp; Verification)</span>
+            <div class="kv-row"><span class="kv-label">State</span><span class="kv-value">${escapeHtml(after.executionState || receiptOrTicket.status || "n/a")}</span></div>
+            ${after.executionOutcome?.status ? `<div class="kv-row"><span class="kv-label">Outcome</span><span class="kv-value">${escapeHtml(after.executionOutcome.status)}${after.executionOutcome.externalRef ? ` (${escapeHtml(after.executionOutcome.externalRef)})` : ""}</span></div>` : ""}
+            ${after.liveDomAmount !== null && after.liveDomAmount !== undefined ? `<div class="kv-row"><span class="kv-label">DOM Total</span><span class="kv-value">${escapeHtml(String(after.liveDomAmount))}</span></div>` : ""}
+            ${livePsdShort ? `<div class="kv-row"><span class="kv-label">Live Hash</span><span class="kv-value">${escapeHtml(livePsdShort)}</span></div>` : ""}
+            ${after.masked ? `<div class="kv-row"><span class="kv-label">Secret Mask</span><span class="kv-value emerald">${escapeHtml(after.masked)} (0 B LLM)</span></div>` : ""}
+            ${after.durationMs !== null && after.durationMs !== undefined ? `<div class="kv-row"><span class="kv-label">Duration</span><span class="kv-value">${escapeHtml(String(after.durationMs))} ms</span></div>` : ""}
+            ${auditHtml}
+          </div>
+        </details>`;
+    }
+
+    async function refreshReceipts() {
+      const el = $("receiptsList");
+      if (!el) return;
+      try {
+        const data = await api("/api/receipts?limit=25");
+        const receipts = Array.isArray(data?.receipts) ? data.receipts : [];
+        if (receipts.length === 0) {
+          el.innerHTML = `<div class="log-item">Completed, approved, or blocked handoffs appear here as inspectable Before → Approved → After receipts.</div>`;
+          return;
+        }
+        el.innerHTML = receipts.map((r) => `
+          <div class="ticket-card ${escapeHtml(r.status)}" style="padding:12px;">
+            <div class="ticket-kicker-row">
+              <span class="ticket-kicker ${r.status === "DRIFT_BLOCKED" || r.status === "REJECTED" || r.status === "KILLED" ? "crimson" : "emerald"}">${escapeHtml(r.status)}</span>
+              <span class="agent-tag">${escapeHtml(r.agent)} · ${escapeHtml(r.kind)}</span>
+            </div>
+            <div style="font-size:12.5px;font-weight:700;">${escapeHtml(r.before?.summary || r.before?.action || r.ticketId)}</div>
+            ${renderReceiptDrawerHtml(r)}
+          </div>
+        `).join("");
+      } catch {
+        // Keep previous receipts list if temporarily offline
+      }
+    }
+
     function applyTicketUpdate(ticket) {
       if (!ticket?.id) return;
       state.handoffs.set(ticket.id, ticket);
       renderInbox();
       renderAuditTimeline();
       checkOnboardingHandshake(ticket);
+      if (state.view === "audit") {
+        void refreshReceipts();
+      }
     }
 
     function applyRunUpdate(run) {
@@ -1373,7 +1508,8 @@ npx -y opentiara doctor</pre>
             </div>
             <div style="font-size:13px;font-weight:700;">${escapeHtml(humanizeTicketSummary(ticket))}</div>
             <div style="font-size:11.5px;color:var(--muted);line-height:1.4;">${escapeHtml(lastLog)}</div>
-            ${attestedBadge}`;
+            ${attestedBadge}
+            ${renderReceiptDrawerHtml(ticket)}`;
         }
 
         card.innerHTML = bodyHtml;
