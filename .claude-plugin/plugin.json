@@ -1,7 +1,7 @@
 {
   "name": "opentiara",
   "version": "0.6.1",
-  "description": "Zero-knowledge Human Sidecar (MCP) + fail-closed PreToolUse safety hook for Claude Code — Blind SMS OTP (0 B to LLM), 5s Mobile Live Takeover, and hardcoded PAUSED_FOR_HUMAN approvals.",
+  "description": "Little Snitch for Claude Code — <0.1ms secret-leak firewall (PreToolUse), SKILL.md:line tracing, and 0-byte Blind Vault (MCP).",
   "author": {
     "name": "OpenKeep Contributors",
     "url": "https://github.com/openkeep/opentiara"
@@ -10,12 +10,13 @@
   "repository": "https://github.com/openkeep/opentiara",
   "license": "Apache-2.0",
   "keywords": [
+    "claude-code",
+    "firewall",
+    "ai-security",
     "mcp",
+    "prompt-injection",
     "hitl",
-    "human-in-the-loop",
-    "blind-otp",
-    "security",
-    "computer-use"
+    "blind-auth"
   ],
   "mcpServers": {
     "opentiara": {

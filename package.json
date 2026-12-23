@@ -2,7 +2,7 @@
   "name": "opentiara",
   "version": "0.6.1",
   "mcpName": "io.github.openkeep/opentiara",
-  "description": "Open-source Human Sidecar (MCP) for Computer-Use and Coding Agents — Zero-Knowledge Blind SMS OTP, 5-second Mobile Live Takeover, and hardcoded PAUSED_FOR_HUMAN.",
+  "description": "Little Snitch for Claude Code, OpenClaw & MCP — <0.1ms secret-leak firewall, SKILL.md tracing, and 0-byte Blind Vault.",
   "type": "module",
   "exports": {
     ".": "./src/client/index.mjs",
@@ -20,15 +20,17 @@
     "url": "https://github.com/openkeep/opentiara/issues"
   },
   "keywords": [
+    "claude-code",
+    "openclaw",
     "mcp",
     "ai-agents",
-    "computer-use",
+    "firewall",
+    "ai-security",
+    "prompt-injection",
     "hitl",
     "human-in-the-loop",
-    "blind-otp",
+    "blind-auth",
     "zero-knowledge",
-    "chrome-devtools",
-    "security",
     "opentiara"
   ],
   "engines": {
