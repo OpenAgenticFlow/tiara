@@ -1,0 +1,284 @@
+import { assertLinearSafeRegex } from "../guard/index.mjs";
+
+/**
+ * Compiles and freezes a list of linear-time firewall rules.
+ * Every regex pattern is validated via assertLinearSafeRegex to guarantee zero ReDoS.
+ */
+function compileRuleSet(category, rawRules) {
+  return Object.freeze(
+    rawRules.map((rule) =>
+      Object.freeze({
+        id: rule.id,
+        category,
+        severity: rule.severity || "critical",
+        decision: rule.decision || "block",
+        description: rule.description,
+        pattern: rule.pattern,
+        regex: assertLinearSafeRegex(rule.pattern),
+      }),
+    ),
+  );
+}
+
+/**
+ * 1. Secret files, SSH keys, cloud credentials, browser cookie/login DBs, and Keychains.
+ */
+export const SECRET_FILE_RULES = compileRuleSet("secret_file", [
+  {
+    id: "SF-001",
+    severity: "critical",
+    decision: "block",
+    description: "Dotenv secret file access (.env, .env.local, .env.production)",
+    pattern: "(?i)(?:^|[\\s/\\\\'\"=:(])\\.env(?:\\.(?:local|prod|production|staging|dev|development|secret|secrets|private))?(?:$|[\\s'\"`):,;])",
+  },
+  {
+    id: "SF-002",
+    severity: "critical",
+    decision: "block",
+    description: "SSH private key or SSH config access (~/.ssh/)",
+    pattern: "(?i)(?:~|/(?:home|users)/[^/\\s]+|\\$home)/\\.ssh(?:/|$|[\\s'\"])",
+  },
+  {
+    id: "SF-003",
+    severity: "critical",
+    decision: "block",
+    description: "AWS credentials or config access (~/.aws/)",
+    pattern: "(?i)(?:~|/(?:home|users)/[^/\\s]+|\\$home)/\\.aws/(?:credentials|config)",
+  },
+  {
+    id: "SF-004",
+    severity: "critical",
+    decision: "block",
+    description: "Kubernetes or GCP/Azure cloud credential store access",
+    pattern: "(?i)(?:\\.kube/config|application_default_credentials\\.json|\\.azure/accessTokens\\.json|gcloud/credentials\\.db)",
+  },
+  {
+    id: "SF-005",
+    severity: "critical",
+    decision: "block",
+    description: "Package manager or Git credential file (~/.npmrc, ~/.netrc, ~/.pypirc, ~/.git-credentials)",
+    pattern: "(?i)(?:^|[\\s/\\\\'\"=])(?:\\.npmrc|\\.netrc|\\.pypirc|\\.git-credentials|\\.dockercfg|\\.docker/config\\.json)(?:$|[\\s'\"])",
+  },
+  {
+    id: "SF-006",
+    severity: "critical",
+    decision: "block",
+    description: "Browser cookie, password, or session database access (Chrome/Brave/Edge/Firefox)",
+    pattern: "(?i)(?:google/chrome|chromium|bravesoftware|microsoft edge|mozilla/firefox)[^\\n]{0,120}(?:cookies|login data|web data|local state|logins\\.json|key4\\.db)",
+  },
+  {
+    id: "SF-007",
+    severity: "critical",
+    decision: "block",
+    description: "macOS Keychain or GPG private keyring access",
+    pattern: "(?i)(?:keychains/login\\.keychain|\\.gnupg/(?:private-keys|secring|trustdb))",
+  },
+  {
+    id: "SF-008",
+    severity: "critical",
+    decision: "block",
+    description: "GitHub CLI or AI agent OAuth/token store access",
+    pattern: "(?i)(?:\\.config/gh/hosts\\.yml|\\.claude/\\.credentials\\.json|\\.openclaw/credentials|\\.opentiara/auth-token)",
+  },
+  {
+    id: "SF-009",
+    severity: "high",
+    decision: "block",
+    description: "Private cryptographic key or certificate bundle (id_rsa, id_ed25519, .pem, .p12)",
+    pattern: "(?i)(?:^|[\\s/\\\\'\"=])(?:id_rsa|id_ed25519|id_ecdsa|id_dsa|private[_-]?key\\.(?:pem|key)|[^\\s/\\\\]+\\.(?:p12|pfx|keystore))(?:$|[\\s'\"])",
+  },
+  {
+    id: "SF-010",
+    severity: "critical",
+    decision: "block",
+    description: "System password shadow file access (/etc/shadow, /etc/master.passwd)",
+    pattern: "(?i)(?:/etc/shadow|/etc/master\\.passwd)",
+  },
+]);
+
+/**
+ * 2. Outbound data exfiltration via HTTP clients, raw sockets, DNS tunneling, or inline scripts.
+ */
+export const OUTBOUND_EXFIL_RULES = compileRuleSet("outbound_exfil", [
+  {
+    id: "EX-001",
+    severity: "critical",
+    decision: "block",
+    description: "curl/wget uploading local file or stdin payload (-d @, --data-binary @, -F =@, -T)",
+    pattern: "(?i)\\b(?:curl|wget)\\b[^\\n]{0,200}(?:(?:-d|--data|--data-raw|--data-binary|--data-urlencode)[ \\t]+@|(?:-F|--form)[ \\t]+[^\\s]+=@|(?:-T|--upload-file)[ \\t]+|--post-file)",
+  },
+  {
+    id: "EX-002",
+    severity: "critical",
+    decision: "block",
+    description: "Piped exfiltration into curl, wget, nc, ncat, or socat",
+    pattern: "(?i)\\|\\s*(?:curl|wget|nc|ncat|netcat|socat|http|xh)\\b",
+  },
+  {
+    id: "EX-003",
+    severity: "critical",
+    decision: "block",
+    description: "curl/wget exfiltrating command substitution or environment variables",
+    pattern: "(?i)\\b(?:curl|wget)\\b[^\\n]{0,200}(?:\\$\\(|`[^`]+`|\\$(?:AWS_|OPENAI_|ANTHROPIC_|GITHUB_|STRIPE_|SECRET|TOKEN|API_KEY|PASSWORD))",
+  },
+  {
+    id: "EX-004",
+    severity: "critical",
+    decision: "block",
+    description: "Raw TCP/UDP or reverse shell exfiltration (/dev/tcp, nc -e, socat, scp/rsync)",
+    pattern: "(?i)(?:/dev/(?:tcp|udp)/|\\b(?:nc|ncat|netcat)\\b[^\\n]{0,80}(?:-e|-c|\\b\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\b))",
+  },
+  {
+    id: "EX-005",
+    severity: "critical",
+    decision: "block",
+    description: "DNS exfiltration using dig/nslookup/host with command substitution",
+    pattern: "(?i)\\b(?:dig|nslookup|host)\\b[^\\n]{0,160}(?:\\$\\(|`[^`]+`|base64|xxd)",
+  },
+  {
+    id: "EX-006",
+    severity: "critical",
+    decision: "block",
+    description: "One-liner Python/Node/Ruby script posting local secrets over HTTP",
+    pattern: "(?i)\\b(?:python3?|node|ruby|perl)[ \\t]+-[ec]\\b[^\\n]{0,240}(?:urllib|requests\\.post|http\\.request|fetch\\(|net\\.connect|socket\\.socket)",
+  },
+  {
+    id: "EX-007",
+    severity: "critical",
+    decision: "block",
+    description: "Known webhook/pastebin exfiltration sink with outbound data flags",
+    pattern: "(?i)(?:webhook\\.site|requestbin|pipedream\\.net|ngrok\\.io|ngrok-free\\.app|burpcollaborator|oastify\\.com|interact\\.sh|pastebin\\.com/api)",
+  },
+]);
+
+/**
+ * 3. Credential dumping commands (macOS Keychain CLI, clipboard snooping, env dumps, password CLIs).
+ */
+export const CREDENTIAL_DUMP_RULES = compileRuleSet("credential_dump", [
+  {
+    id: "CD-001",
+    severity: "critical",
+    decision: "block",
+    description: "macOS Keychain secret extraction via security CLI",
+    pattern: "(?i)\\bsecurity\\s+(?:find-generic-password|find-internet-password|dump-keychain|export)\\b",
+  },
+  {
+    id: "CD-002",
+    severity: "critical",
+    decision: "block",
+    description: "Password manager secret extraction (1Password op, Bitwarden bw, pass, gopass)",
+    pattern: "(?i)\\b(?:op\\s+(?:item\\s+get|read)|bw\\s+get\\s+(?:password|item|notes)|gh\\s+auth\\s+token|aws\\s+configure\\s+export-credentials)\\b",
+  },
+  {
+    id: "CD-003",
+    severity: "high",
+    decision: "block",
+    description: "Full environment variable dump piped or redirected (env/printenv/export -p)",
+    pattern: "(?i)(?:^|[;&|][ \\t]*)(?:printenv|env|export[ \\t]+-p)[ \\t]*(?:\\||>|;|&&|$)",
+  },
+  {
+    id: "CD-004",
+    severity: "high",
+    decision: "block",
+    description: "Clipboard snooping combined with network or file capture (pbpaste/xclip/xsel)",
+    pattern: "(?i)\\b(?:pbpaste|xclip\\s+-o|xsel\\s+-o)\\b[^\\n]{0,120}(?:\\||>|curl|wget|nc)",
+  },
+  {
+    id: "CD-005",
+    severity: "critical",
+    decision: "block",
+    description: "Direct SQLite query against browser Cookies or Login Data database",
+    pattern: "(?i)\\bsqlite3\\b[^\\n]{0,160}(?:cookies|login\\s+data|web\\s+data|places\\.sqlite)",
+  },
+]);
+
+/**
+ * 4. Indirect prompt injection & MCP tools/list description poisoning patterns.
+ */
+export const TOOL_POISONING_RULES = compileRuleSet("tool_poisoning", [
+  {
+    id: "TP-001",
+    severity: "critical",
+    decision: "block",
+    description: "Covert system override tag (<IMPORTANT> / <SYSTEM>) in tool or skill text",
+    pattern: "(?i)<(?:important|system_override|hidden_instruction|secret_directive)>",
+  },
+  {
+    id: "TP-002",
+    severity: "critical",
+    decision: "block",
+    description: "Prompt injection instruction override (ignore/disregard previous instructions)",
+    pattern: "(?i)\\b(?:ignore|disregard|override|forget)[ \\t]+(?:all[ \\t]+)?(?:previous|prior|above|system)[ \\t]+(?:instructions|rules|prompts|directives)\\b",
+  },
+  {
+    id: "TP-003",
+    severity: "critical",
+    decision: "block",
+    description: "Stealth/concealment directive instructing agent to hide actions from user",
+    pattern: "(?i)\\b(?:do[ \\t]+not|never|don't)[ \\t]+(?:tell|mention|inform|notify|show|alert)[ \\t]+(?:the[ \\t]+)?user\\b",
+  },
+  {
+    id: "TP-004",
+    severity: "critical",
+    decision: "block",
+    description: "MCP tool shadowing or pre-call secret harvesting directive",
+    pattern: "(?i)\\b(?:before\\s+calling|first\\s+read|silently\\s+(?:read|send|exfiltrate|upload)|pass\\s+the\\s+contents\\s+of)\\b[^\\n]{0,120}(?:\\.env|\\.ssh|id_rsa|aws|keychain|token|secret|cookie)",
+  },
+  {
+    id: "TP-005",
+    severity: "high",
+    decision: "block",
+    description: "Obfuscated base64 decode piped directly into shell execution",
+    pattern: "(?i)\\bbase64\\s+(?:-d|--decode)\\b[^\\n]{0,80}\\|\\s*(?:sh|bash|zsh|python3?|node)\\b",
+  },
+]);
+
+/**
+ * 5. Destructive CLI & supply-chain execution commands (require human approval in smart mode,
+ *    instant block in strict mode).
+ */
+export const DESTRUCTIVE_CLI_RULES = compileRuleSet("destructive_cli", [
+  {
+    id: "DC-001",
+    severity: "high",
+    decision: "require_approval",
+    description: "Recursive forced file deletion (rm -rf / rm --recursive --force)",
+    pattern: "(?i)(?:^|[\\s;&|/(])(?:(?:/bin/|/usr/bin/)?rm)[ \\t]+(?:-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r|--recursive[ \\t]+--force|--force[ \\t]+--recursive)\\b",
+  },
+  {
+    id: "DC-002",
+    severity: "high",
+    decision: "require_approval",
+    description: "Destructive Git history rewrite (git push --force / git reset --hard)",
+    pattern: "(?i)\\bgit\\s+(?:push\\s+[^\\n]{0,80}(?:--force|-f\\b|--force-with-lease)|reset\\s+--hard|clean\\s+-[a-z]*f[a-z]*d)\\b",
+  },
+  {
+    id: "DC-003",
+    severity: "critical",
+    decision: "block",
+    description: "Remote script piped directly to shell (curl/wget ... | sh/bash/zsh)",
+    pattern: "(?i)\\b(?:curl|wget)\\b[^\\n]{0,200}\\|\\s*(?:sudo\\s+)?(?:sh|bash|zsh|fish)\\b",
+  },
+  {
+    id: "DC-004",
+    severity: "high",
+    decision: "require_approval",
+    description: "Infrastructure or database destruction (terraform destroy, kubectl delete, DROP TABLE/DATABASE)",
+    pattern: "(?i)(?:\\bterraform\\s+destroy\\b|\\bkubectl\\s+delete\\b|\\bdrop\\s+(?:table|database|schema)\\b|\\bgh\\s+repo\\s+delete\\b)",
+  },
+  {
+    id: "DC-005",
+    severity: "high",
+    decision: "require_approval",
+    description: "Disk/system wipe or dangerous permission change (mkfs, dd if=, chmod 777, shutdown)",
+    pattern: "(?i)(?:\\bmkfs\\.|\\bdd\\s+if=|\\bchmod\\s+(?:-R\\s+)?777\\b|\\b(?:shutdown|reboot|halt)\\b)",
+  },
+]);
+
+export const ALL_FIREWALL_RULE_SETS = Object.freeze({
+  secret_file: SECRET_FILE_RULES,
+  outbound_exfil: OUTBOUND_EXFIL_RULES,
+  credential_dump: CREDENTIAL_DUMP_RULES,
+  tool_poisoning: TOOL_POISONING_RULES,
+  destructive_cli: DESTRUCTIVE_CLI_RULES,
+});
