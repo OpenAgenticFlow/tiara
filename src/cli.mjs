@@ -40,6 +40,7 @@ import {
 import { loadWorkflowsFromDir } from "./core/yaml.mjs";
 import { loadOrCreateVapidKeys } from "./crypto/web-push.mjs";
 import { createMcpBridge } from "./mcp/stdio.mjs";
+import { spawnMcpActionProxy } from "./mcp/proxy.mjs";
 import {
   BlindCdpProxy,
   ChromeCdpNode,
@@ -97,6 +98,7 @@ Usage:
   opentiara setup    [--yes] [--launch-chrome] [--no-tunnel] [--no-open]
   opentiara start    [--persistent-pair] [--launch-chrome] [--auto-connect] [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel tailscale|cloudflare|cloudflare-named] [--tunnel-token <TOKEN>] [--public-url <HTTPS_URL>] [--imessage-otp] [--require-e2e] [--no-qr]
   opentiara mcp      [--launch-chrome] [--auto-connect] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel tailscale|cloudflare] [--imessage-otp] [--require-e2e] [--ephemeral] [--no-qr]
+  opentiara proxy    [--hub-url http://127.0.0.1:7742] [--token <TOKEN>] [--policy <file>] -- <cmd> [args...]
   opentiara connect  [agent-id|--all|--list]
   opentiara service  <install|status|uninstall> [--tunnel tailscale|cloudflare|none] [--launch-chrome] [--imessage-otp] [--dry-run]
   opentiara audit    <verify|export> [--path <file>] [--format jsonl|json] [--json]
@@ -192,10 +194,26 @@ export async function bootHub({
   const simulatorNode = new SimulatorNode();
   const chromeCdpNode = new ChromeCdpNode({ cdpUrl, autoConnect });
   const extensionBridge = new ExtensionBridgeNode();
+  let resolvedPolicy = policy ?? null;
+  if (resolvedPolicy === null) {
+    const candidatePolicyPath = policyPath || (persistRuntime ? path.join(stateDir, "policy.yaml") : null);
+    if (candidatePolicyPath) {
+      try {
+        resolvedPolicy = parsePolicyFile(candidatePolicyPath);
+      } catch (err) {
+        log(`Policy load warning (${candidatePolicyPath}): ${err.message}`);
+      }
+    }
+  }
   let cdpProxy = null;
   let cdpProxyAddr = null;
   if (cdpProxyPort !== null && Number.isFinite(Number(cdpProxyPort))) {
-    cdpProxy = new BlindCdpProxy({ upstreamCdpUrl: cdpUrl, host: "127.0.0.1", port: Number(cdpProxyPort) });
+    cdpProxy = new BlindCdpProxy({
+      upstreamCdpUrl: cdpUrl,
+      host: "127.0.0.1",
+      port: Number(cdpProxyPort),
+      policy: resolvedPolicy,
+    });
     cdpProxyAddr = await cdpProxy.start();
   }
   const orchestrator = new TiaraOrchestrator({
@@ -210,17 +228,6 @@ export async function bootHub({
   const spendingLedger = new SpendingLedger({
     filePath: persistRuntime ? path.join(stateDir, "ledger.jsonl") : null,
   });
-  let resolvedPolicy = policy ?? null;
-  if (resolvedPolicy === null) {
-    const candidatePolicyPath = policyPath || (persistRuntime ? path.join(stateDir, "policy.yaml") : null);
-    if (candidatePolicyPath) {
-      try {
-        resolvedPolicy = parsePolicyFile(candidatePolicyPath);
-      } catch (err) {
-        log(`Policy load warning (${candidatePolicyPath}): ${err.message}`);
-      }
-    }
-  }
   const handoffQueue = new HandoffQueue({
     vault,
     simulatorNode,
@@ -1475,8 +1482,90 @@ function cmdCompletion(opts) {
   process.stdout.write(generateShellCompletion(shell));
 }
 
+async function cmdProxy(rawArgv) {
+  // CRITICAL: In MCP action proxy stdio mode, stdout is strictly reserved for JSON-RPC 2.0.
+  const dashDashIdx = rawArgv.indexOf("--");
+  if (dashDashIdx === -1 || dashDashIdx >= rawArgv.length - 1) {
+    process.stderr.write(
+      "[opentiara-proxy] Missing upstream MCP command after \"--\".\n" +
+        "Usage: opentiara proxy [--hub-url <url>] [--token <tok>] [--policy <file>] -- <cmd> [args...]\n",
+    );
+    process.exit(1);
+  }
+  const proxyOpts = parseArgs(rawArgv.slice(0, dashDashIdx));
+  const upstreamCmd = rawArgv[dashDashIdx + 1];
+  const upstreamArgs = rawArgv.slice(dashDashIdx + 2);
+
+  let runtime = null;
+  try {
+    if (fs.existsSync(DEFAULT_RUNTIME_PATH)) {
+      runtime = JSON.parse(fs.readFileSync(DEFAULT_RUNTIME_PATH, "utf8"));
+    }
+  } catch {
+    runtime = null;
+  }
+
+  const hubUrl = String(
+    proxyOpts["hub-url"] || process.env.OPENTIARA_HUB_URL || runtime?.baseUrl || "http://127.0.0.1:7742",
+  );
+  const token = String(
+    proxyOpts.token || process.env.OPENTIARA_HUB_TOKEN || runtime?.token || "",
+  );
+  const policyFilePath = proxyOpts.policy
+    ? String(proxyOpts.policy)
+    : DEFAULT_POLICY_PATH;
+  let loadedPolicy = null;
+  try {
+    loadedPolicy = parsePolicyFile(policyFilePath);
+  } catch (err) {
+    process.stderr.write(`[opentiara-proxy] Policy load error (${policyFilePath}): ${err.message}\n`);
+    process.exit(1);
+  }
+
+  const handle = spawnMcpActionProxy({
+    command: upstreamCmd,
+    args: upstreamArgs,
+    hubUrl,
+    token,
+    policy: loadedPolicy,
+  });
+
+  handle.child.on("exit", (code, signal) => {
+    handle.proxy.stop();
+    if (signal) {
+      process.kill(process.pid, signal);
+    } else {
+      process.exit(code ?? 0);
+    }
+  });
+  handle.child.on("error", (err) => {
+    process.stderr.write(`[opentiara-proxy] Failed to spawn upstream MCP server: ${err.message}\n`);
+    handle.proxy.stop();
+    process.exit(1);
+  });
+
+  const shutdown = () => {
+    handle.stop();
+    process.exit(0);
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+}
+
 async function main() {
   const rawArgv = process.argv.slice(2);
+  if (rawArgv[0] === "proxy") {
+    if (rawArgv.includes("--help") || rawArgv.includes("-h")) {
+      const dd = rawArgv.indexOf("--");
+      const helpBeforeDd = dd === -1 || rawArgv.indexOf("--help") < dd || rawArgv.indexOf("-h") < dd;
+      if (helpBeforeDd) {
+        printHelp();
+        return;
+      }
+    }
+    await cmdProxy(rawArgv.slice(1));
+    return;
+  }
   const args = parseArgs(rawArgv);
   if (args.help) {
     printHelp();

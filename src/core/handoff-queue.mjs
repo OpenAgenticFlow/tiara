@@ -1761,10 +1761,14 @@ export class HandoffQueue extends EventTarget {
 
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
+      const leaseMs = Math.max(5, Math.min(600, Number(leaseSec) || 60)) * 1000;
       ticket.executionState = "EXECUTING";
       ticket.executionConsumedAt = nowIso;
-      ticket.executionLeaseExpiresAt = nowMs + Math.max(5, Math.min(600, Number(leaseSec) || 60)) * 1000;
+      ticket.executionLeaseExpiresAt = nowMs + leaseMs;
       ticket.updatedAt = nowIso;
+      if (ticket.origin) {
+        this.#cdpProxy?.grantExecutionPass?.(ticket.origin, leaseMs);
+      }
       ticket.timeline.push(
         this.#entry(
           "success",
@@ -1884,8 +1888,14 @@ export class HandoffQueue extends EventTarget {
         reason: externalRef || "execution_committed",
         probationMinCommits: ticket.probationMinCommits || null,
       });
+      if (ticket.origin) {
+        this.#cdpProxy?.revokeExecutionPass?.(ticket.origin);
+      }
     } else if (normStatus === "FAILED") {
       this.#spendingLedger.release({ ticketId: ticket.id, reason: "execution_failed" });
+      if (ticket.origin) {
+        this.#cdpProxy?.revokeExecutionPass?.(ticket.origin);
+      }
     }
 
     this.#auditLog.record({
@@ -2145,6 +2155,7 @@ export class HandoffQueue extends EventTarget {
   }
 
   killAll() {
+    this.#cdpProxy?.revokeAllExecutionPasses?.();
     const stoppedIds = [];
     for (const [id, ticket] of this.#tickets.entries()) {
       if (!TERMINAL_STATUSES.has(ticket.status)) {

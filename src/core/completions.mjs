@@ -8,6 +8,7 @@ const TOP_COMMANDS = Object.freeze([
   ["setup", "30-second interactive setup wizard"],
   ["start", "Start the OpenTiara Human Sidecar Hub"],
   ["mcp", "Run MCP stdio bridge for AI agents"],
+  ["proxy", "Wrap any upstream MCP server with OpenTiara action policy & approval proxy"],
   ["connect", "Auto-configure MCP in detected AI agents"],
   ["service", "Install, check, or uninstall background daemon"],
   ["audit", "Verify or export SHA-256 hash-chained audit log"],
@@ -50,6 +51,7 @@ const SUBCOMMAND_ARGS = Object.freeze({
     "--ephemeral",
     "--no-qr",
   ],
+  proxy: ["--hub-url", "--token", "--policy"],
   connect: [
     "--all",
     "--list",

@@ -276,6 +276,12 @@ export function parsePolicyObject(raw) {
     preset: presetName || null,
     blocked_origins: normalizeStringList(raw.blocked_origins || raw.blockedOrigins),
     critical_origins: normalizeStringList(raw.critical_origins || raw.criticalOrigins),
+    hard_freeze_critical_origins:
+      raw.hard_freeze_critical_origins !== undefined
+        ? Boolean(raw.hard_freeze_critical_origins)
+        : raw.hardFreezeCriticalOrigins !== undefined
+        ? Boolean(raw.hardFreezeCriticalOrigins)
+        : true,
     strict_vault_bindings: Boolean(
       raw.strict_vault_bindings ?? raw.strictVaultBindings ?? preset?.strict_vault_bindings ?? false,
     ),
@@ -300,6 +306,20 @@ function vaultRefMatchesRule(vaultRef, ruleRef) {
     return target.startsWith(rule.slice(0, -1));
   }
   return target === rule;
+}
+
+/**
+ * Returns true if the given origin/URL matches any rule in policy.critical_origins.
+ */
+export function isOriginCritical(policy, origin) {
+  if (!policy || !origin) return false;
+  const list = Array.isArray(policy.critical_origins)
+    ? policy.critical_origins
+    : Array.isArray(policy.criticalOrigins)
+    ? policy.criticalOrigins
+    : [];
+  if (list.length === 0) return false;
+  return list.some((rule) => originMatchesRule(origin, rule));
 }
 
 /**
