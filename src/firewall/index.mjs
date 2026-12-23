@@ -23,8 +23,45 @@ const CONFUSABLE_MAP = Object.freeze({
   "\u03BD": "v", "\u03C4": "t", "\u03C5": "u", "\u03C7": "x", "\u03B9": "i",
 });
 
-const FILE_TOOLS = new Set(["read", "edit", "write", "multiedit", "grep", "glob", "notebookedit", "view_file", "read_file", "write_file"]);
-const SHELL_TOOLS = new Set(["bash", "shell", "exec", "run_command", "terminal", "sh", "zsh"]);
+const FILE_TOOLS = new Set([
+  "read",
+  "edit",
+  "write",
+  "multiedit",
+  "grep",
+  "glob",
+  "notebookedit",
+  "view_file",
+  "read_file",
+  "write_file",
+  "edit_file",
+  "editfiles",
+  "view",
+  "replace",
+  "delete_file",
+  "strreplace",
+  "delete",
+  "replace_file_content",
+  "multi_replace_file_content",
+  "read_code",
+  "write_code",
+  "before_read_file",
+  "pre_read_code",
+  "pre_write_code",
+]);
+const SHELL_TOOLS = new Set([
+  "bash",
+  "shell",
+  "exec",
+  "run_command",
+  "terminal",
+  "sh",
+  "zsh",
+  "execute_command",
+  "run_shell_command",
+  "before_shell_execution",
+  "pre_run_command",
+]);
 const NETWORK_TOOLS = new Set(["webfetch", "web_fetch", "http_request", "fetch"]);
 
 /**
@@ -114,12 +151,31 @@ function extractToolFields(toolInput) {
     return { command: s, filePaths: [], urls: [], rawText: s };
   }
 
-  const command = String(
-    toolInput.command || toolInput.cmd || toolInput.script || toolInput.CommandLine || "",
+  let command = String(
+    toolInput.command ||
+      toolInput.cmd ||
+      toolInput.script ||
+      toolInput.CommandLine ||
+      toolInput.command_line ||
+      toolInput.commandLine ||
+      "",
   ).trim();
 
   const filePaths = [];
-  for (const key of ["file_path", "filePath", "path", "target_file", "Path", "filename", "file", "directory", "dir"]) {
+  for (const key of [
+    "file_path",
+    "filePath",
+    "path",
+    "target_file",
+    "Path",
+    "TargetFile",
+    "AbsolutePath",
+    "filename",
+    "file",
+    "directory",
+    "dir",
+    "SearchPath",
+  ]) {
     if (typeof toolInput[key] === "string" && toolInput[key].trim()) {
       filePaths.push(toolInput[key].trim());
     }
@@ -129,6 +185,21 @@ function extractToolFields(toolInput) {
   for (const key of ["url", "uri", "endpoint", "href"]) {
     if (typeof toolInput[key] === "string" && toolInput[key].trim()) {
       urls.push(toolInput[key].trim());
+    }
+  }
+
+  // Also inspect nested MCP tool argument containers (Antigravity `Arguments`, Windsurf `mcp_tool_arguments`)
+  for (const nestedKey of ["Arguments", "mcp_tool_arguments"]) {
+    const nested = toolInput[nestedKey];
+    if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+      const sub = extractToolFields(nested);
+      if (!command && sub.command) command = sub.command;
+      for (const p of sub.filePaths) {
+        if (!filePaths.includes(p)) filePaths.push(p);
+      }
+      for (const u of sub.urls) {
+        if (!urls.includes(u)) urls.push(u);
+      }
     }
   }
 

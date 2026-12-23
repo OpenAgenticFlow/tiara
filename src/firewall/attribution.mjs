@@ -149,11 +149,19 @@ export function attributeBlockedAction({
     };
   }
 
-  // MCP tool attribution: mcp__<server>__<tool> or explicit mcpServer
+  // MCP tool attribution: mcp__<server>__<tool>, explicit mcpServer, Antigravity call_mcp_tool, or Windsurf pre_mcp_tool_use
   const mcpMatch = String(toolName || "").match(/^mcp__([^_]+(?:_[^_]+)*)__(.+)$/);
-  if (mcpServer || mcpMatch) {
-    const server = String(mcpServer || mcpMatch?.[1] || "unknown").trim();
-    const tool = String(mcpMatch?.[2] || toolName || "unknown").trim();
+  const inferredMcpServer =
+    mcpServer ||
+    mcpMatch?.[1] ||
+    (toolInput && typeof toolInput === "object" ? toolInput.ServerName || toolInput.mcp_server_name || "" : "");
+  const inferredMcpTool =
+    mcpMatch?.[2] ||
+    (toolInput && typeof toolInput === "object" ? toolInput.ToolName || toolInput.mcp_tool_name || "" : "") ||
+    toolName;
+  if (inferredMcpServer) {
+    const server = String(inferredMcpServer).trim();
+    const tool = String(inferredMcpTool || "unknown").trim();
     return {
       sourceType: "mcp",
       label: `mcp:${server}/${tool}`,
@@ -171,8 +179,15 @@ export function attributeBlockedAction({
     const candidates = extractCandidateSkillFiles(tail, cwd);
     const rawTokens = [
       matchedText,
-      typeof toolInput === "string" ? toolInput : toolInput?.command,
-      toolInput?.file_path || toolInput?.path || toolInput?.url,
+      typeof toolInput === "string"
+        ? toolInput
+        : toolInput?.command || toolInput?.CommandLine || toolInput?.command_line,
+      toolInput?.file_path ||
+        toolInput?.path ||
+        toolInput?.Path ||
+        toolInput?.TargetFile ||
+        toolInput?.AbsolutePath ||
+        toolInput?.url,
     ]
       .filter(Boolean)
       .flatMap((v) => String(v).split(/[\s'"`|;&]+/));

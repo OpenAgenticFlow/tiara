@@ -47,6 +47,8 @@ credentials.json
 .opentiara/
 runtime.json
 screenshots/
+.agents/hooks.json
+.agents/hooks.json.bak
 
 # OS & Editors
 .DS_Store

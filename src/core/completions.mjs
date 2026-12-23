@@ -6,6 +6,7 @@ export const SUPPORTED_COMPLETION_SHELLS = Object.freeze(["zsh", "bash", "fish",
 
 const TOP_COMMANDS = Object.freeze([
   ["shield", "Install or manage the real-time AI agent exfiltration firewall"],
+  ["hook", "Run universal multi-agent lifecycle firewall hook (stdin/stdout JSON)"],
   ["allow", "Manage firewall allowlists (path/domain/tool) in policy.yaml"],
   ["scan", "Static audit of SKILL.md, CLAUDE.md, AGENTS.md, and MCP configs"],
   ["watch", "Stream real-time Little Snitch firewall blocks from the local Hub"],
@@ -28,7 +29,8 @@ const TOP_COMMANDS = Object.freeze([
 ]);
 
 const SUBCOMMAND_ARGS = Object.freeze({
-  shield: ["status", "uninstall", "--all", "--wrap-mcp", "--unwrap-mcp", "--mode", "--agent", "--policy", "--dry-run", "--json"],
+  shield: ["status", "uninstall", "--all", "--wrap-mcp", "--unwrap-mcp", "--mode", "--agent", "--workspace", "--project", "--policy", "--dry-run", "--json"],
+  hook: ["antigravity", "claude-code", "codex", "gemini-cli", "cursor", "windsurf", "vscode", "copilot", "cline", "--event"],
   allow: ["path", "domain", "tool", "--remove", "--list", "--policy", "--json"],
   scan: ["--no-defaults", "--json"],
   watch: ["--hub-url", "--token", "--no-color"],
