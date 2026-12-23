@@ -272,6 +272,13 @@ export function parsePolicyObject(raw) {
     }
   }
 
+  const rawAnchor = raw.audit_anchoring || raw.auditAnchoring || null;
+  const anchorModeRaw = String(rawAnchor?.mode || "off").trim().toLowerCase();
+  const anchorMode = ["off", "per-approval", "periodic"].includes(anchorModeRaw)
+    ? anchorModeRaw
+    : "off";
+  const anchorIntervalRaw = Number(rawAnchor?.interval_sec ?? rawAnchor?.intervalSec ?? 300);
+
   return {
     preset: presetName || null,
     blocked_origins: normalizeStringList(raw.blocked_origins || raw.blockedOrigins),
@@ -294,6 +301,12 @@ export function parsePolicyObject(raw) {
     escalation: {
       after_sec: Number.isFinite(afterSec) && afterSec > 0 ? afterSec : null,
       channels: normalizeStringList(escRaw.channels),
+    },
+    audit_anchoring: {
+      mode: anchorMode,
+      interval_sec: Number.isFinite(anchorIntervalRaw) && anchorIntervalRaw >= 10 ? anchorIntervalRaw : 300,
+      file_path: rawAnchor?.file_path || rawAnchor?.filePath || null,
+      webhook_url: rawAnchor?.webhook_url || rawAnchor?.webhookUrl || null,
     },
   };
 }

@@ -7,7 +7,13 @@ import os from "node:os";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { fileURLToPath } from "node:url";
-import { AuditLog, DEFAULT_AUDIT_LOG_PATH, verifyAuditChain } from "./core/audit-log.mjs";
+import { AUDIT_ANCHOR_PROTOCOL, AuditAnchorManager } from "./core/audit-anchor.mjs";
+import {
+  AuditLog,
+  DEFAULT_AUDIT_LOG_PATH,
+  verifyAuditAgainstAnchor,
+  verifyAuditChain,
+} from "./core/audit-log.mjs";
 import { detectDefaultShell, generateShellCompletion } from "./core/completions.mjs";
 import {
   DEFAULT_CONFIG_PATH,
@@ -101,7 +107,7 @@ Usage:
   opentiara proxy    [--hub-url http://127.0.0.1:7742] [--token <TOKEN>] [--policy <file>] -- <cmd> [args...]
   opentiara connect  [agent-id|--all|--list]
   opentiara service  <install|status|uninstall> [--tunnel tailscale|cloudflare|none] [--launch-chrome] [--imessage-otp] [--dry-run]
-  opentiara audit    <verify|export> [--path <file>] [--format jsonl|json] [--json]
+  opentiara audit    <verify|anchor|export> [--path <file>] [--anchor <file>] [--out <file>] [--pubkey <key>] [--format jsonl|json] [--json]
   opentiara policy   check [--path <file>] [--preset <name>] [--action <act>] [--origin <url>] [--amount <num>] [--risk <level>] [--json]
   opentiara extension manifest --extension-id <32-char-id> [--dry-run] [--json]
   opentiara native-host [--hub-url http://127.0.0.1:7742] [--token <TOKEN>]
@@ -240,6 +246,19 @@ export async function bootHub({
     spendingLedger,
   });
 
+  const anchorPolicy = resolvedPolicy?.audit_anchoring || {};
+  const auditAnchorMode =
+    env.OPENTIARA_AUDIT_ANCHOR_MODE || anchorPolicy.mode || "off";
+  const auditAnchorManager = new AuditAnchorManager({
+    mode: auditAnchorMode,
+    intervalSec: Number(env.OPENTIARA_AUDIT_ANCHOR_INTERVAL_SEC || anchorPolicy.interval_sec || 300),
+    filePath: env.OPENTIARA_AUDIT_ANCHOR_FILE || anchorPolicy.file_path || null,
+    webhookUrl: env.OPENTIARA_AUDIT_ANCHOR_WEBHOOK || anchorPolicy.webhook_url || null,
+    webhookSecret: env.OPENTIARA_AUDIT_ANCHOR_SECRET || null,
+    logger: (msg) => console.error(msg),
+  });
+  auditAnchorManager.start(() => auditLog.getHead());
+
   const tiaraServer = createTiaraServer({
     orchestrator,
     handoffQueue,
@@ -260,6 +279,7 @@ export async function bootHub({
         : false,
     sessionStorePath,
     deviceStorePath,
+    auditAnchorManager,
   });
 
   const addr = await tiaraServer.start();
@@ -423,6 +443,7 @@ export async function bootHub({
     publicUrl,
     token: tiaraServer.token,
     async stop() {
+      auditAnchorManager.stop();
       imessageProvider?.stop();
       await channelManager?.stop();
       await cdpProxy?.stop();
@@ -1189,15 +1210,54 @@ async function cmdAudit(opts) {
   const auditPath = String(opts.path || DEFAULT_AUDIT_LOG_PATH);
 
   if (action === "verify") {
-    const result = verifyAuditChain(auditPath);
+    const anchorPath = opts.anchor ? String(opts.anchor) : null;
+    const pubkey = opts.pubkey ? String(opts.pubkey) : null;
+    const result = anchorPath
+      ? verifyAuditAgainstAnchor(auditPath, anchorPath, { publicKeySpki: pubkey })
+      : verifyAuditChain(auditPath);
     if (opts.json) {
-      console.log(JSON.stringify({ path: auditPath, ...result }, null, 2));
+      console.log(JSON.stringify({ path: auditPath, anchor: anchorPath, ...result }, null, 2));
     } else if (result.valid) {
-      console.log(`Audit chain VERIFIED (${result.count} entries) — ${auditPath}`);
+      const suffix = anchorPath ? ` (anchored at seq ${result.anchoredSeq})` : "";
+      console.log(`Audit chain VERIFIED (${result.count} entries)${suffix} — ${auditPath}`);
     } else {
       console.error(`Audit chain BROKEN at seq ${result.brokenAtSeq}: ${result.reason}`);
     }
     if (!result.valid) process.exit(1);
+    return;
+  }
+
+  if (action === "anchor") {
+    const verifyRes = verifyAuditChain(auditPath);
+    if (!verifyRes.valid) {
+      console.error(`Cannot anchor broken audit chain at seq ${verifyRes.brokenAtSeq}: ${verifyRes.reason}`);
+      process.exit(1);
+    }
+    const anchor = {
+      protocol: AUDIT_ANCHOR_PROTOCOL,
+      seq: verifyRes.count,
+      headHash: verifyRes.headHash,
+      count: verifyRes.count,
+      anchoredAt: new Date().toISOString(),
+      reason: "cli",
+      hubId: "",
+      cosignature: null,
+    };
+    const outPath = opts.out ? String(opts.out) : null;
+    if (outPath) {
+      fs.mkdirSync(path.dirname(outPath), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(outPath, `${JSON.stringify(anchor)}\n`, { mode: 0o600 });
+      try {
+        fs.chmodSync(outPath, 0o600);
+      } catch {
+        // Ignore chmod on Windows
+      }
+    }
+    if (opts.json || !outPath) {
+      console.log(JSON.stringify(anchor, null, 2));
+    } else {
+      console.log(`Wrote audit anchor (seq=${anchor.seq}, head=${anchor.headHash.slice(0, 16)}…) → ${outPath}`);
+    }
     return;
   }
 
@@ -1216,7 +1276,7 @@ async function cmdAudit(opts) {
     return;
   }
 
-  throw new Error(`Unknown audit action "${action}". Use: verify | export`);
+  throw new Error(`Unknown audit action "${action}". Use: verify | anchor | export`);
 }
 
 async function cmdSetup(opts) {

@@ -66,7 +66,7 @@ const SUBCOMMAND_ARGS = Object.freeze({
     "antigravity",
   ],
   service: ["install", "status", "uninstall", "--tunnel", "--launch-chrome", "--imessage-otp", "--dry-run", "--json"],
-  audit: ["verify", "export", "--path", "--format", "--json"],
+  audit: ["verify", "anchor", "export", "--path", "--anchor", "--out", "--pubkey", "--format", "--json"],
   policy: ["check", "--path", "--preset", "--action", "--origin", "--amount", "--risk", "--json"],
   extension: ["manifest", "--extension-id", "--host-path", "--dry-run", "--json"],
   "native-host": ["--hub-url", "--token"],

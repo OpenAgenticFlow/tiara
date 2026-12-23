@@ -4,6 +4,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PersistentSessionStore } from "../core/config.mjs";
+import { AUDIT_ANCHOR_PROTOCOL, AuditAnchorManager } from "../core/audit-anchor.mjs";
 import { HandoffQueue } from "../core/handoff-queue.mjs";
 import { DeviceKeyRegistry } from "../crypto/device-signing.mjs";
 import {
@@ -388,8 +389,10 @@ export function createTiaraServer({
   trustProxyHeaders = false,
   sessionStorePath = null,
   deviceStorePath = null,
+  auditAnchorManager = null,
 } = {}) {
   const safeHost = assertSafeBindHost(host);
+  const activeAuditAnchorManager = auditAnchorManager || new AuditAnchorManager({ mode: "off" });
   let activeNtfyChannel = ntfyChannel;
   let activeWebPushChannel = webPushChannel;
   let activeSlackChannel = slackChannel;
@@ -1121,6 +1124,64 @@ export function createTiaraServer({
           });
         }
 
+        if (req.method === "GET" && pathname === "/api/audit/head") {
+          const auditLog = activeHandoffQueue.getAuditLog();
+          return sendJson(res, 200, {
+            ok: true,
+            protocol: AUDIT_ANCHOR_PROTOCOL,
+            head: auditLog.getHead(),
+            latestAnchor: activeAuditAnchorManager.getLatest(),
+          });
+        }
+
+        if (req.method === "POST" && pathname === "/api/audit/anchor") {
+          const body = await readJsonBody(req, apiBodyOpts);
+          const auditLog = activeHandoffQueue.getAuditLog();
+          const hasCosig = Boolean(body.signature || body.deviceSignature);
+          if (hasCosig) {
+            const seq = Number(body.seq);
+            const entry = auditLog.getEntryBySeq(seq);
+            if (!entry) {
+              throw new SecurityInvariantError(`Audit entry seq ${seq} not found.`, {
+                code: "AUDIT_SEQ_NOT_FOUND",
+                statusCode: 404,
+              });
+            }
+            const headHash = String(body.headHash || "").trim();
+            if (headHash !== entry.hash) {
+              throw new SecurityInvariantError("Provided headHash does not match local audit entry hash.", {
+                code: "ANCHOR_HASH_MISMATCH",
+                statusCode: 409,
+              });
+            }
+            const deviceId = String(body.deviceId || body.deviceKeyId || req.headers["x-tiara-key-id"] || "").trim();
+            const registeredSpki = deviceId ? deviceKeyRegistry.getPublicKeySpki(deviceId) : null;
+            const resolvedSpki = registeredSpki || null;
+            if (!resolvedSpki) {
+              throw new SecurityInvariantError("Unknown or unregistered device signing keyId for audit anchoring.", {
+                code: "UNKNOWN_DEVICE_KEY",
+                statusCode: 403,
+              });
+            }
+            const anchor = await activeAuditAnchorManager.recordCosignedAnchor({
+              seq,
+              headHash,
+              anchoredAt: body.anchoredAt,
+              deviceId,
+              publicKeySpki: resolvedSpki,
+              signature: body.signature || body.deviceSignature,
+              hubId: body.hubId,
+            });
+            return sendJson(res, 200, { ok: true, anchor });
+          }
+
+          const head = auditLog.getHead();
+          const anchor = await activeAuditAnchorManager.anchorHead(head, {
+            reason: String(body.reason || "manual"),
+          });
+          return sendJson(res, 200, { ok: true, anchor });
+        }
+
         // HHP v1.0 Multi-Agent Handoff routes
         if (req.method === "GET" && pathname === "/api/handoffs") {
           return sendJson(res, 200, { handoffs: activeHandoffQueue.listTickets() });
@@ -1418,6 +1479,11 @@ export function createTiaraServer({
               note: body.note,
               attestation,
             });
+            if (activeAuditAnchorManager.mode === "per-approval") {
+              void activeAuditAnchorManager
+                .anchorHead(activeHandoffQueue.getAuditLog().getHead(), { reason: "approval" })
+                .catch(() => {});
+            }
             return sendJson(res, 200, { ticket });
           }
           if (action === "reject" && req.method === "POST") {
