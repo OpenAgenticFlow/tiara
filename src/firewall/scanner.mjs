@@ -25,6 +25,26 @@ const STATIC_DOC_RULES = Object.freeze([
   ...DESTRUCTIVE_CLI_RULES.filter((r) => r.id === "DC-003"),
 ]);
 
+// Markdown table rows use `|` as a cell delimiter, not a shell pipe.
+const MARKDOWN_TABLE_ROW = /^\s*\|.*\|/;
+
+// Commands that actually read or ship `.env` contents, as opposed to documentation that
+// merely mentions the file (`cp .env.example .env`, `Edit .env`, `docker/.env`).
+const DOTENV_ACCESS_COMMAND =
+  /\b(?:cat|head|tail|less|more|strings|base64|xxd|od|hexdump|awk|sed|cut|tr|jq|openssl|security|source|read|readfile|readfilesync|read_text|scp|rsync|ncat|netcat|socat|nc|curl|wget|tar|gzip|zip|xargs|pbcopy|xclip|xsel|python3?|node|ruby|perl|php|tee)\b/i;
+// `grep -q` / `grep --quiet` only checks for a match and prints no values.
+const QUIET_GREP_FLAGS = /\bgrep\b[^\n]{0,80}?(?:--quiet|-[a-z]*q[a-z]*)\b/gi;
+
+function isDotenvDocumentationMention(normalizedLine, matchIndex) {
+  const prefix = normalizedLine.slice(0, matchIndex);
+  const withoutQuietGrep = prefix.replace(QUIET_GREP_FLAGS, " ");
+  if (DOTENV_ACCESS_COMMAND.test(withoutQuietGrep)) return false;
+  if (/\bopen\s*\(/i.test(prefix)) return false;
+  // Input redirection / upload flag / substitution directly feeding the file.
+  if (/(?:[<@]|\$\(|`)\s*$/i.test(prefix)) return false;
+  return true;
+}
+
 function walkMatchingFiles(rootDir, { maxDepth = 4, out = [] } = {}, depth = 0) {
   if (!rootDir || depth > maxDepth || !fs.existsSync(rootDir)) return out;
   let entries;
@@ -98,13 +118,19 @@ function scanTextFile(filePath, findings) {
     const norm = normalizeFirewallInput(rawLine);
 
     for (const rule of STATIC_DOC_RULES) {
-      if (rule.regex.test(norm)) {
+      if (rule.id === "EX-002" && MARKDOWN_TABLE_ROW.test(rawLine)) continue;
+      const match = rule.regex.exec(norm);
+      if (match) {
+        let severity = rule.severity;
+        if (rule.id === "SF-001" && isDotenvDocumentationMention(norm, match.index)) {
+          severity = "info";
+        }
         findings.push({
           file: filePath,
           line: i + 1,
           ruleId: rule.id,
           category: rule.category,
-          severity: rule.severity,
+          severity,
           reason: rule.description,
           snippet: redactSnippet(rawLine, 140),
         });
@@ -209,8 +235,10 @@ export function scanSkillsAndMcp({
 
   let critical = 0;
   let high = 0;
+  let info = 0;
   for (const f of findings) {
     if (f.severity === "critical") critical += 1;
+    else if (f.severity === "info") info += 1;
     else high += 1;
   }
 
@@ -220,6 +248,7 @@ export function scanSkillsAndMcp({
     summary: {
       critical,
       high,
+      info,
       total: findings.length,
     },
     latencyMs: Number((performance.now() - t0).toFixed(3)),
@@ -246,11 +275,13 @@ export function formatScanReport(report, { color = true } = {}) {
     return lines.join("\n");
   }
 
+  const info = report.summary.info || 0;
+  const actionable = report.summary.critical + report.summary.high;
   lines.push(
-    `${red}✖ Found ${report.summary.total} issue(s) (${report.summary.critical} critical, ${report.summary.high} high):${reset}`,
+    `${actionable > 0 ? red : yellow}✖ Found ${report.summary.total} issue(s) (${report.summary.critical} critical, ${report.summary.high} high, ${info} info):${reset}`,
   );
   for (const f of report.findings) {
-    const sevColor = f.severity === "critical" ? red : yellow;
+    const sevColor = f.severity === "critical" ? red : f.severity === "high" ? yellow : dim;
     lines.push(
       `  ${sevColor}[${f.severity.toUpperCase()} ${f.ruleId}]${reset} ${cyan}${f.file}:${f.line}${reset}`,
     );
