@@ -9,10 +9,11 @@ import {
   verifyExecutionBinding,
 } from "./binding.mjs";
 import {
+  extractNumericAmount,
   evaluateApprovalPolicy,
   evaluateVaultBinding,
-  extractNumericAmount,
 } from "./policy.mjs";
+import { buildExecutionReceipt, listExecutionReceipts } from "./receipt.mjs";
 import { SpendingLedger } from "./spending-ledger.mjs";
 import { generateApprovalNonce } from "../crypto/device-signing.mjs";
 import { resolveTotpCode } from "../crypto/totp.mjs";
@@ -1500,12 +1501,15 @@ export class HandoffQueue extends EventTarget {
     }
 
     this.#clearTimers(ctrl);
+    const approvedIso = new Date().toISOString();
     ticket.status = "APPROVED";
     ticket.executionState = "APPROVED";
     ticket.decision = "approved";
     ticket.note = String(note || "");
     ticket.approvalAttestation = attestation || null;
-    ticket.finishedAt = new Date().toISOString();
+    ticket.approvedAt = approvedIso;
+    ticket.signedBy = attestation?.deviceLabel || "paired-phone";
+    ticket.finishedAt = approvedIso;
     ticket.updatedAt = ticket.finishedAt;
     ticket.durationMs = Date.now() - ctrl.startedAtMs;
     const signLabel = attestation?.verified
@@ -1703,6 +1707,7 @@ export class HandoffQueue extends EventTarget {
           const nowIso = new Date().toISOString();
           ticket.status = "DRIFT_BLOCKED";
           ticket.executionState = "DRIFT_BLOCKED";
+          ticket.liveDomAmount = liveDomAmount;
           ticket.executionConsumedAt = nowIso;
           ticket.updatedAt = nowIso;
           ticket.timeline.push(
@@ -1829,6 +1834,7 @@ export class HandoffQueue extends EventTarget {
           const nowIso = new Date().toISOString();
           ticket.status = "DRIFT_BLOCKED";
           ticket.executionState = "DRIFT_BLOCKED";
+          ticket.livePageStateDigest = livePageStateDigest;
           ticket.executionConsumedAt = nowIso;
           ticket.updatedAt = nowIso;
           ticket.timeline.push(
@@ -1907,6 +1913,8 @@ export class HandoffQueue extends EventTarget {
       ticket.executionState = "EXECUTING";
       ticket.executionConsumedAt = nowIso;
       ticket.executionLeaseExpiresAt = nowMs + leaseMs;
+      ticket.liveDomAmount = liveDomAmount;
+      ticket.livePageStateDigest = livePageStateDigest;
       ticket.updatedAt = nowIso;
       if (ticket.origin) {
         this.#cdpProxy?.grantExecutionPass?.(ticket.origin, leaseMs);
@@ -2298,6 +2306,18 @@ export class HandoffQueue extends EventTarget {
     }
     this.#terminateTicket(ticket, ctrl, "Handoff halted via Kill Switch");
     return this.getTicket(ticketId);
+  }
+
+  getTicketReceipt(ticketId) {
+    const ticket = this.#tickets.get(ticketId);
+    if (!ticket) return null;
+    return buildExecutionReceipt(ticket, this.#auditLog.list({ limit: 2000 }));
+  }
+
+  listReceipts({ limit = 50 } = {}) {
+    return listExecutionReceipts(Array.from(this.#tickets.values()), this.#auditLog.list({ limit: 2000 }), {
+      limit,
+    });
   }
 
   killAll() {

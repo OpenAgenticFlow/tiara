@@ -1182,6 +1182,14 @@ export function createTiaraServer({
           return sendJson(res, 200, { ok: true, anchor });
         }
 
+        if (req.method === "GET" && pathname === "/api/receipts") {
+          const limit = Number(url.searchParams.get("limit") || 50);
+          return sendJson(res, 200, {
+            ok: true,
+            receipts: activeHandoffQueue.listReceipts({ limit }),
+          });
+        }
+
         // HHP v1.0 Multi-Agent Handoff routes
         if (req.method === "GET" && pathname === "/api/handoffs") {
           return sendJson(res, 200, { handoffs: activeHandoffQueue.listTickets() });
@@ -1259,11 +1267,19 @@ export function createTiaraServer({
         }
 
         const handoffMatch = pathname.match(
-          /^\/api\/handoffs\/([^/]+)(?:\/(frame|stream|approve|reject|kill|verify-execution|outcome|takeover\/action|takeover\/handback))?$/,
+          /^\/api\/handoffs\/([^/]+)(?:\/(receipt|frame|stream|approve|reject|kill|verify-execution|outcome|takeover\/action|takeover\/handback))?$/,
         );
         if (handoffMatch) {
           const ticketId = decodeURIComponent(handoffMatch[1]);
           const action = handoffMatch[2] || null;
+
+          if (action === "receipt" && req.method === "GET") {
+            const receipt = activeHandoffQueue.getTicketReceipt(ticketId);
+            if (!receipt) {
+              return sendJson(res, 404, { error: "Handoff receipt not found" });
+            }
+            return sendJson(res, 200, { ok: true, receipt });
+          }
 
           if (action === "frame" && req.method === "GET") {
             const frame = activeHandoffQueue.getTicketFrameBinary(ticketId);
