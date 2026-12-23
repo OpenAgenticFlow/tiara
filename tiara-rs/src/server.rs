@@ -383,7 +383,13 @@ fn handle_connection(
                 false
             } else {
                 let sessions = session_tokens.lock().unwrap();
-                sessions.iter().any(|s| constant_time_eq(&cookie_val, s))
+                let mut hit = false;
+                for s in sessions.iter() {
+                    if constant_time_eq(&cookie_val, s) {
+                        hit = true;
+                    }
+                }
+                hit
             }
         };
         if !bearer_ok && !cookie_ok {
@@ -874,6 +880,27 @@ fn build_clear_cookie(headers: &HashMap<String, String>) -> String {
     format!("tiara_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{secure}")
 }
 
+fn parse_origin_authority(origin: &str) -> Option<&str> {
+    let trimmed = origin.trim();
+    let rest = if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("http://") {
+        &trimmed[7..]
+    } else if trimmed.len() >= 8 && trimmed[..8].eq_ignore_ascii_case("https://") {
+        &trimmed[8..]
+    } else {
+        return None;
+    };
+    if rest.is_empty() {
+        return None;
+    }
+    if rest
+        .bytes()
+        .any(|b| matches!(b, b'/' | b'?' | b'#' | b'@' | b'\\' | 0x00..=0x20 | 0x7f))
+    {
+        return None;
+    }
+    Some(rest)
+}
+
 fn check_cookie_csrf(headers: &HashMap<String, String>) -> Result<(), VaultError> {
     if let Some(sfs) = headers.get("sec-fetch-site") {
         if sfs.trim().eq_ignore_ascii_case("cross-site") {
@@ -892,11 +919,13 @@ fn check_cookie_csrf(headers: &HashMap<String, String>) -> Result<(), VaultError
     if let Some(origin) = headers.get("origin") {
         let trimmed = origin.trim();
         if !trimmed.is_empty() {
-            let origin_host = trimmed
-                .split("://")
-                .nth(1)
-                .map(|rest| rest.split('/').next().unwrap_or(""))
-                .unwrap_or("");
+            let origin_host = parse_origin_authority(trimmed).ok_or_else(|| {
+                VaultError::new(
+                    "CSRF_ORIGIN_MISMATCH",
+                    403,
+                    "Malformed Origin header on cookie-authenticated request.",
+                )
+            })?;
             let req_host = headers.get("host").map(|s| s.trim()).unwrap_or("");
             if req_host.is_empty() || !origin_host.eq_ignore_ascii_case(req_host) {
                 return Err(VaultError::new(
@@ -1009,4 +1038,22 @@ fn send_json_with_extra_header(
     stream.write_all(head.as_bytes())?;
     stream.write_all(&body)?;
     stream.flush()
+}
+
+#[cfg(test)]
+mod csrf_origin_tests {
+    use super::parse_origin_authority;
+
+    #[test]
+    fn validates_origin_authority_strictly() {
+        assert_eq!(parse_origin_authority("http://127.0.0.1:7742"), Some("127.0.0.1:7742"));
+        assert_eq!(parse_origin_authority("https://box.tail.ts.net"), Some("box.tail.ts.net"));
+        assert_eq!(parse_origin_authority("http://[::1]:7742"), Some("[::1]:7742"));
+
+        assert_eq!(parse_origin_authority("https://evil@127.0.0.1:7742"), None);
+        assert_eq!(parse_origin_authority("http://127.0.0.1:7742/path"), None);
+        assert_eq!(parse_origin_authority("http://127.0.0.1:7742?q=1"), None);
+        assert_eq!(parse_origin_authority("javascript://127.0.0.1:7742"), None);
+        assert_eq!(parse_origin_authority(""), None);
+    }
 }

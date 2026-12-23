@@ -193,9 +193,13 @@ export class ExtensionBridgeNode {
     }
   }
 
-  async captureScreenshot(tabId, { quality = 65 } = {}) {
+  async captureScreenshot(tabId, { quality = 65, expectedOrigin = null } = {}) {
     const safeQuality = Math.max(25, Math.min(95, Math.round(Number(quality) || 65)));
-    const res = await this.sendCommand("capture_frame", { tabId, quality: safeQuality });
+    const res = await this.sendCommand("capture_frame", {
+      tabId,
+      quality: safeQuality,
+      origin: expectedOrigin,
+    });
     if (!res?.dataUri || typeof res.dataUri !== "string") {
       throw new SecurityInvariantError("Extension failed to capture visible tab frame.", {
         code: "EXTENSION_CAPTURE_FAILED",
@@ -205,7 +209,7 @@ export class ExtensionBridgeNode {
     return res.dataUri;
   }
 
-  async injectBlindSecret(tabId, selector, secret, expectedOrigin = null) {
+  async injectBlindSecret(tabId, selector, secret, expectedOrigin = null, opts = {}) {
     const claimId = this.parkSecretClaim(secret);
     try {
       const res = await this.sendCommand("blind_inject", {
@@ -213,11 +217,16 @@ export class ExtensionBridgeNode {
         selector,
         origin: expectedOrigin,
         claimId,
+        maskInput: opts?.maskInput !== false,
+        autoSubmit: Boolean(opts?.autoSubmit),
       });
       return {
         injected: Boolean(res?.injected),
         reason: res?.reason || null,
         selector,
+        masked: Boolean(res?.masked),
+        splitCount: Number(res?.splitCount) || 1,
+        submitted: Boolean(res?.submitted),
       };
     } finally {
       // Ensure unclaimed secret bytes are wiped immediately if extension failed before claiming
@@ -321,8 +330,8 @@ export class ExtensionBridgeNode {
     };
   }
 
-  async readSanitizedSummary(tabId) {
-    const res = await this.sendCommand("read_summary", { tabId });
+  async readSanitizedSummary(tabId, expectedOrigin = null) {
+    const res = await this.sendCommand("read_summary", { tabId, origin: expectedOrigin });
     return sanitizeScreenOutput(
       `Title: ${res?.title || ""}\nOrigin: ${res?.origin || ""}\nText: ${res?.snippet || ""}`,
     );

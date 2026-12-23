@@ -99,6 +99,8 @@ export function createNativeHostBridge({
           origin: cmd.origin,
           selector: cmd.selector,
           secret: claimedSecret,
+          maskInput: cmd.maskInput !== false,
+          autoSubmit: Boolean(cmd.autoSubmit),
         };
         writeNativeFrame(outbound);
         outbound.secret = "";
