@@ -29,7 +29,16 @@ Copy [`mcp.example.json`](mcp.example.json) into your IDE/agent `mcp.json` so Pl
 
 ## 2b. Hard Interception Mode (`opentiara proxy`, Recommended for Checkout / Admin Flows)
 
-Wrap Playwright MCP with OpenTiara's transparent stdio **MCP Action Proxy** so destructive/critical browser tool calls (`browser_click`, `browser_submit`, `browser_evaluate`, etc.) are hard-intercepted at the protocol layer — even if a prompt-injected model tries to skip `tiara_request_approval`:
+Auto-configure both OpenTiara MCP (`--cdp-proxy-port 9223`) and Playwright MCP wrapped by `opentiara proxy` in one command:
+
+```bash
+npx -y opentiara connect cursor --proxy playwright
+# Or Claude Code / VS Code / all detected agents:
+npx -y opentiara connect claude-code --proxy playwright
+npx -y opentiara connect --list-presets
+```
+
+Or add manually to `mcp.json` so destructive/critical browser tool calls (`browser_click`, `browser_submit`, `browser_evaluate`, etc.) are hard-intercepted at the protocol layer — even if a prompt-injected model tries to skip `tiara_request_approval`:
 
 ```json
 {

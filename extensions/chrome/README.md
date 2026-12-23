@@ -8,20 +8,27 @@ Zero-CDP-flag Blind OTP & Blind Fill companion for Chrome. Instead of relaunchin
 - **Strict origin pinning**: Refuses injection with `DOM_ORIGIN_MISMATCH` if the active tab origin does not exactly match the approved ticket origin.
 - **Zero plaintext logging**: Secrets are cleared in `finally` and never printed to the service worker console or returned in responses.
 
-## Setup
+## 1-Click Setup (No `git clone` Required)
 
-1. Open `chrome://extensions`, enable **Developer mode**, and click **Load unpacked** -> select `extensions/chrome/`.
-2. Copy the 32-character Extension ID from the card.
-3. Generate and install the Native Messaging host manifest:
+1. Either download `opentiara-chrome-extension-vX.Y.Z.zip` from [GitHub Releases](https://github.com/openkeep/opentiara/releases) and unzip it, **or** print the bundled extension folder path directly from npm:
 
 ```bash
-npx -y opentiara extension manifest --extension-id <32-char-extension-id>
+npx -y opentiara extension path
 ```
 
-4. Run the loopback stdio bridge (or let Chrome invoke it directly once registered via the manifest):
+2. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select that folder.
+3. Run the 1-click installer (creates the executable `opentiara-native-host` wrapper and writes `dev.opentiara.host.json` for Chrome or `--browser all` for Brave/Edge/Arc/Chromium):
 
 ```bash
-npx -y opentiara native-host
+npx -y opentiara extension install --extension-id <32-char-extension-id>
+# Or install across all detected Chromium browsers:
+npx -y opentiara extension install --extension-id <32-char-extension-id> --browser all
 ```
 
-Use `--dry-run` on `extension manifest` to preview the manifest path and JSON without writing to disk.
+4. Verify installation and live Hub connection:
+
+```bash
+npx -y opentiara extension status
+```
+
+Use `--dry-run` on `extension install` or `extension manifest` to preview the wrapper and manifest JSON without writing to disk.
