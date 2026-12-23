@@ -4,6 +4,18 @@ All notable changes to **OpenTiara** are documented in this file.
 
 ## [Unreleased]
 
+## [v0.7.2] — 2026-12-23 — Static Scanner CLI Parsing & Markdown False-Positive Fixes
+
+### `opentiara scan` Reliability (`#142`)
+- **Boolean CLI Flag Parsing (`src/cli.mjs`)**: Known boolean flags (`--no-defaults`, `--json`, `--no-color`, `--fast`, `--dry-run`, `--help`, `--launch-chrome`, `--wrap-mcp`, `--unwrap-mcp`) no longer consume the following token, so `opentiara scan --no-defaults <path>` scans `<path>` instead of silently scanning 0 files.
+- **Markdown False Positives Cut (`EX-005`, `EX-003`, `EX-002`, `SF-001`, `DC-003`)**:
+  - `EX-005` (DNS exfil) now requires `dig`/`nslookup`/`host` in command position and ignores markdown inline-code spans as shell substitution.
+  - `EX-003` (`curl`/`wget` + substitution) only matches real shell command backticks, not markdown code spans or prose.
+  - `EX-002` (pipe into network) treats `||` as logical OR and skips markdown table rows in the static scanner.
+  - `DC-003` requires an actual `curl`/`wget` argument before the pipe so prose mentions like `curl | sh` are not flagged.
+  - `SF-001` downgrades documentation/setup `.env` mentions to `info` in the static scanner while real reads/exfiltration stay `critical`; `info` findings do not fail the scan CLI exit code.
+- **Regression Tests**: Added `tests/scan-cli-and-markdown-fp.test.mjs` covering flag ordering, false-positive shapes, and true-positive attacks.
+
 ## [v0.7.1] — 2026-12-23 — Show HN Red-Team Proofing, 1-Click MCP Wrapping & VPS Firewall
 
 ### Local PC → 24/7 VPS/Linux Server Hardening (`#137`, `#138`)
