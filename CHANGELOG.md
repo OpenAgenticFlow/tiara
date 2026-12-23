@@ -4,6 +4,17 @@ All notable changes to **OpenTiara** are documented in this file.
 
 ## [Unreleased]
 
+## [v0.7.1] — 2026-12-23 — Show HN Red-Team Proofing, 1-Click MCP Wrapping & VPS Firewall
+
+### Local PC → 24/7 VPS/Linux Server Hardening (`#137`, `#138`)
+- **Red-Team Evasion Normalization & VPS/Server Rules (`#137`)**:
+  - Upgraded `normalizeFirewallInput` to decode ANSI-C hex escapes (`$'\x2e\x65\x6e\x76'`), normalize `${IFS}`/`$IFS`, collapse empty quotes & string concat splits (`'.en'+'v'`), and collapse simple shell brace expansions (`.e{n,n}v`).
+  - Expanded `SF-001`/`SF-002` (preserving clean allow for `.env.example`/`.env.sample`/`.env.template`) and added `SF-011` (`/proc/*/environ`), `SF-012` (`~/.pgpass`, `~/.my.cnf`, k8s SA token, terraform/vault/stripe creds), `EX-008` (`scp`/`rsync`/`sftp`/`ftp`), `EX-009` (cloud IMDS `169.254.169.254`, `169.254.170.2`, `metadata.google.internal`), and `CD-006` (`printenv`/`env -0`, `pbcopy < .env`).
+- **1-Click MCP Wrapping & `opentiara allow` Policy CLI (`#138`)**:
+  - Added `opentiara shield --wrap-mcp | --unwrap-mcp | --mode smart|strict|audit | --agent <id>` across all 9 JSON agent MCP configs (`0600` `.bak` backups, idempotent, preserves `opentiara` itself, `env`, and remote URL entries).
+  - Added `opentiara allow <path|domain|tool> <value> | --remove <kind> <value> | --list` backed by zero-dep YAML/JSON round-trip writer `updatePolicyFirewall`.
+- **Release Reliability**: Extended Official MCP Registry npm-readiness polling window to 6 minutes (`24 × 15s`) so OIDC publishing completes on the first attempt.
+
 ## [v0.7.0] — 2026-12-23 — Little Snitch for Claude Code, OpenClaw & MCP
 
 ### Real-Time AI Agent Exfiltration Firewall (`#125`, `#126`, `#127`, `#128`)

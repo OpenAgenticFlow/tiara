@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "OpenTiara Companion",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Zero-CDP-flag local Blind OTP & Blind Fill companion for OpenTiara Human Sidecar.",
   "permissions": [
     "activeTab",
