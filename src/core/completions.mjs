@@ -32,7 +32,7 @@ const SUBCOMMAND_ARGS = Object.freeze({
   allow: ["path", "domain", "tool", "--remove", "--list", "--policy", "--json"],
   scan: ["--no-defaults", "--json"],
   watch: ["--hub-url", "--token", "--no-color"],
-  demo: ["firewall", "--fast", "--json", "--no-color"],
+  demo: ["firewall", "redteam", "--fast", "--json", "--no-color"],
   setup: ["--yes", "--launch-chrome", "--keep-awake", "--no-tunnel", "--no-open", "--no-qr", "--cdp-url", "--port", "--host"],
   start: [
     "--persistent-pair",

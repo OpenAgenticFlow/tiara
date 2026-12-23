@@ -11,6 +11,11 @@ import {
   parsePolicyFile,
   updatePolicyFirewall,
 } from "../core/policy.mjs";
+import {
+  SIMULATION_SCENARIOS,
+  inspectCustomPayload,
+  runFirewallSimulation,
+} from "../firewall/simulator.mjs";
 import { DeviceKeyRegistry } from "../crypto/device-signing.mjs";
 import {
   E2eReplayCache,
@@ -1112,6 +1117,44 @@ export function createTiaraServer({
             format: updated.format,
             firewall: updated.firewall,
           });
+        }
+
+        if (req.method === "GET" && pathname === "/api/firewall/scenarios") {
+          return sendJson(res, 200, { ok: true, scenarios: SIMULATION_SCENARIOS });
+        }
+
+        if (req.method === "POST" && pathname === "/api/firewall/simulate") {
+          const body = await readJsonBody(req, apiBodyOpts);
+          const scenarioId = String(body.scenarioId || "all");
+          const results = runFirewallSimulation(scenarioId, {
+            handoffQueue: activeHandoffQueue,
+          });
+          return sendJson(res, 200, { ok: true, results });
+        }
+
+        if (req.method === "POST" && pathname === "/api/firewall/test-payload") {
+          const body = await readJsonBody(req, apiBodyOpts);
+          const result = inspectCustomPayload({
+            mode: body.mode || "input",
+            toolName: body.toolName || "Bash",
+            payload: body.payload || "",
+            mcpServer: body.mcpServer || "custom-mcp",
+          });
+          if (body.record && result.blocked) {
+            activeHandoffQueue.recordFirewallEvent({
+              agent: "redteam-lab",
+              toolName: body.toolName || "Bash",
+              decision: result.decision === "require_approval" ? "require_approval" : "block",
+              severity: "critical",
+              category: result.category || (result.mode === "output" ? "secret_dlp" : "policy"),
+              ruleId: result.ruleId || "FW-000",
+              reason: result.reason,
+              targetSummary: String(body.payload || "").slice(0, 100),
+              attribution: { sourceType: "lab", label: result.source || "redteam-lab", file: null, line: null, snippet: null, server: null, tool: null },
+              latencyMs: result.latencyMs,
+            });
+          }
+          return sendJson(res, 200, { ok: true, result });
         }
 
         if (req.method === "GET" && pathname === "/api/events") {
