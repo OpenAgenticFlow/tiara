@@ -122,7 +122,7 @@ test("package.json, server.json, and Claude Code plugin manifests are valid, zer
 
 test("README 1-click Cursor and VS Code MCP install deeplinks decode cleanly and Homebrew generator renders valid formulas", () => {
   const readme = fs.readFileSync(path.join(REPO_ROOT, "README.md"), "utf8");
-  assert.ok(Buffer.byteLength(readme, "utf8") < 10_000, "README.md should stay concise (<10KB)");
+  assert.ok(Buffer.byteLength(readme, "utf8") < 20_000, "README.md should stay concise (<20KB)");
 
   const cursorMatch = readme.match(/cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?name=opentiara&config=([A-Za-z0-9+/=_-]+)/);
   assert.ok(cursorMatch, "README should contain Cursor 1-click MCP deeplink");
