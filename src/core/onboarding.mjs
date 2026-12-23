@@ -538,22 +538,40 @@ function resolveClaudeSettingsPath(homeDir = os.homedir()) {
   return path.join(homeDir, ".claude", "settings.json");
 }
 
+export const CLAUDE_SHIELD_POST_MATCHER = "Bash|Read|Grep|WebFetch|mcp__.*";
+
 function isOpenTiaraHookEntry(entry) {
   if (!entry || typeof entry !== "object") return false;
   const hooks = Array.isArray(entry.hooks) ? entry.hooks : [];
   return hooks.some(
-    (h) => typeof h?.command === "string" && h.command.includes("pre-tool-use-hook.mjs"),
+    (h) =>
+      typeof h?.command === "string" &&
+      (h.command.includes("pre-tool-use-hook.mjs") || h.command.includes("post-tool-use-hook.mjs")),
   );
 }
 
+function isOpenTiaraPostHookEntry(entry) {
+  if (!entry || typeof entry !== "object") return false;
+  const hooks = Array.isArray(entry.hooks) ? entry.hooks : [];
+  return hooks.some(
+    (h) => typeof h?.command === "string" && h.command.includes("post-tool-use-hook.mjs"),
+  );
+}
+
+function resolveOpenClawPluginsPath(homeDir = os.homedir()) {
+  return path.join(homeDir, ".openclaw", "plugins.json");
+}
+
 /**
- * Installs or updates the OpenTiara Little Snitch `PreToolUse` firewall hook in
- * `~/.claude/settings.json` idempotently (creates a `.bak` backup with mode 0600).
+ * Installs or updates the OpenTiara Little Snitch `PreToolUse` (and optional `PostToolUse`)
+ * firewall hooks in `~/.claude/settings.json` idempotently (creates a `.bak` backup with mode 0600).
  */
 export function installClaudeCodeShield({
   homeDir = os.homedir(),
   hookScriptPath,
+  postHookScriptPath = null,
   matcher = CLAUDE_SHIELD_MATCHER,
+  postMatcher = CLAUDE_SHIELD_POST_MATCHER,
   dryRun = false,
 } = {}) {
   if (!hookScriptPath || typeof hookScriptPath !== "string") {
@@ -565,6 +583,12 @@ export function installClaudeCodeShield({
     matcher,
     hooks: [{ type: "command", command: desiredCommand }],
   };
+  const desiredPostEntry = postHookScriptPath
+    ? {
+        matcher: postMatcher,
+        hooks: [{ type: "command", command: `node ${JSON.stringify(postHookScriptPath)}` }],
+      }
+    : null;
 
   let data = {};
   const existed = fs.existsSync(settingsPath);
@@ -582,28 +606,36 @@ export function installClaudeCodeShield({
   if (!data.hooks || typeof data.hooks !== "object") data.hooks = {};
   const existingPre = Array.isArray(data.hooks.PreToolUse) ? [...data.hooks.PreToolUse] : [];
   const existingIdx = existingPre.findIndex(isOpenTiaraHookEntry);
+  const preChanged =
+    existingIdx < 0 || JSON.stringify(existingPre[existingIdx]) !== JSON.stringify(desiredEntry);
 
-  if (
-    existingIdx >= 0 &&
-    JSON.stringify(existingPre[existingIdx]) === JSON.stringify(desiredEntry)
-  ) {
+  if (existingIdx >= 0) existingPre[existingIdx] = desiredEntry;
+  else existingPre.push(desiredEntry);
+  data.hooks.PreToolUse = existingPre;
+
+  let postChanged = false;
+  if (desiredPostEntry) {
+    const existingPost = Array.isArray(data.hooks.PostToolUse) ? [...data.hooks.PostToolUse] : [];
+    const postIdx = existingPost.findIndex(isOpenTiaraPostHookEntry);
+    postChanged =
+      postIdx < 0 || JSON.stringify(existingPost[postIdx]) !== JSON.stringify(desiredPostEntry);
+    if (postIdx >= 0) existingPost[postIdx] = desiredPostEntry;
+    else existingPost.push(desiredPostEntry);
+    data.hooks.PostToolUse = existingPost;
+  }
+
+  if (!preChanged && !postChanged) {
     return {
       installed: true,
       updated: false,
       alreadyConfigured: true,
       settingsPath,
       matcher,
+      postHookInstalled: Boolean(desiredPostEntry),
       command: desiredCommand,
       backupPath: null,
     };
   }
-
-  if (existingIdx >= 0) {
-    existingPre[existingIdx] = desiredEntry;
-  } else {
-    existingPre.push(desiredEntry);
-  }
-  data.hooks.PreToolUse = existingPre;
 
   let backupPath = null;
   if (!dryRun) {
@@ -627,13 +659,15 @@ export function installClaudeCodeShield({
     alreadyConfigured: false,
     settingsPath,
     matcher,
+    postHookInstalled: Boolean(desiredPostEntry),
     command: desiredCommand,
     backupPath,
   };
 }
 
 /**
- * Removes the OpenTiara `PreToolUse` hook from `~/.claude/settings.json` while preserving other hooks.
+ * Removes the OpenTiara `PreToolUse` and `PostToolUse` hooks from `~/.claude/settings.json`
+ * while preserving unrelated user hooks.
  */
 export function uninstallClaudeCodeShield({ homeDir = os.homedir(), dryRun = false } = {}) {
   const settingsPath = resolveClaudeSettingsPath(homeDir);
@@ -642,17 +676,100 @@ export function uninstallClaudeCodeShield({ homeDir = os.homedir(), dryRun = fal
   }
   const data = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
   const existingPre = Array.isArray(data?.hooks?.PreToolUse) ? data.hooks.PreToolUse : [];
-  const filtered = existingPre.filter((entry) => !isOpenTiaraHookEntry(entry));
-  if (filtered.length === existingPre.length) {
+  const filteredPre = existingPre.filter((entry) => !isOpenTiaraHookEntry(entry));
+  const existingPost = Array.isArray(data?.hooks?.PostToolUse) ? data.hooks.PostToolUse : [];
+  const filteredPost = existingPost.filter((entry) => !isOpenTiaraPostHookEntry(entry));
+  const removed = filteredPre.length !== existingPre.length || filteredPost.length !== existingPost.length;
+  if (!removed) {
     return { removed: false, settingsPath };
   }
   if (!dryRun) {
     const backupPath = `${settingsPath}.bak`;
     fs.copyFileSync(settingsPath, backupPath);
-    data.hooks.PreToolUse = filtered;
+    if (!data.hooks || typeof data.hooks !== "object") data.hooks = {};
+    data.hooks.PreToolUse = filteredPre;
+    if (Array.isArray(data.hooks.PostToolUse)) {
+      data.hooks.PostToolUse = filteredPost;
+    }
     fs.writeFileSync(settingsPath, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
   }
   return { removed: true, dryRun: Boolean(dryRun), settingsPath };
+}
+
+/**
+ * Registers the OpenTiara bidirectional firewall plugin in `~/.openclaw/plugins.json`.
+ */
+export function installOpenClawShield({
+  homeDir = os.homedir(),
+  pluginPath,
+  dryRun = false,
+} = {}) {
+  if (!pluginPath || typeof pluginPath !== "string") {
+    throw new Error("pluginPath is required.");
+  }
+  const pluginsPath = resolveOpenClawPluginsPath(homeDir);
+  let data = { plugins: [] };
+  const existed = fs.existsSync(pluginsPath);
+  if (existed) {
+    const raw = fs.readFileSync(pluginsPath, "utf8");
+    if (raw.trim().length > 0) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        data = { plugins: parsed };
+      } else if (parsed && typeof parsed === "object") {
+        data = { ...parsed, plugins: Array.isArray(parsed.plugins) ? [...parsed.plugins] : [] };
+      }
+    }
+  }
+
+  const entry = {
+    id: "opentiara-firewall",
+    path: pluginPath,
+    enabled: true,
+    events: ["tool:pre", "tool:post"],
+  };
+  const idx = data.plugins.findIndex(
+    (p) => (typeof p === "string" ? p.includes("opentiara-firewall-plugin") : p?.id === "opentiara-firewall"),
+  );
+  if (idx >= 0 && JSON.stringify(data.plugins[idx]) === JSON.stringify(entry)) {
+    return { installed: true, updated: false, alreadyConfigured: true, pluginsPath, pluginPath };
+  }
+  if (idx >= 0) data.plugins[idx] = entry;
+  else data.plugins.push(entry);
+
+  if (!dryRun) {
+    fs.mkdirSync(path.dirname(pluginsPath), { recursive: true, mode: 0o700 });
+    if (existed) {
+      const backupPath = `${pluginsPath}.bak`;
+      fs.copyFileSync(pluginsPath, backupPath);
+      try {
+        fs.chmodSync(backupPath, 0o600);
+      } catch {
+        // ignore chmod on Windows
+      }
+    }
+    fs.writeFileSync(pluginsPath, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
+  }
+  return { installed: !dryRun, dryRun: Boolean(dryRun), updated: true, alreadyConfigured: false, pluginsPath, pluginPath };
+}
+
+/**
+ * Removes the OpenTiara firewall plugin from `~/.openclaw/plugins.json`.
+ */
+export function uninstallOpenClawShield({ homeDir = os.homedir(), dryRun = false } = {}) {
+  const pluginsPath = resolveOpenClawPluginsPath(homeDir);
+  if (!fs.existsSync(pluginsPath)) return { removed: false, pluginsPath };
+  const parsed = JSON.parse(fs.readFileSync(pluginsPath, "utf8"));
+  const list = Array.isArray(parsed?.plugins) ? parsed.plugins : [];
+  const filtered = list.filter(
+    (p) => !(typeof p === "string" ? p.includes("opentiara-firewall-plugin") : p?.id === "opentiara-firewall"),
+  );
+  if (filtered.length === list.length) return { removed: false, pluginsPath };
+  if (!dryRun) {
+    fs.copyFileSync(pluginsPath, `${pluginsPath}.bak`);
+    fs.writeFileSync(pluginsPath, `${JSON.stringify({ ...parsed, plugins: filtered }, null, 2)}\n`, { mode: 0o600 });
+  }
+  return { removed: true, dryRun: Boolean(dryRun), pluginsPath };
 }
 
 function getJsonAgentTargets({ homeDir = os.homedir(), platform = process.platform, env = process.env } = {}) {
@@ -834,17 +951,36 @@ export function getShieldStatus({
   env = process.env,
 } = {}) {
   const settingsPath = resolveClaudeSettingsPath(homeDir);
-  let claudeCode = { installed: false, settingsPath, matcher: null };
+  let claudeCode = { installed: false, preToolUse: false, postToolUse: false, settingsPath, matcher: null };
   if (fs.existsSync(settingsPath)) {
     try {
       const data = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
       const existingPre = Array.isArray(data?.hooks?.PreToolUse) ? data.hooks.PreToolUse : [];
+      const existingPost = Array.isArray(data?.hooks?.PostToolUse) ? data.hooks.PostToolUse : [];
       const entry = existingPre.find(isOpenTiaraHookEntry);
+      const postEntry = existingPost.find(isOpenTiaraPostHookEntry);
       claudeCode = {
         installed: Boolean(entry),
+        preToolUse: Boolean(entry),
+        postToolUse: Boolean(postEntry),
         settingsPath,
         matcher: entry?.matcher || null,
       };
+    } catch {
+      // ignore parse failure
+    }
+  }
+
+  const pluginsPath = resolveOpenClawPluginsPath(homeDir);
+  let openclaw = { installed: false, pluginsPath };
+  if (fs.existsSync(pluginsPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(pluginsPath, "utf8"));
+      const list = Array.isArray(parsed?.plugins) ? parsed.plugins : [];
+      const found = list.some(
+        (p) => (typeof p === "string" ? p.includes("opentiara-firewall-plugin") : p?.id === "opentiara-firewall"),
+      );
+      openclaw = { installed: found, pluginsPath };
     } catch {
       // ignore parse failure
     }
@@ -869,6 +1005,7 @@ export function getShieldStatus({
 
   return {
     claudeCode,
+    openclaw,
     wrappedMcpCount: wrappedServers.length,
     wrappedServers,
   };

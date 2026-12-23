@@ -6,6 +6,11 @@ import { fileURLToPath } from "node:url";
 import { PersistentSessionStore } from "../core/config.mjs";
 import { AUDIT_ANCHOR_PROTOCOL, AuditAnchorManager } from "../core/audit-anchor.mjs";
 import { HandoffQueue } from "../core/handoff-queue.mjs";
+import {
+  DEFAULT_POLICY_PATH,
+  parsePolicyFile,
+  updatePolicyFirewall,
+} from "../core/policy.mjs";
 import { DeviceKeyRegistry } from "../crypto/device-signing.mjs";
 import {
   E2eReplayCache,
@@ -390,8 +395,10 @@ export function createTiaraServer({
   sessionStorePath = null,
   deviceStorePath = null,
   auditAnchorManager = null,
+  policyPath = null,
 } = {}) {
   const safeHost = assertSafeBindHost(host);
+  const resolvedPolicyPath = policyPath || DEFAULT_POLICY_PATH;
   const activeAuditAnchorManager = auditAnchorManager || new AuditAnchorManager({ mode: "off" });
   let activeNtfyChannel = ntfyChannel;
   let activeWebPushChannel = webPushChannel;
@@ -1072,6 +1079,39 @@ export function createTiaraServer({
           const body = await readJsonBody(req, apiBodyOpts);
           const event = activeHandoffQueue.recordFirewallEvent(body);
           return sendJson(res, 201, { ok: true, event });
+        }
+
+        if (req.method === "POST" && pathname === "/api/firewall/allow") {
+          const body = await readJsonBody(req, apiBodyOpts);
+          const patch = { filePath: resolvedPolicyPath };
+          if (body.mode !== undefined && body.mode !== null && body.mode !== "") {
+            patch.mode = String(body.mode);
+          }
+          if (body.kind && body.value) {
+            const k = String(body.kind).trim().toLowerCase();
+            const v = String(body.value).trim();
+            if (!["path", "domain", "tool"].includes(k)) {
+              return sendJson(res, 400, { error: `Invalid allowlist kind "${k}". Use path, domain, or tool.` });
+            }
+            if (body.remove) {
+              if (k === "path") patch.removePath = v;
+              else if (k === "domain") patch.removeDomain = v;
+              else patch.removeTool = v;
+            } else {
+              if (k === "path") patch.addPath = v;
+              else if (k === "domain") patch.addDomain = v;
+              else patch.addTool = v;
+            }
+          }
+          const updated = updatePolicyFirewall(patch);
+          const reloadedPolicy = parsePolicyFile(resolvedPolicyPath);
+          activeHandoffQueue.setPolicy?.(reloadedPolicy);
+          broadcastSse("firewall_policy", { firewall: updated.firewall });
+          return sendJson(res, 200, {
+            ok: true,
+            format: updated.format,
+            firewall: updated.firewall,
+          });
         }
 
         if (req.method === "GET" && pathname === "/api/events") {
