@@ -1,0 +1,17 @@
+{
+  "opentiara-firewall": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "npx -y opentiara hook antigravity --event pre",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

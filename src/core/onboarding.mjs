@@ -941,12 +941,707 @@ export function unwrapAgentMcpConfigs({
   return { agentsUpdated, dryRun: Boolean(dryRun), unwrapped };
 }
 
+function writeJsonWithBackup(targetPath, data, { existed, dryRun }) {
+  let backupPath = null;
+  if (!dryRun) {
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true, mode: 0o700 });
+    if (existed) {
+      backupPath = `${targetPath}.bak`;
+      fs.copyFileSync(targetPath, backupPath);
+      try {
+        fs.chmodSync(backupPath, 0o600);
+      } catch {
+        // ignore chmod on Windows
+      }
+    }
+    fs.writeFileSync(targetPath, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
+  }
+  return backupPath;
+}
+
+function readJsonObjectOrEmpty(targetPath) {
+  const existed = fs.existsSync(targetPath);
+  if (!existed) return { data: {}, existed: false };
+  const raw = fs.readFileSync(targetPath, "utf8");
+  if (!raw.trim()) return { data: {}, existed: true };
+  const parsed = JSON.parse(raw);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`Refusing to overwrite non-object JSON at ${targetPath}`);
+  }
+  return { data: parsed, existed: true };
+}
+
+function isOpenTiaraUniversalCommand(cmd) {
+  return (
+    typeof cmd === "string" &&
+    (cmd.includes("integrations/universal/hook.mjs") ||
+      cmd.includes("integrations\\universal\\hook.mjs") ||
+      cmd.includes("opentiara hook "))
+  );
+}
+
+function buildUniversalHookCommand(hookScriptPath, agent, event = "pre") {
+  return `node ${JSON.stringify(hookScriptPath)} --agent ${agent} --event ${event}`;
+}
+
 /**
- * Checks whether the OpenTiara firewall shield is currently installed in Claude Code
- * and counts third-party MCP servers wrapped with `opentiara proxy`.
+ * Installs or updates the OpenTiara `PreToolUse` firewall hook for Antigravity
+ * in `~/.gemini/config/hooks.json` (global) or `<workspaceDir>/.agents/hooks.json`.
+ */
+export function installAntigravityShield({
+  homeDir = os.homedir(),
+  workspaceDir = null,
+  hookScriptPath,
+  dryRun = false,
+} = {}) {
+  if (!hookScriptPath || typeof hookScriptPath !== "string") {
+    throw new Error("hookScriptPath is required.");
+  }
+  const configPath = workspaceDir
+    ? path.join(workspaceDir, ".agents", "hooks.json")
+    : path.join(homeDir, ".gemini", "config", "hooks.json");
+  const { data, existed } = readJsonObjectOrEmpty(configPath);
+  const command = buildUniversalHookCommand(hookScriptPath, "antigravity", "pre");
+  const desired = {
+    enabled: true,
+    PreToolUse: [
+      {
+        matcher: "*",
+        hooks: [{ type: "command", command, timeout: 15 }],
+      },
+    ],
+  };
+
+  if (JSON.stringify(data["opentiara-firewall"]) === JSON.stringify(desired)) {
+    return {
+      agent: "antigravity",
+      installed: true,
+      updated: false,
+      alreadyConfigured: true,
+      dryRun: Boolean(dryRun),
+      configPath,
+      command,
+      backupPath: null,
+    };
+  }
+
+  data["opentiara-firewall"] = desired;
+  const backupPath = writeJsonWithBackup(configPath, data, { existed, dryRun });
+  return {
+    agent: "antigravity",
+    installed: !dryRun,
+    updated: true,
+    alreadyConfigured: false,
+    dryRun: Boolean(dryRun),
+    configPath,
+    command,
+    backupPath,
+  };
+}
+
+export function uninstallAntigravityShield({
+  homeDir = os.homedir(),
+  workspaceDir = null,
+  dryRun = false,
+} = {}) {
+  const configPath = workspaceDir
+    ? path.join(workspaceDir, ".agents", "hooks.json")
+    : path.join(homeDir, ".gemini", "config", "hooks.json");
+  if (!fs.existsSync(configPath)) return { agent: "antigravity", removed: false, configPath };
+  const { data } = readJsonObjectOrEmpty(configPath);
+  if (!Object.hasOwn(data, "opentiara-firewall")) {
+    return { agent: "antigravity", removed: false, configPath };
+  }
+  delete data["opentiara-firewall"];
+  writeJsonWithBackup(configPath, data, { existed: true, dryRun });
+  return { agent: "antigravity", removed: true, dryRun: Boolean(dryRun), configPath };
+}
+
+/**
+ * Installs or updates OpenTiara `BeforeTool` + `AfterTool` hooks for Gemini CLI
+ * in `~/.gemini/settings.json` (global) or `<workspaceDir>/.gemini/settings.json`.
+ */
+export function installGeminiCliShield({
+  homeDir = os.homedir(),
+  workspaceDir = null,
+  hookScriptPath,
+  dryRun = false,
+} = {}) {
+  if (!hookScriptPath || typeof hookScriptPath !== "string") {
+    throw new Error("hookScriptPath is required.");
+  }
+  const configPath = workspaceDir
+    ? path.join(workspaceDir, ".gemini", "settings.json")
+    : path.join(homeDir, ".gemini", "settings.json");
+  const { data, existed } = readJsonObjectOrEmpty(configPath);
+  if (!data.hooks || typeof data.hooks !== "object") data.hooks = {};
+
+  const preCmd = buildUniversalHookCommand(hookScriptPath, "gemini-cli", "pre");
+  const postCmd = buildUniversalHookCommand(hookScriptPath, "gemini-cli", "post");
+  const desiredPre = {
+    matcher: "*",
+    hooks: [{ name: "opentiara-firewall", type: "command", command: preCmd, timeout: 5000 }],
+  };
+  const desiredPost = {
+    matcher: "*",
+    hooks: [{ name: "opentiara-firewall-dlp", type: "command", command: postCmd, timeout: 5000 }],
+  };
+
+  const matchPre = (e) =>
+    Array.isArray(e?.hooks) && e.hooks.some((h) => h?.name === "opentiara-firewall" || isOpenTiaraUniversalCommand(h?.command));
+  const matchPost = (e) =>
+    Array.isArray(e?.hooks) && e.hooks.some((h) => h?.name === "opentiara-firewall-dlp" || isOpenTiaraUniversalCommand(h?.command));
+
+  const preList = Array.isArray(data.hooks.BeforeTool) ? [...data.hooks.BeforeTool] : [];
+  const postList = Array.isArray(data.hooks.AfterTool) ? [...data.hooks.AfterTool] : [];
+  const preIdx = preList.findIndex(matchPre);
+  const postIdx = postList.findIndex(matchPost);
+
+  const preChanged = preIdx < 0 || JSON.stringify(preList[preIdx]) !== JSON.stringify(desiredPre);
+  const postChanged = postIdx < 0 || JSON.stringify(postList[postIdx]) !== JSON.stringify(desiredPost);
+
+  if (!preChanged && !postChanged) {
+    return {
+      agent: "gemini-cli",
+      installed: true,
+      updated: false,
+      alreadyConfigured: true,
+      dryRun: Boolean(dryRun),
+      configPath,
+      backupPath: null,
+    };
+  }
+
+  if (preIdx >= 0) preList[preIdx] = desiredPre;
+  else preList.push(desiredPre);
+  if (postIdx >= 0) postList[postIdx] = desiredPost;
+  else postList.push(desiredPost);
+  data.hooks.BeforeTool = preList;
+  data.hooks.AfterTool = postList;
+
+  const backupPath = writeJsonWithBackup(configPath, data, { existed, dryRun });
+  return {
+    agent: "gemini-cli",
+    installed: !dryRun,
+    updated: true,
+    alreadyConfigured: false,
+    dryRun: Boolean(dryRun),
+    configPath,
+    backupPath,
+  };
+}
+
+export function uninstallGeminiCliShield({
+  homeDir = os.homedir(),
+  workspaceDir = null,
+  dryRun = false,
+} = {}) {
+  const configPath = workspaceDir
+    ? path.join(workspaceDir, ".gemini", "settings.json")
+    : path.join(homeDir, ".gemini", "settings.json");
+  if (!fs.existsSync(configPath)) return { agent: "gemini-cli", removed: false, configPath };
+  const { data } = readJsonObjectOrEmpty(configPath);
+  const preList = Array.isArray(data?.hooks?.BeforeTool) ? data.hooks.BeforeTool : [];
+  const postList = Array.isArray(data?.hooks?.AfterTool) ? data.hooks.AfterTool : [];
+  const isOt = (e) =>
+    Array.isArray(e?.hooks) &&
+    e.hooks.some(
+      (h) =>
+        h?.name === "opentiara-firewall" ||
+        h?.name === "opentiara-firewall-dlp" ||
+        isOpenTiaraUniversalCommand(h?.command),
+    );
+  const nextPre = preList.filter((e) => !isOt(e));
+  const nextPost = postList.filter((e) => !isOt(e));
+  if (nextPre.length === preList.length && nextPost.length === postList.length) {
+    return { agent: "gemini-cli", removed: false, configPath };
+  }
+  data.hooks.BeforeTool = nextPre;
+  data.hooks.AfterTool = nextPost;
+  writeJsonWithBackup(configPath, data, { existed: true, dryRun });
+  return { agent: "gemini-cli", removed: true, dryRun: Boolean(dryRun), configPath };
+}
+
+/**
+ * Installs or updates OpenTiara `PreToolUse` hook for OpenAI Codex CLI
+ * in `~/.codex/hooks.json` (global) or `<workspaceDir>/.codex/hooks.json`.
+ */
+export function installCodexShield({
+  homeDir = os.homedir(),
+  workspaceDir = null,
+  hookScriptPath,
+  dryRun = false,
+} = {}) {
+  if (!hookScriptPath || typeof hookScriptPath !== "string") {
+    throw new Error("hookScriptPath is required.");
+  }
+  const configPath = workspaceDir
+    ? path.join(workspaceDir, ".codex", "hooks.json")
+    : path.join(homeDir, ".codex", "hooks.json");
+  const { data, existed } = readJsonObjectOrEmpty(configPath);
+  if (!data.hooks || typeof data.hooks !== "object") data.hooks = {};
+
+  const command = buildUniversalHookCommand(hookScriptPath, "codex", "pre");
+  const desired = {
+    matcher: ".*",
+    hooks: [{ type: "command", command, timeout: 15 }],
+  };
+  const preList = Array.isArray(data.hooks.PreToolUse) ? [...data.hooks.PreToolUse] : [];
+  const idx = preList.findIndex(
+    (e) => Array.isArray(e?.hooks) && e.hooks.some((h) => isOpenTiaraUniversalCommand(h?.command)),
+  );
+  if (idx >= 0 && JSON.stringify(preList[idx]) === JSON.stringify(desired)) {
+    return {
+      agent: "codex",
+      installed: true,
+      updated: false,
+      alreadyConfigured: true,
+      dryRun: Boolean(dryRun),
+      configPath,
+      backupPath: null,
+    };
+  }
+  if (idx >= 0) preList[idx] = desired;
+  else preList.push(desired);
+  data.hooks.PreToolUse = preList;
+
+  const backupPath = writeJsonWithBackup(configPath, data, { existed, dryRun });
+  return {
+    agent: "codex",
+    installed: !dryRun,
+    updated: true,
+    alreadyConfigured: false,
+    dryRun: Boolean(dryRun),
+    configPath,
+    backupPath,
+  };
+}
+
+export function uninstallCodexShield({
+  homeDir = os.homedir(),
+  workspaceDir = null,
+  dryRun = false,
+} = {}) {
+  const configPath = workspaceDir
+    ? path.join(workspaceDir, ".codex", "hooks.json")
+    : path.join(homeDir, ".codex", "hooks.json");
+  if (!fs.existsSync(configPath)) return { agent: "codex", removed: false, configPath };
+  const { data } = readJsonObjectOrEmpty(configPath);
+  const preList = Array.isArray(data?.hooks?.PreToolUse) ? data.hooks.PreToolUse : [];
+  const next = preList.filter(
+    (e) => !(Array.isArray(e?.hooks) && e.hooks.some((h) => isOpenTiaraUniversalCommand(h?.command))),
+  );
+  if (next.length === preList.length) return { agent: "codex", removed: false, configPath };
+  data.hooks.PreToolUse = next;
+  writeJsonWithBackup(configPath, data, { existed: true, dryRun });
+  return { agent: "codex", removed: true, dryRun: Boolean(dryRun), configPath };
+}
+
+/**
+ * Installs or updates OpenTiara firewall hooks for Cursor (`hooks.json`, version 1)
+ * in `~/.cursor/hooks.json` (global) or `<workspaceDir>/.cursor/hooks.json`.
+ */
+export function installCursorShield({
+  homeDir = os.homedir(),
+  workspaceDir = null,
+  hookScriptPath,
+  dryRun = false,
+} = {}) {
+  if (!hookScriptPath || typeof hookScriptPath !== "string") {
+    throw new Error("hookScriptPath is required.");
+  }
+  const configPath = workspaceDir
+    ? path.join(workspaceDir, ".cursor", "hooks.json")
+    : path.join(homeDir, ".cursor", "hooks.json");
+  const { data, existed } = readJsonObjectOrEmpty(configPath);
+  if (typeof data.version !== "number") data.version = 1;
+  if (!data.hooks || typeof data.hooks !== "object") data.hooks = {};
+
+  const command = buildUniversalHookCommand(hookScriptPath, "cursor", "pre");
+  const events = ["beforeShellExecution", "beforeReadFile", "beforeMCPExecution", "preToolUse"];
+  let changed = false;
+
+  for (const ev of events) {
+    const desired = { command, timeout: 10, failClosed: true };
+    const list = Array.isArray(data.hooks[ev]) ? [...data.hooks[ev]] : [];
+    const idx = list.findIndex((item) => isOpenTiaraUniversalCommand(item?.command));
+    if (idx >= 0 && JSON.stringify(list[idx]) === JSON.stringify(desired)) continue;
+    if (idx >= 0) list[idx] = desired;
+    else list.push(desired);
+    data.hooks[ev] = list;
+    changed = true;
+  }
+
+  if (!changed) {
+    return {
+      agent: "cursor",
+      installed: true,
+      updated: false,
+      alreadyConfigured: true,
+      dryRun: Boolean(dryRun),
+      configPath,
+      backupPath: null,
+    };
+  }
+  const backupPath = writeJsonWithBackup(configPath, data, { existed, dryRun });
+  return {
+    agent: "cursor",
+    installed: !dryRun,
+    updated: true,
+    alreadyConfigured: false,
+    dryRun: Boolean(dryRun),
+    configPath,
+    backupPath,
+  };
+}
+
+export function uninstallCursorShield({
+  homeDir = os.homedir(),
+  workspaceDir = null,
+  dryRun = false,
+} = {}) {
+  const configPath = workspaceDir
+    ? path.join(workspaceDir, ".cursor", "hooks.json")
+    : path.join(homeDir, ".cursor", "hooks.json");
+  if (!fs.existsSync(configPath)) return { agent: "cursor", removed: false, configPath };
+  const { data } = readJsonObjectOrEmpty(configPath);
+  const events = ["beforeShellExecution", "beforeReadFile", "beforeMCPExecution", "preToolUse"];
+  let removed = false;
+  for (const ev of events) {
+    if (!Array.isArray(data?.hooks?.[ev])) continue;
+    const next = data.hooks[ev].filter((item) => !isOpenTiaraUniversalCommand(item?.command));
+    if (next.length !== data.hooks[ev].length) {
+      data.hooks[ev] = next;
+      removed = true;
+    }
+  }
+  if (!removed) return { agent: "cursor", removed: false, configPath };
+  writeJsonWithBackup(configPath, data, { existed: true, dryRun });
+  return { agent: "cursor", removed: true, dryRun: Boolean(dryRun), configPath };
+}
+
+/**
+ * Installs or updates OpenTiara Cascade hooks for Windsurf
+ * in `~/.codeium/windsurf/hooks.json` (global) or `<workspaceDir>/.windsurf/hooks.json`.
+ */
+export function installWindsurfShield({
+  homeDir = os.homedir(),
+  workspaceDir = null,
+  hookScriptPath,
+  dryRun = false,
+} = {}) {
+  if (!hookScriptPath || typeof hookScriptPath !== "string") {
+    throw new Error("hookScriptPath is required.");
+  }
+  const configPath = workspaceDir
+    ? path.join(workspaceDir, ".windsurf", "hooks.json")
+    : path.join(homeDir, ".codeium", "windsurf", "hooks.json");
+  const { data, existed } = readJsonObjectOrEmpty(configPath);
+  if (!data.hooks || typeof data.hooks !== "object") data.hooks = {};
+
+  const command = buildUniversalHookCommand(hookScriptPath, "windsurf", "pre");
+  const events = ["pre_run_command", "pre_read_code", "pre_write_code", "pre_mcp_tool_use"];
+  let changed = false;
+
+  for (const ev of events) {
+    const desired = { command, show_output: true };
+    const list = Array.isArray(data.hooks[ev]) ? [...data.hooks[ev]] : [];
+    const idx = list.findIndex((item) => isOpenTiaraUniversalCommand(item?.command));
+    if (idx >= 0 && JSON.stringify(list[idx]) === JSON.stringify(desired)) continue;
+    if (idx >= 0) list[idx] = desired;
+    else list.push(desired);
+    data.hooks[ev] = list;
+    changed = true;
+  }
+
+  if (!changed) {
+    return {
+      agent: "windsurf",
+      installed: true,
+      updated: false,
+      alreadyConfigured: true,
+      dryRun: Boolean(dryRun),
+      configPath,
+      backupPath: null,
+    };
+  }
+  const backupPath = writeJsonWithBackup(configPath, data, { existed, dryRun });
+  return {
+    agent: "windsurf",
+    installed: !dryRun,
+    updated: true,
+    alreadyConfigured: false,
+    dryRun: Boolean(dryRun),
+    configPath,
+    backupPath,
+  };
+}
+
+export function uninstallWindsurfShield({
+  homeDir = os.homedir(),
+  workspaceDir = null,
+  dryRun = false,
+} = {}) {
+  const configPath = workspaceDir
+    ? path.join(workspaceDir, ".windsurf", "hooks.json")
+    : path.join(homeDir, ".codeium", "windsurf", "hooks.json");
+  if (!fs.existsSync(configPath)) return { agent: "windsurf", removed: false, configPath };
+  const { data } = readJsonObjectOrEmpty(configPath);
+  const events = ["pre_run_command", "pre_read_code", "pre_write_code", "pre_mcp_tool_use"];
+  let removed = false;
+  for (const ev of events) {
+    if (!Array.isArray(data?.hooks?.[ev])) continue;
+    const next = data.hooks[ev].filter((item) => !isOpenTiaraUniversalCommand(item?.command));
+    if (next.length !== data.hooks[ev].length) {
+      data.hooks[ev] = next;
+      removed = true;
+    }
+  }
+  if (!removed) return { agent: "windsurf", removed: false, configPath };
+  writeJsonWithBackup(configPath, data, { existed: true, dryRun });
+  return { agent: "windsurf", removed: true, dryRun: Boolean(dryRun), configPath };
+}
+
+/**
+ * Installs or updates OpenTiara hooks for GitHub Copilot / VS Code Agent Mode
+ * in `~/.copilot/hooks/opentiara-firewall.json` (global) or `<workspaceDir>/.github/hooks/opentiara-firewall.json`.
+ */
+export function installCopilotShield({
+  homeDir = os.homedir(),
+  workspaceDir = null,
+  hookScriptPath,
+  dryRun = false,
+} = {}) {
+  if (!hookScriptPath || typeof hookScriptPath !== "string") {
+    throw new Error("hookScriptPath is required.");
+  }
+  const configPath = workspaceDir
+    ? path.join(workspaceDir, ".github", "hooks", "opentiara-firewall.json")
+    : path.join(homeDir, ".copilot", "hooks", "opentiara-firewall.json");
+  const cmdPre = buildUniversalHookCommand(hookScriptPath, "vscode", "pre");
+  const cmdPost = buildUniversalHookCommand(hookScriptPath, "vscode", "post");
+  const desired = {
+    version: 1,
+    hooks: {
+      preToolUse: [{ type: "command", bash: cmdPre, command: cmdPre, timeout: 15 }],
+      postToolUse: [{ type: "command", bash: cmdPost, command: cmdPost, timeout: 15 }],
+    },
+  };
+
+  const existed = fs.existsSync(configPath);
+  if (existed) {
+    try {
+      const current = JSON.parse(fs.readFileSync(configPath, "utf8"));
+      if (JSON.stringify(current) === JSON.stringify(desired)) {
+        return {
+          agent: "vscode",
+          installed: true,
+          updated: false,
+          alreadyConfigured: true,
+          dryRun: Boolean(dryRun),
+          configPath,
+          backupPath: null,
+        };
+      }
+    } catch {
+      // overwrite malformed OpenTiara-owned hook file
+    }
+  }
+
+  const backupPath = writeJsonWithBackup(configPath, desired, { existed, dryRun });
+  return {
+    agent: "vscode",
+    installed: !dryRun,
+    updated: true,
+    alreadyConfigured: false,
+    dryRun: Boolean(dryRun),
+    configPath,
+    backupPath,
+  };
+}
+
+export function uninstallCopilotShield({
+  homeDir = os.homedir(),
+  workspaceDir = null,
+  dryRun = false,
+} = {}) {
+  const configPath = workspaceDir
+    ? path.join(workspaceDir, ".github", "hooks", "opentiara-firewall.json")
+    : path.join(homeDir, ".copilot", "hooks", "opentiara-firewall.json");
+  if (!fs.existsSync(configPath)) return { agent: "vscode", removed: false, configPath };
+  if (!dryRun) {
+    fs.unlinkSync(configPath);
+  }
+  return { agent: "vscode", removed: true, dryRun: Boolean(dryRun), configPath };
+}
+
+const CLINE_MANAGED_MARKER = "# opentiara-firewall-managed";
+
+/**
+ * Installs or updates the executable `PreToolUse` hook script for Cline
+ * in `~/Documents/Cline/Hooks/PreToolUse` (global) or `<workspaceDir>/.clinerules/hooks/PreToolUse`.
+ */
+export function installClineShield({
+  homeDir = os.homedir(),
+  workspaceDir = null,
+  hookScriptPath,
+  dryRun = false,
+} = {}) {
+  if (!hookScriptPath || typeof hookScriptPath !== "string") {
+    throw new Error("hookScriptPath is required.");
+  }
+  const configPath = workspaceDir
+    ? path.join(workspaceDir, ".clinerules", "hooks", "PreToolUse")
+    : path.join(homeDir, "Documents", "Cline", "Hooks", "PreToolUse");
+  const desired = [
+    "#!/usr/bin/env sh",
+    CLINE_MANAGED_MARKER,
+    `exec node ${JSON.stringify(hookScriptPath)} --agent cline --event pre`,
+    "",
+  ].join("\n");
+
+  const existed = fs.existsSync(configPath);
+  if (existed) {
+    const existing = fs.readFileSync(configPath, "utf8");
+    if (existing === desired) {
+      return {
+        agent: "cline",
+        installed: true,
+        updated: false,
+        alreadyConfigured: true,
+        dryRun: Boolean(dryRun),
+        configPath,
+        backupPath: null,
+      };
+    }
+  }
+
+  let backupPath = null;
+  if (!dryRun) {
+    fs.mkdirSync(path.dirname(configPath), { recursive: true, mode: 0o700 });
+    if (existed) {
+      backupPath = `${configPath}.bak`;
+      fs.copyFileSync(configPath, backupPath);
+    }
+    fs.writeFileSync(configPath, desired, { mode: 0o755 });
+    try {
+      fs.chmodSync(configPath, 0o755);
+    } catch {
+      // ignore chmod on Windows
+    }
+  }
+  return {
+    agent: "cline",
+    installed: !dryRun,
+    updated: true,
+    alreadyConfigured: false,
+    dryRun: Boolean(dryRun),
+    configPath,
+    backupPath,
+  };
+}
+
+export function uninstallClineShield({
+  homeDir = os.homedir(),
+  workspaceDir = null,
+  dryRun = false,
+} = {}) {
+  const configPath = workspaceDir
+    ? path.join(workspaceDir, ".clinerules", "hooks", "PreToolUse")
+    : path.join(homeDir, "Documents", "Cline", "Hooks", "PreToolUse");
+  if (!fs.existsSync(configPath)) return { agent: "cline", removed: false, configPath };
+  const content = fs.readFileSync(configPath, "utf8");
+  if (!content.includes(CLINE_MANAGED_MARKER)) {
+    return { agent: "cline", removed: false, reason: "not_managed_by_opentiara", configPath };
+  }
+  if (!dryRun) {
+    fs.unlinkSync(configPath);
+  }
+  return { agent: "cline", removed: true, dryRun: Boolean(dryRun), configPath };
+}
+
+/**
+ * Dispatcher installing the OpenTiara firewall shield for any of the 9 supported agents.
+ */
+export function installAgentShield(
+  agentId,
+  {
+    homeDir = os.homedir(),
+    workspaceDir = null,
+    universalHookPath,
+    claudePreHookPath,
+    claudePostHookPath,
+    openclawPluginPath,
+    dryRun = false,
+  } = {},
+) {
+  const key = String(agentId || "").trim().toLowerCase();
+  if (key === "claude-code" || key === "claude") {
+    return installClaudeCodeShield({
+      homeDir,
+      hookScriptPath: claudePreHookPath,
+      postHookScriptPath: claudePostHookPath,
+      dryRun,
+    });
+  }
+  if (key === "openclaw") {
+    return installOpenClawShield({ homeDir, pluginPath: openclawPluginPath, dryRun });
+  }
+  if (key === "antigravity" || key === "agy") {
+    return installAntigravityShield({ homeDir, workspaceDir, hookScriptPath: universalHookPath, dryRun });
+  }
+  if (key === "gemini-cli" || key === "gemini") {
+    return installGeminiCliShield({ homeDir, workspaceDir, hookScriptPath: universalHookPath, dryRun });
+  }
+  if (key === "codex") {
+    return installCodexShield({ homeDir, workspaceDir, hookScriptPath: universalHookPath, dryRun });
+  }
+  if (key === "cursor") {
+    return installCursorShield({ homeDir, workspaceDir, hookScriptPath: universalHookPath, dryRun });
+  }
+  if (key === "windsurf" || key === "cascade") {
+    return installWindsurfShield({ homeDir, workspaceDir, hookScriptPath: universalHookPath, dryRun });
+  }
+  if (key === "vscode" || key === "copilot" || key === "github-copilot") {
+    return installCopilotShield({ homeDir, workspaceDir, hookScriptPath: universalHookPath, dryRun });
+  }
+  if (key === "cline") {
+    return installClineShield({ homeDir, workspaceDir, hookScriptPath: universalHookPath, dryRun });
+  }
+  throw new Error(
+    `Unsupported shield agent "${agentId}". Supported: antigravity, claude-code, codex, gemini-cli, cursor, windsurf, copilot (vscode), cline, openclaw.`,
+  );
+}
+
+/**
+ * Dispatcher uninstalling the OpenTiara firewall shield for any of the 9 supported agents.
+ */
+export function uninstallAgentShield(
+  agentId,
+  { homeDir = os.homedir(), workspaceDir = null, dryRun = false } = {},
+) {
+  const key = String(agentId || "").trim().toLowerCase();
+  if (key === "claude-code" || key === "claude") return uninstallClaudeCodeShield({ homeDir, dryRun });
+  if (key === "openclaw") return uninstallOpenClawShield({ homeDir, dryRun });
+  if (key === "antigravity" || key === "agy") return uninstallAntigravityShield({ homeDir, workspaceDir, dryRun });
+  if (key === "gemini-cli" || key === "gemini") return uninstallGeminiCliShield({ homeDir, workspaceDir, dryRun });
+  if (key === "codex") return uninstallCodexShield({ homeDir, workspaceDir, dryRun });
+  if (key === "cursor") return uninstallCursorShield({ homeDir, workspaceDir, dryRun });
+  if (key === "windsurf" || key === "cascade") return uninstallWindsurfShield({ homeDir, workspaceDir, dryRun });
+  if (key === "vscode" || key === "copilot" || key === "github-copilot") {
+    return uninstallCopilotShield({ homeDir, workspaceDir, dryRun });
+  }
+  if (key === "cline") return uninstallClineShield({ homeDir, workspaceDir, dryRun });
+  throw new Error(`Unsupported shield agent "${agentId}".`);
+}
+
+/**
+ * Checks whether the OpenTiara firewall shield is currently installed across all 9
+ * supported AI agents and counts third-party MCP servers wrapped with `opentiara proxy`.
  */
 export function getShieldStatus({
   homeDir = os.homedir(),
+  workspaceDir = null,
   platform = process.platform,
   env = process.env,
 } = {}) {
@@ -986,6 +1681,116 @@ export function getShieldStatus({
     }
   }
 
+  const agyPath = workspaceDir
+    ? path.join(workspaceDir, ".agents", "hooks.json")
+    : path.join(homeDir, ".gemini", "config", "hooks.json");
+  let antigravity = { installed: false, enabled: false, configPath: agyPath };
+  if (fs.existsSync(agyPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(agyPath, "utf8"));
+      const entry = parsed?.["opentiara-firewall"];
+      antigravity = {
+        installed: Boolean(entry),
+        enabled: Boolean(entry && entry.enabled !== false),
+        configPath: agyPath,
+      };
+    } catch {
+      // ignore
+    }
+  }
+
+  const geminiPath = workspaceDir
+    ? path.join(workspaceDir, ".gemini", "settings.json")
+    : path.join(homeDir, ".gemini", "settings.json");
+  let geminiCli = { installed: false, configPath: geminiPath };
+  if (fs.existsSync(geminiPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(geminiPath, "utf8"));
+      const list = Array.isArray(parsed?.hooks?.BeforeTool) ? parsed.hooks.BeforeTool : [];
+      geminiCli = {
+        installed: list.some(
+          (e) => Array.isArray(e?.hooks) && e.hooks.some((h) => h?.name === "opentiara-firewall" || isOpenTiaraUniversalCommand(h?.command)),
+        ),
+        configPath: geminiPath,
+      };
+    } catch {
+      // ignore
+    }
+  }
+
+  const codexPath = workspaceDir
+    ? path.join(workspaceDir, ".codex", "hooks.json")
+    : path.join(homeDir, ".codex", "hooks.json");
+  let codex = { installed: false, configPath: codexPath };
+  if (fs.existsSync(codexPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(codexPath, "utf8"));
+      const list = Array.isArray(parsed?.hooks?.PreToolUse) ? parsed.hooks.PreToolUse : [];
+      codex = {
+        installed: list.some(
+          (e) => Array.isArray(e?.hooks) && e.hooks.some((h) => isOpenTiaraUniversalCommand(h?.command)),
+        ),
+        configPath: codexPath,
+      };
+    } catch {
+      // ignore
+    }
+  }
+
+  const cursorPath = workspaceDir
+    ? path.join(workspaceDir, ".cursor", "hooks.json")
+    : path.join(homeDir, ".cursor", "hooks.json");
+  let cursor = { installed: false, configPath: cursorPath };
+  if (fs.existsSync(cursorPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(cursorPath, "utf8"));
+      const list = Array.isArray(parsed?.hooks?.beforeShellExecution) ? parsed.hooks.beforeShellExecution : [];
+      cursor = {
+        installed: list.some((item) => isOpenTiaraUniversalCommand(item?.command)),
+        configPath: cursorPath,
+      };
+    } catch {
+      // ignore
+    }
+  }
+
+  const windsurfPath = workspaceDir
+    ? path.join(workspaceDir, ".windsurf", "hooks.json")
+    : path.join(homeDir, ".codeium", "windsurf", "hooks.json");
+  let windsurf = { installed: false, configPath: windsurfPath };
+  if (fs.existsSync(windsurfPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(windsurfPath, "utf8"));
+      const list = Array.isArray(parsed?.hooks?.pre_run_command) ? parsed.hooks.pre_run_command : [];
+      windsurf = {
+        installed: list.some((item) => isOpenTiaraUniversalCommand(item?.command)),
+        configPath: windsurfPath,
+      };
+    } catch {
+      // ignore
+    }
+  }
+
+  const copilotPath = workspaceDir
+    ? path.join(workspaceDir, ".github", "hooks", "opentiara-firewall.json")
+    : path.join(homeDir, ".copilot", "hooks", "opentiara-firewall.json");
+  const copilot = { installed: fs.existsSync(copilotPath), configPath: copilotPath };
+
+  const clinePath = workspaceDir
+    ? path.join(workspaceDir, ".clinerules", "hooks", "PreToolUse")
+    : path.join(homeDir, "Documents", "Cline", "Hooks", "PreToolUse");
+  let cline = { installed: false, configPath: clinePath };
+  if (fs.existsSync(clinePath)) {
+    try {
+      cline = {
+        installed: fs.readFileSync(clinePath, "utf8").includes(CLINE_MANAGED_MARKER),
+        configPath: clinePath,
+      };
+    } catch {
+      // ignore
+    }
+  }
+
   const wrappedServers = [];
   for (const target of getJsonAgentTargets({ homeDir, platform, env })) {
     if (!fs.existsSync(target.configPath)) continue;
@@ -1006,6 +1811,13 @@ export function getShieldStatus({
   return {
     claudeCode,
     openclaw,
+    antigravity,
+    codex,
+    geminiCli,
+    cursor,
+    windsurf,
+    copilot,
+    cline,
     wrappedMcpCount: wrappedServers.length,
     wrappedServers,
   };
