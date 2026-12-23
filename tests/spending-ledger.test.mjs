@@ -88,6 +88,11 @@ test("#72: Two-layer merchant & risk-group caps and probation promotion/identity
       probation_min_commits: 2,
       merchant_caps: { "acme-cloud": 250 },
       risk_group_caps: { cloud: 280 },
+      origin_merchants: { "acme.example.com": "acme-cloud" },
+      origin_risk_groups: {
+        "acme.example.com": "cloud",
+        "othercloud.example.com": "cloud",
+      },
     },
   });
   const ledger = new SpendingLedger({ filePath: null, defaultProbationMinCommits: 2 });

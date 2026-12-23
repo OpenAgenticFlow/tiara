@@ -215,7 +215,14 @@ async function handleHostMessage(msg) {
     try {
       const selector = String(msg.selector || "").trim();
       const expectedOrigin = parseOrigin(msg.origin);
-      if (!selector || /password/i.test(selector)) {
+      if (
+        !selector ||
+        /(?:password|passcode|passwd|pwd|otp|totp|one-time-code|2fa|mfa|\bpin\b|cvv|cvc|cc-|secret|token|authcode|verify-?code)/i.test(
+          selector,
+        ) ||
+        /(?:^|[\s>+~,(])(?:input|textarea|select|option|script|style|noscript)\b/i.test(selector) ||
+        /contenteditable/i.test(selector)
+      ) {
         sendResponse({ type: "read_dom_text_result", requestId, found: false, forbidden: true, text: "" });
         return;
       }
@@ -239,12 +246,39 @@ async function handleHostMessage(msg) {
           const el = document.querySelector(sel);
           if (!el) return { found: false, originMismatch: false, forbidden: false, text: "" };
           const tag = (el.tagName || "").toLowerCase();
-          if (tag === "input" && (el.getAttribute?.("type") || "").toLowerCase() === "password") {
+          const forbiddenTags = new Set(["input", "textarea", "select", "option", "script", "style", "noscript"]);
+          const sensitiveRx = /(?:password|passcode|passwd|otp|totp|one-time-code|2fa|mfa|\bpin\b|cvv|cvc|cc-|secret|token)/i;
+          if (
+            forbiddenTags.has(tag) ||
+            el.isContentEditable ||
+            el.hasAttribute?.("contenteditable") ||
+            el.dataset?.tiaraMasked === "1" ||
+            el.closest?.("input, textarea, select, [contenteditable], [data-tiara-masked='1']") ||
+            el.querySelector?.("input, textarea, select, [contenteditable], [data-tiara-masked='1']")
+          ) {
             return { found: false, originMismatch: false, forbidden: true, text: "" };
           }
-          const raw = (tag === "input" || tag === "textarea")
-            ? String(el.value || "")
-            : String(el.innerText || el.textContent || "");
+          const attrVals = [
+            el.getAttribute?.("name"),
+            el.id,
+            el.getAttribute?.("autocomplete"),
+            el.getAttribute?.("aria-label"),
+            el.getAttribute?.("placeholder"),
+            typeof el.className === "string" ? el.className : "",
+          ];
+          if (attrVals.some((v) => v && sensitiveRx.test(String(v)))) {
+            return { found: false, originMismatch: false, forbidden: true, text: "" };
+          }
+          if (el.hidden || el.getAttribute?.("aria-hidden") === "true") {
+            return { found: false, originMismatch: false, forbidden: true, text: "" };
+          }
+          try {
+            const st = window.getComputedStyle(el);
+            if (st.display === "none" || st.visibility === "hidden" || st.opacity === "0") {
+              return { found: false, originMismatch: false, forbidden: true, text: "" };
+            }
+          } catch {}
+          const raw = String(el.innerText || "");
           return {
             found: true,
             originMismatch: false,

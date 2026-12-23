@@ -66,6 +66,9 @@ export class HandoffQueue extends EventTarget {
   #policy;
   #spendingLedger;
   #extensionBridge;
+  #ephemeralSecrets = new Map();
+  #recentBlindSelectors = new Map();
+  #domRecheckAttempts = new Map();
   #approvalSecurity = {
     deviceKeyRegistry: null,
     requireDeviceSignature: false,
@@ -267,6 +270,7 @@ export class HandoffQueue extends EventTarget {
       ttlMs,
       onInject: async ({ selector: sel, origin: orig, code }) => {
         this.#cdpProxy?.registerEphemeralSecret(code, ttlMs);
+        this.#recordBlindSecretContext(orig, sel, code, ttlMs);
         if (ticket.tabWsUrl) {
           const res = await this.#chromeCdpNode.injectBlindSecret(
             ticket.tabWsUrl,
@@ -539,6 +543,7 @@ export class HandoffQueue extends EventTarget {
         }
         this.#cdpProxy?.shieldOrigin(normalizedOrigin);
         this.#cdpProxy?.registerEphemeralSecret(secret, ttlMs);
+        this.#recordBlindSecretContext(normalizedOrigin, ticket.selector, secret, ttlMs);
 
         try {
           if (ticket.tabWsUrl) {
@@ -847,6 +852,12 @@ export class HandoffQueue extends EventTarget {
 
           this.#cdpProxy?.shieldOrigin(normalizedOrigin);
           this.#cdpProxy?.registerEphemeralSecret(liveCode, Math.max(30_000, ttlMs));
+          this.#recordBlindSecretContext(
+            normalizedOrigin,
+            ticket.selector,
+            liveCode,
+            Math.max(30_000, ttlMs),
+          );
 
           if (ticket.tabWsUrl) {
             const res = await this.#chromeCdpNode.injectBlindSecret(
@@ -1621,6 +1632,23 @@ export class HandoffQueue extends EventTarget {
       let liveDomAmount = null;
       if (domTotalSelector !== null && domTotalSelector !== undefined && String(domTotalSelector).trim()) {
         const selector = String(domTotalSelector).trim();
+        const boundSel =
+          ticket.boundParams?.dom_total_selector ?? ticket.boundParams?.domTotalSelector ?? null;
+        if (boundSel !== null && String(boundSel).trim() && String(boundSel).trim() !== selector) {
+          throw new SecurityInvariantError(
+            `dom_total_selector "${selector}" does not match approval-bound selector.`,
+            { code: "FORBIDDEN_DOM_SELECTOR", statusCode: 403 },
+          );
+        }
+        const allowedSelectors = Array.isArray(this.#policy?.dom_total_selectors)
+          ? this.#policy.dom_total_selectors
+          : [];
+        if (allowedSelectors.length > 0 && !allowedSelectors.includes(selector)) {
+          throw new SecurityInvariantError(
+            `dom_total_selector "${selector}" is not in policy.yaml dom_total_selectors allowlist.`,
+            { code: "FORBIDDEN_DOM_SELECTOR", statusCode: 403 },
+          );
+        }
         const approvedAmount = extractNumericAmount(ticket.boundParams);
         if (approvedAmount === null) {
           throw new SecurityInvariantError(
@@ -1634,6 +1662,19 @@ export class HandoffQueue extends EventTarget {
         } catch {
           expectedOrigin = null;
         }
+        if (this.#isRecentBlindSelector(expectedOrigin || ticket.origin, selector)) {
+          throw new SecurityInvariantError(
+            "Refusing to read DOM text from a selector recently targeted by blind secret injection.",
+            { code: "FORBIDDEN_DOM_SELECTOR", statusCode: 403 },
+          );
+        }
+        const priorAttempts = this.#domRecheckAttempts.get(ticket.id) || 0;
+        if (priorAttempts >= 3) {
+          throw new SecurityInvariantError(
+            "Live DOM total re-check retry limit exceeded for this approval ticket.",
+            { code: "DOM_RECHECK_LIMIT_EXCEEDED", statusCode: 429 },
+          );
+        }
         let domRes;
         try {
           domRes = ticket.tabWsUrl
@@ -1642,6 +1683,9 @@ export class HandoffQueue extends EventTarget {
             ? await this.#extensionBridge.readDomText(ticket.extensionTabId, selector, expectedOrigin)
             : await this.#simulatorNode.readDomText({ selector, origin: expectedOrigin });
         } catch (readErr) {
+          if (readErr?.code !== "FORBIDDEN_DOM_SELECTOR") {
+            this.#domRecheckAttempts.set(ticket.id, priorAttempts + 1);
+          }
           this.#auditLog.record({
             event: "dom_total_unverifiable",
             agent: ticket.agent,
@@ -1659,10 +1703,13 @@ export class HandoffQueue extends EventTarget {
         }
 
         if (!domRes || domRes.originMismatch || domRes.forbidden || !domRes.found) {
+          if (!domRes?.forbidden) {
+            this.#domRecheckAttempts.set(ticket.id, priorAttempts + 1);
+          }
           const reason = domRes?.originMismatch
             ? "DOM origin mismatch"
             : domRes?.forbidden
-            ? "Forbidden password selector"
+            ? "Forbidden sensitive or input selector"
             : "Selector not found in live DOM";
           this.#auditLog.record({
             event: "dom_total_unverifiable",
@@ -1684,8 +1731,26 @@ export class HandoffQueue extends EventTarget {
           );
         }
 
+        if (this.#containsActiveSecret(domRes.text)) {
+          this.#auditLog.record({
+            event: "dom_total_unverifiable",
+            agent: ticket.agent,
+            ticketId: ticket.id,
+            origin: ticket.origin,
+            action: ticket.action,
+            status: ticket.status,
+            note: "DOM text matched a protected ephemeral secret and was blocked.",
+            meta: { selector },
+          });
+          throw new SecurityInvariantError(
+            "DOM text matched a protected secret and was blocked.",
+            { code: "FORBIDDEN_DOM_SELECTOR", statusCode: 403 },
+          );
+        }
+
         liveDomAmount = extractNumericAmount(domRes.text);
         if (liveDomAmount === null) {
+          this.#domRecheckAttempts.set(ticket.id, priorAttempts + 1);
           this.#auditLog.record({
             event: "dom_total_unverifiable",
             agent: ticket.agent,
@@ -1980,7 +2045,14 @@ export class HandoffQueue extends EventTarget {
    */
   recordExecutionOutcome(
     ticketId,
-    { status, idempotencyKey = null, externalRef = "", summary = "", reconciledBy = null } = {},
+    {
+      status,
+      idempotencyKey = null,
+      externalRef = "",
+      summary = "",
+      reconciledBy = null,
+      trustedReconciler = null,
+    } = {},
   ) {
     const ticket = this.#tickets.get(ticketId);
     if (!ticket) {
@@ -2003,8 +2075,26 @@ export class HandoffQueue extends EventTarget {
         { code: "IDEMPOTENCY_KEY_MISMATCH", statusCode: 403 },
       );
     }
-    if (!["EXECUTING", "UNKNOWN_OUTCOME", "APPROVED"].includes(ticket.executionState)) {
+    const isHumanReconciled =
+      trustedReconciler === true ||
+      (trustedReconciler !== false && Boolean(reconciledBy && String(reconciledBy).trim()));
+
+    if (!["EXECUTING", "UNKNOWN_OUTCOME"].includes(ticket.executionState)) {
       if (ticket.executionState === "COMMITTED" && normStatus === "COMMITTED") {
+        if (isHumanReconciled && !ticket.executionOutcome?.reconciledBy) {
+          this.#spendingLedger.commit({
+            ticketId: ticket.id,
+            reason: externalRef || "human_reconciled_commit",
+            probationMinCommits: ticket.probationMinCommits || null,
+            allowProbationPromotion: true,
+          });
+          ticket.executionOutcome = {
+            ...(ticket.executionOutcome || {}),
+            reconciledBy: String(reconciledBy || "human").slice(0, 64),
+            reconciledAt: new Date().toISOString(),
+          };
+          this.#emit("update", ticket);
+        }
         return {
           ok: true,
           deduplicated: true,
@@ -2020,33 +2110,47 @@ export class HandoffQueue extends EventTarget {
     }
 
     const nowIso = new Date().toISOString();
-    ticket.executionState = normStatus;
+    const hasLedgerReservation = Boolean(this.#spendingLedger.getReservation(ticket.id));
+    const deferCapRelease = normStatus === "FAILED" && !isHumanReconciled && hasLedgerReservation;
+    const effectiveState = deferCapRelease ? "UNKNOWN_OUTCOME" : normStatus;
+
+    ticket.executionState = effectiveState;
     ticket.executionOutcome = {
-      status: normStatus,
+      status: effectiveState,
+      reportedStatus: normStatus,
       externalRef: String(externalRef || "").slice(0, 128),
       summary: String(summary || "").slice(0, 280),
-      reconciledBy: reconciledBy ? String(reconciledBy).slice(0, 64) : null,
+      reconciledBy: isHumanReconciled ? String(reconciledBy || "human").slice(0, 64) : null,
+      ...(deferCapRelease ? { capReleaseDeferred: true } : {}),
       recordedAt: nowIso,
     };
     ticket.updatedAt = nowIso;
     ticket.timeline.push(
       this.#entry(
-        normStatus === "COMMITTED" ? "success" : "danger",
-        `Execution outcome recorded: ${normStatus}${externalRef ? ` (ref=${externalRef})` : ""}.`,
+        effectiveState === "COMMITTED" ? "success" : "danger",
+        deferCapRelease
+          ? `Untrusted failure report parked in UNKNOWN_OUTCOME — human reconciliation required before releasing spending cap.`
+          : `Execution outcome recorded: ${effectiveState}${externalRef ? ` (ref=${externalRef})` : ""}.`,
       ),
     );
 
-    if (normStatus === "COMMITTED") {
+    if (effectiveState === "COMMITTED") {
       this.#spendingLedger.commit({
         ticketId: ticket.id,
         reason: externalRef || "execution_committed",
         probationMinCommits: ticket.probationMinCommits || null,
+        allowProbationPromotion: isHumanReconciled,
       });
       if (ticket.origin) {
         this.#cdpProxy?.revokeExecutionPass?.(ticket.origin);
       }
     } else if (normStatus === "FAILED") {
-      this.#spendingLedger.release({ ticketId: ticket.id, reason: "execution_failed" });
+      if (!deferCapRelease) {
+        this.#spendingLedger.release({
+          ticketId: ticket.id,
+          reason: isHumanReconciled ? "human_reconciled_failed" : "execution_failed",
+        });
+      }
       if (ticket.origin) {
         this.#cdpProxy?.revokeExecutionPass?.(ticket.origin);
       }
@@ -2062,9 +2166,10 @@ export class HandoffQueue extends EventTarget {
       approvalDigest: ticket.approvalDigest || "",
       note: ticket.executionOutcome.summary,
       meta: {
-        executionState: normStatus,
+        executionState: effectiveState,
         externalRef: ticket.executionOutcome.externalRef || undefined,
         reconciledBy: ticket.executionOutcome.reconciledBy || undefined,
+        ...(deferCapRelease ? { capReleaseDeferred: true } : {}),
         ...(ticket.idempotencyKey ? { idempotencyKey: ticket.idempotencyKey } : {}),
       },
     });
@@ -2073,7 +2178,8 @@ export class HandoffQueue extends EventTarget {
     return {
       ok: true,
       ticketId: ticket.id,
-      executionState: normStatus,
+      executionState: effectiveState,
+      ...(deferCapRelease ? { reconciliationRequired: true, capReleaseDeferred: true } : {}),
       outcome: structuredClone(ticket.executionOutcome),
     };
   }
@@ -2359,6 +2465,57 @@ export class HandoffQueue extends EventTarget {
       }
       ctrl.resolveWait = null;
     }
+  }
+
+  #recordBlindSecretContext(origin, selector, secret, ttlMs = 120_000) {
+    const expiresAt = Date.now() + Math.max(30_000, Math.min(600_000, Number(ttlMs) || 120_000));
+    if (typeof secret === "string" && secret.length >= 4) {
+      this.#ephemeralSecrets.set(secret, expiresAt);
+    }
+    const origKey = normalizeOptionalOrigin(origin) || String(origin || "").trim().toLowerCase();
+    const selKey = String(selector || "").trim();
+    if (origKey && selKey) {
+      let selMap = this.#recentBlindSelectors.get(origKey);
+      if (!selMap) {
+        selMap = new Map();
+        this.#recentBlindSelectors.set(origKey, selMap);
+      }
+      selMap.set(selKey, expiresAt);
+    }
+  }
+
+  #isRecentBlindSelector(origin, selector) {
+    const origKey = normalizeOptionalOrigin(origin) || String(origin || "").trim().toLowerCase();
+    const selKey = String(selector || "").trim();
+    if (!origKey || !selKey) return false;
+    const selMap = this.#recentBlindSelectors.get(origKey);
+    if (!selMap) return false;
+    const exp = selMap.get(selKey);
+    if (!exp) return false;
+    if (exp <= Date.now()) {
+      selMap.delete(selKey);
+      return false;
+    }
+    return true;
+  }
+
+  #containsActiveSecret(rawText) {
+    const text = String(rawText ?? "");
+    if (!text) return false;
+    const now = Date.now();
+    const compact = text.replace(/[\s-]+/g, "");
+    for (const [secret, exp] of this.#ephemeralSecrets) {
+      if (exp <= now) {
+        this.#ephemeralSecrets.delete(secret);
+        continue;
+      }
+      if (text.includes(secret)) return true;
+      if (/^\d{4,10}$/.test(secret) && compact.includes(secret)) return true;
+    }
+    if (this.#cdpProxy?.firewall?.containsEphemeralSecret?.(text)) {
+      return true;
+    }
+    return false;
   }
 
   #clearTimers(ctrl) {

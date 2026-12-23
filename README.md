@@ -112,7 +112,7 @@ Modern sites rarely stop at a 6-digit SMS code. OpenTiara handles the gates that
 | :--- | :--- | :--- |
 | **Claude Code** | MCP `stdio` + fail-closed `PreToolUse` Hook | `claude mcp add opentiara -- npx -y opentiara mcp --auto-connect` · [`integrations/claude-code/`](integrations/claude-code/README.md) |
 | **`browser-use` (Python)** | Zero-dep Python 3 client + Blind CDP Proxy (`--cdp-proxy-port 9223`) | [`integrations/browser-use/`](integrations/browser-use/README.md) |
-| **Playwright MCP** | Side-by-side MCP sharing isolated local Chrome CDP | [`integrations/playwright-mcp/`](integrations/playwright-mcp/README.md) |
+| **Playwright MCP** | Side-by-side or `opentiara proxy` | [`integrations/playwright-mcp/`](integrations/playwright-mcp/README.md) |
 
 Also auto-wires **Antigravity, Cursor, VS Code, Windsurf, Codex CLI, Gemini CLI, Docker/VM (`POST /mcp`) & Ollama** (`opentiara connect --all`) — see [`integrations/README.md`](integrations/README.md) and [`docs/COMPARISON.md`](docs/COMPARISON.md).
 
@@ -132,6 +132,6 @@ Also auto-wires **Antigravity, Cursor, VS Code, Windsurf, Codex CLI, Gemini CLI,
 
 ## Roadmap, Contributing & License
 
-- **Milestones**: `v0.1`–`v0.5` *Shipped* · **`v0.6`** *Active* ([GitHub Milestones](https://github.com/openkeep/opentiara/milestones))
+- **Milestones**: `v0.1`–`v0.6` *Shipped* · **`v0.7`** *Active* ([GitHub Milestones](https://github.com/openkeep/opentiara/milestones))
 - **Contribute**: Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and pick a [`good first issue`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 - **License**: **Apache-2.0** ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)) · Report security issues privately via [GitHub Security Advisories](https://github.com/openkeep/opentiara/security/advisories/new)

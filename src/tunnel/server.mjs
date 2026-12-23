@@ -542,6 +542,8 @@ export function createTiaraServer({
         idempotencyKey: args.idempotencyKey ?? args.idempotency_key ?? null,
         externalRef: args.externalRef ?? args.external_ref ?? "",
         summary: args.summary || "",
+        reconciledBy: null,
+        trustedReconciler: false,
       });
     } else if (name === "tiara_request_takeover") {
       created = await activeHandoffQueue.requestTakeover({
@@ -1536,12 +1538,38 @@ export function createTiaraServer({
           }
           if (action === "outcome" && req.method === "POST") {
             const body = await readJsonBody(req, apiBodyOpts);
+            let trustedReconciler = false;
+            let resolvedReconciledBy = null;
+            if (cookieOk) {
+              trustedReconciler = true;
+              resolvedReconciledBy = String(body.reconciledBy ?? body.reconciled_by ?? "pocket_tap");
+            } else {
+              const deviceKeyId = body.deviceKeyId || req.headers["x-tiara-key-id"] || "";
+              const deviceSignature = body.deviceSignature || req.headers["x-tiara-device-sig"] || "";
+              const signedNonce = body.signedNonce || "";
+              if (deviceKeyId && deviceSignature) {
+                const existingTicket = activeHandoffQueue.getTicket(ticketId);
+                if (existingTicket) {
+                  const attestation = deviceKeyRegistry.verifyApproval({
+                    ticket: existingTicket,
+                    deviceKeyId,
+                    deviceSignature,
+                    signedNonce,
+                  });
+                  if (attestation?.verified) {
+                    trustedReconciler = true;
+                    resolvedReconciledBy = `device:${attestation.keyId}`;
+                  }
+                }
+              }
+            }
             const outcome = activeHandoffQueue.recordExecutionOutcome(ticketId, {
               status: body.status,
               idempotencyKey: body.idempotencyKey ?? body.idempotency_key ?? null,
               externalRef: body.externalRef ?? body.external_ref ?? "",
               summary: body.summary || "",
-              reconciledBy: body.reconciledBy ?? body.reconciled_by ?? null,
+              reconciledBy: resolvedReconciledBy,
+              trustedReconciler,
             });
             return sendJson(res, 200, outcome);
           }

@@ -122,24 +122,26 @@ export class SpendingLedger {
     if (ev.type === "reserve" && ev.ticketId) {
       const merchantId = normalizeKey(ev.merchantId, "unknown");
       const merchant = this.#ensureMerchant(merchantId);
-      if (ev.merchantFingerprint) {
-        if (merchant.fingerprint && merchant.fingerprint !== ev.merchantFingerprint) {
-          merchant.tier = "probation";
-          merchant.committedCount = 0;
-          merchant.demotions += 1;
-        }
-        merchant.fingerprint = String(ev.merchantFingerprint);
+      const nextFp = ev.merchantFingerprint ? String(ev.merchantFingerprint) : "";
+      if (merchant.fingerprint && (!nextFp || merchant.fingerprint !== nextFp)) {
+        merchant.tier = "probation";
+        merchant.committedCount = 0;
+        merchant.demotions += 1;
+      }
+      if (nextFp) {
+        merchant.fingerprint = nextFp;
         merchant.lastVerifiedAt = tsIso;
       }
       this.#reservations.set(String(ev.ticketId), {
         ticketId: String(ev.ticketId),
         merchantId,
-        merchantFingerprint: ev.merchantFingerprint ? String(ev.merchantFingerprint) : null,
+        merchantFingerprint: nextFp || null,
         riskGroup: normalizeKey(ev.riskGroup, "default"),
         amount: roundMoney(ev.amount),
         currency: String(ev.currency || ""),
         origin: String(ev.origin || ""),
         status: "PENDING",
+        humanReconciled: false,
         createdAtMs: tsMs,
         updatedAtMs: tsMs,
         createdAt: tsIso,
@@ -152,7 +154,6 @@ export class SpendingLedger {
     if (ev.type === "commit" && ev.ticketId) {
       const rec = this.#reservations.get(String(ev.ticketId));
       if (!rec) return;
-      const wasCommitted = rec.status === "COMMITTED";
       if (ev.finalAmount !== null && ev.finalAmount !== undefined) {
         const parsed = parseFinitePositive(ev.finalAmount);
         if (parsed !== null) rec.amount = roundMoney(parsed);
@@ -162,7 +163,9 @@ export class SpendingLedger {
       rec.updatedAt = tsIso;
       rec.reason = ev.reason || null;
 
-      if (!wasCommitted) {
+      const allowPromotion = ev.allowProbationPromotion !== false;
+      if (allowPromotion && !rec.humanReconciled) {
+        rec.humanReconciled = true;
         const merchant = this.#ensureMerchant(rec.merchantId);
         merchant.committedCount += 1;
         const minCommits = Math.max(
@@ -282,7 +285,9 @@ export class SpendingLedger {
     const normalizedGroup = normalizeKey(riskGroup, "default");
     const fp = String(merchantFingerprint || "").trim();
     const merchantState = this.getMerchantState(normalizedMerchant);
-    const identityChanged = Boolean(merchantState.fingerprint && fp && merchantState.fingerprint !== fp);
+    const identityChanged = Boolean(
+      merchantState.fingerprint && (!fp || merchantState.fingerprint !== fp),
+    );
     const effectiveTier = identityChanged ? "probation" : merchantState.tier;
     const matchedRules = [];
 
@@ -353,6 +358,18 @@ export class SpendingLedger {
       if (roundMoney(rollingGroup.total + numericAmount) > groupCap) {
         throwCap(`risk_group_cap:${normalizedGroup}`, groupCap, rollingGroup);
       }
+    } else if (normalizedGroup !== "default") {
+      const defaultGroupCap = matchesCapEntry(riskGroupCaps, "default");
+      if (defaultGroupCap !== null) {
+        const rollingDefault = this.getRollingSpend({
+          windowMs,
+          riskGroup: "default",
+          nowMs,
+        });
+        if (roundMoney(rollingDefault.total + numericAmount) > defaultGroupCap) {
+          throwCap("risk_group_cap:default", defaultGroupCap, rollingDefault);
+        }
+      }
     }
 
     return {
@@ -405,6 +422,7 @@ export class SpendingLedger {
     finalAmount = null,
     reason = "committed",
     probationMinCommits = null,
+    allowProbationPromotion = true,
     nowMs = Date.now(),
   } = {}) {
     if (!ticketId) return null;
@@ -415,6 +433,7 @@ export class SpendingLedger {
       ticketId: key,
       finalAmount,
       reason: String(reason || "committed"),
+      allowProbationPromotion: allowProbationPromotion !== false,
       probationMinCommits:
         probationMinCommits !== null ? Number(probationMinCommits) : this.#defaultProbationMinCommits,
       tsMs: nowMs,

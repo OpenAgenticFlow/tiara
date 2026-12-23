@@ -1192,8 +1192,16 @@ export class ChromeCdpNode {
       });
     }
     const trimmedSelector = selector.trim();
-    if (/password/i.test(trimmedSelector)) {
-      throw new SecurityInvariantError("Refusing to read DOM text from password selector.", {
+    if (
+      /(?:password|passcode|passwd|pwd|otp|totp|one-time-code|2fa|mfa|\bpin\b|cvv|cvc|cc-|secret|token|authcode|verify-?code)/i.test(
+        trimmedSelector,
+      ) ||
+      /(?:^|[\s>+~,(])(?:input|textarea|select|option|script|style|noscript)\b/i.test(
+        trimmedSelector,
+      ) ||
+      /contenteditable/i.test(trimmedSelector)
+    ) {
+      throw new SecurityInvariantError("Refusing to read DOM text from sensitive or input selector.", {
         code: "FORBIDDEN_DOM_SELECTOR",
         statusCode: 403,
       });
@@ -1207,13 +1215,39 @@ export class ChromeCdpNode {
       const el = document.querySelector(selector);
       if (!el) return { found: false, originMismatch: false, text: "", selector };
       const tag = (el.tagName || "").toLowerCase();
-      const inputType = (el.getAttribute?.("type") || "").toLowerCase();
-      if (tag === "input" && inputType === "password") {
+      const forbiddenTags = new Set(["input", "textarea", "select", "option", "script", "style", "noscript"]);
+      const sensitiveRx = /(?:password|passcode|passwd|otp|totp|one-time-code|2fa|mfa|\\bpin\\b|cvv|cvc|cc-|secret|token)/i;
+      if (
+        forbiddenTags.has(tag) ||
+        el.isContentEditable ||
+        el.hasAttribute?.("contenteditable") ||
+        el.dataset?.tiaraMasked === "1" ||
+        el.closest?.("input, textarea, select, [contenteditable], [data-tiara-masked='1']") ||
+        el.querySelector?.("input, textarea, select, [contenteditable], [data-tiara-masked='1']")
+      ) {
         return { found: false, originMismatch: false, forbidden: true, text: "", selector };
       }
-      const raw = (tag === "input" || tag === "textarea")
-        ? String(el.value || "")
-        : String(el.innerText || el.textContent || "");
+      const attrVals = [
+        el.getAttribute?.("name"),
+        el.id,
+        el.getAttribute?.("autocomplete"),
+        el.getAttribute?.("aria-label"),
+        el.getAttribute?.("placeholder"),
+        typeof el.className === "string" ? el.className : "",
+      ];
+      if (attrVals.some((v) => v && sensitiveRx.test(String(v)))) {
+        return { found: false, originMismatch: false, forbidden: true, text: "", selector };
+      }
+      if (el.hidden || el.getAttribute?.("aria-hidden") === "true") {
+        return { found: false, originMismatch: false, forbidden: true, text: "", selector };
+      }
+      try {
+        const st = window.getComputedStyle(el);
+        if (st.display === "none" || st.visibility === "hidden" || st.opacity === "0") {
+          return { found: false, originMismatch: false, forbidden: true, text: "", selector };
+        }
+      } catch {}
+      const raw = String(el.innerText || "");
       return {
         found: true,
         originMismatch: false,
@@ -1229,7 +1263,7 @@ export class ChromeCdpNode {
     });
     const value = res?.result?.value ?? {};
     if (value.forbidden) {
-      throw new SecurityInvariantError("Refusing to read DOM text from password input element.", {
+      throw new SecurityInvariantError("Refusing to read DOM text from sensitive or input element.", {
         code: "FORBIDDEN_DOM_SELECTOR",
         statusCode: 403,
       });

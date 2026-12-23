@@ -27,6 +27,31 @@ Copy [`mcp.example.json`](mcp.example.json) into your IDE/agent `mcp.json` so Pl
 }
 ```
 
+## 2b. Hard Interception Mode (`opentiara proxy`, Recommended for Checkout / Admin Flows)
+
+Wrap Playwright MCP with OpenTiara's transparent stdio **MCP Action Proxy** so destructive/critical browser tool calls (`browser_click`, `browser_submit`, `browser_evaluate`, etc.) are hard-intercepted at the protocol layer — even if a prompt-injected model tries to skip `tiara_request_approval`:
+
+```json
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "opentiara",
+        "proxy",
+        "--",
+        "npx",
+        "-y",
+        "@playwright/mcp@latest",
+        "--cdp-endpoint",
+        "http://127.0.0.1:9223"
+      ]
+    }
+  }
+}
+```
+
 ## 3. Run the Zero-Leak E2E Demo Script
 
 ```bash

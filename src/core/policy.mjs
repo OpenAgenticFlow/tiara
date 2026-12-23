@@ -15,6 +15,8 @@ const RISK_RANK = {
 const AMOUNT_KEY_RE = /(amount|total|price|cost|value|sum|payment|usd|eur|krw|jpy|gbp|transfer)/i;
 const CAP_INCREASE_ACTION_RE =
   /\b(?:increase_spending_cap|raise_spending_cap|increase_cap|raise_limit|update_spending_cap)\b/i;
+const FINANCIAL_ACTION_RE =
+  /(?:^|[\s_-])(?:pay|payment|checkout|purchase|buy|transfer|wire|charge|invoice|refund|payout|withdraw|billing)(?:[\s_-]|$)/i;
 
 export const POLICY_PRESETS = Object.freeze({
   "narrow-money-delete": Object.freeze({
@@ -109,10 +111,16 @@ function parseCurrencyNumber(value) {
   }
   if (typeof value !== "string") return null;
   const cleaned = value.trim().replace(/,/g, "");
-  const match = cleaned.match(/-?\d+(?:\.\d+)?/);
-  if (!match) return null;
-  const num = Number(match[0]);
-  return Number.isFinite(num) ? num : null;
+  const matches = cleaned.match(/-?\d+(?:\.\d+)?/g);
+  if (!matches || matches.length === 0) return null;
+  let maxVal = null;
+  for (const token of matches) {
+    const num = Number(token);
+    if (Number.isFinite(num) && (maxVal === null || num > maxVal)) {
+      maxVal = num;
+    }
+  }
+  return maxVal;
 }
 
 /**
@@ -161,20 +169,71 @@ function parseCapMap(rawMap) {
   return out;
 }
 
-function extractMerchantAndRiskMeta(boundParams, origin) {
-  const host = parseOriginLike(origin).host || "unknown";
+function parseStringMap(rawMap) {
+  if (!rawMap || typeof rawMap !== "object" || Array.isArray(rawMap)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(rawMap)) {
+    const key = String(k || "").trim().toLowerCase();
+    const val = String(v || "").trim().toLowerCase();
+    if (key && val) out[key] = val;
+  }
+  return out;
+}
+
+function lookupOriginMap(map, origin, host, fallbackKey = "") {
+  if (!map || typeof map !== "object") return null;
+  if (origin && Object.hasOwn(map, origin)) return map[origin];
+  if (host && Object.hasOwn(map, host)) return map[host];
+  if (fallbackKey && Object.hasOwn(map, fallbackKey)) return map[fallbackKey];
+  for (const [rule, mapped] of Object.entries(map)) {
+    if (originMatchesRule(origin || host, rule)) return mapped;
+  }
+  return null;
+}
+
+function extractMerchantAndRiskMeta(boundParams, origin, spendingCaps = null) {
+  const parsedOrigin = parseOriginLike(origin);
+  const host = parsedOrigin.host || "";
   const bp = boundParams && typeof boundParams === "object" && !Array.isArray(boundParams)
     ? boundParams
     : {};
-  const merchantId = String(bp.merchant_id || bp.merchantId || bp.merchant || host || "unknown")
+
+  // Authoritative merchantId: operator policy map > verified origin host > fallback boundParams (non-web only)
+  const mappedMerchant = lookupOriginMap(
+    spendingCaps?.origin_merchants,
+    parsedOrigin.origin,
+    host,
+  );
+  const merchantId = String(
+    mappedMerchant || host || bp.merchant_id || bp.merchantId || bp.merchant || "unknown",
+  )
     .trim()
     .toLowerCase();
+
   const merchantFingerprint = String(
     bp.merchant_fingerprint || bp.merchantFingerprint || bp.payee_account || bp.payeeAccount || bp.recipient || bp.iban || "",
   ).trim();
-  const riskGroup = String(bp.risk_group || bp.riskGroup || bp.category || "default")
-    .trim()
-    .toLowerCase();
+
+  // Authoritative riskGroup: operator policy map > explicit configured risk_group_caps key > "default"
+  const mappedGroup = lookupOriginMap(
+    spendingCaps?.origin_risk_groups,
+    parsedOrigin.origin,
+    host,
+    merchantId,
+  );
+  let riskGroup = mappedGroup || "default";
+  if (!mappedGroup) {
+    const candidate = String(bp.risk_group || bp.riskGroup || bp.category || "")
+      .trim()
+      .toLowerCase();
+    if (
+      candidate &&
+      spendingCaps?.risk_group_caps &&
+      Object.hasOwn(spendingCaps.risk_group_caps, candidate)
+    ) {
+      riskGroup = candidate;
+    }
+  }
   return { merchantId, merchantFingerprint, riskGroup };
 }
 
@@ -240,6 +299,24 @@ export function parsePolicyObject(raw) {
           ...parseCapMap(baseCaps.risk_group_caps),
           ...parseCapMap(rawCaps.risk_group_caps ?? rawCaps.riskGroupCaps),
         },
+        origin_merchants: {
+          ...parseStringMap(baseCaps.origin_merchants ?? baseCaps.merchant_aliases),
+          ...parseStringMap(
+            rawCaps.origin_merchants ??
+              rawCaps.originMerchants ??
+              rawCaps.merchant_aliases ??
+              rawCaps.merchantAliases,
+          ),
+        },
+        origin_risk_groups: {
+          ...parseStringMap(baseCaps.origin_risk_groups ?? baseCaps.merchant_risk_groups),
+          ...parseStringMap(
+            rawCaps.origin_risk_groups ??
+              rawCaps.originRiskGroups ??
+              rawCaps.merchant_risk_groups ??
+              rawCaps.merchantRiskGroups,
+          ),
+        },
       }
     : null;
 
@@ -293,6 +370,7 @@ export function parsePolicyObject(raw) {
       raw.strict_vault_bindings ?? raw.strictVaultBindings ?? preset?.strict_vault_bindings ?? false,
     ),
     vault_bindings: vaultBindings,
+    dom_total_selectors: normalizeStringList(raw.dom_total_selectors || raw.domTotalSelectors),
     amount_thresholds: {
       high: highNum,
       critical: criticalNum,
@@ -418,7 +496,6 @@ export function evaluateApprovalPolicy(
 ) {
   let effectiveRiskLevel = normalizeRiskLevel(riskLevel, "high");
   const matchedRules = [];
-  const meta = extractMerchantAndRiskMeta(boundParams, origin);
 
   if (CAP_INCREASE_ACTION_RE.test(String(action || ""))) {
     effectiveRiskLevel = elevateRisk(effectiveRiskLevel, "critical");
@@ -426,6 +503,7 @@ export function evaluateApprovalPolicy(
   }
 
   if (!policy) {
+    const meta = extractMerchantAndRiskMeta(boundParams, origin, null);
     return {
       allowed: true,
       action: String(action || ""),
@@ -443,6 +521,7 @@ export function evaluateApprovalPolicy(
   }
 
   const normalized = parsePolicyObject(policy);
+  const meta = extractMerchantAndRiskMeta(boundParams, origin, normalized.spending_caps);
 
   for (const blockedRule of normalized.blocked_origins) {
     if (originMatchesRule(origin, blockedRule)) {
@@ -465,6 +544,19 @@ export function evaluateApprovalPolicy(
   }
 
   const extractedAmount = extractNumericAmount(boundParams);
+  if (
+    normalized.spending_caps &&
+    FINANCIAL_ACTION_RE.test(String(action || "")) &&
+    (extractedAmount === null || extractedAmount <= 0)
+  ) {
+    throw new SecurityInvariantError(
+      `Financial action "${action}" requires a positive bound numeric amount when spending_caps is enabled.`,
+      {
+        code: "MISSING_BOUND_AMOUNT",
+        statusCode: 400,
+      },
+    );
+  }
   if (extractedAmount !== null) {
     if (
       normalized.amount_thresholds.critical !== null &&
