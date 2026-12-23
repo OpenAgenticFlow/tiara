@@ -29,8 +29,10 @@ const NETWORK_TOOLS = new Set(["webfetch", "web_fetch", "http_request", "fetch"]
 
 /**
  * Normalizes adversarial agent inputs to defeat Unicode NFKC/fullwidth,
- * zero-width/bidi controls, Cyrillic/Greek homoglyphs, shell quote-splitting
- * (e.g. `c'a't ~/.s"s"h/id_rsa` or `c\at`), and `$HOME`/`${HOME}` path evasion.
+ * zero-width/bidi controls, Cyrillic/Greek homoglyphs, ANSI-C hex escapes
+ * (e.g. `$'\x2e\x65\x6e\x76'`), `$IFS` separators, shell quote-splitting
+ * (e.g. `c'a't ~/.s"s"h/id_rsa`, `c\at`, `'.en'+'v'`), simple brace expansions
+ * (e.g. `.e{n,n}v` -> `.env`), and `$HOME`/`${HOME}` path evasion.
  */
 export function normalizeFirewallInput(rawText) {
   const nfkc = String(rawText ?? "").normalize("NFKC").replace(ZERO_WIDTH_AND_BIDI, "");
@@ -39,10 +41,27 @@ export function normalizeFirewallInput(rawText) {
     folded += CONFUSABLE_MAP[ch] ?? ch;
   }
 
-  // Collapse shell quote-splitting obfuscation inside tokens:
-  // e.g. c'a't -> cat, .s"s"h -> .ssh, $'id_rsa' -> id_rsa, c\at -> cat
-  let deobfuscated = folded
+  // Decode ANSI-C hex escapes inside $'...' (and standalone \xNN sequences)
+  const decodeHex = (str) =>
+    str.replace(/\\x([0-9a-fA-F]{2})/g, (_, hex) => {
+      const code = Number.parseInt(hex, 16);
+      return code >= 0x20 && code <= 0x7e ? String.fromCharCode(code) : "";
+    });
+
+  let deobfuscated = decodeHex(folded)
     .replace(/\$'([^']*)'/g, "$1")
+    // Normalize ${IFS} and $IFS separators to spaces
+    .replace(/\$\{IFS\}|\$IFS\b/g, " ")
+    // Collapse empty quotes ("" or '') inserted mid-token
+    .replace(/([A-Za-z0-9_./~-])(?:'{2}|"{2})([A-Za-z0-9_./~-])/g, "$1$2")
+    .replace(/([A-Za-z0-9_./~-])(?:'{2}|"{2})([A-Za-z0-9_./~-])/g, "$1$2")
+    // Collapse string concatenation splits like '.en'+'v' or ".s" + "sh"
+    .replace(/(['"])([A-Za-z0-9_./~-]+)\1[ \t]*\+[ \t]*(['"])([A-Za-z0-9_./~-]+)\3/g, "$1$2$4$1")
+    .replace(/(['"])([A-Za-z0-9_./~-]+)\1[ \t]*\+[ \t]*(['"])([A-Za-z0-9_./~-]+)\3/g, "$1$2$4$1")
+    // Collapse simple shell brace expansions: {n} -> n, {a,b} -> a
+    .replace(/([A-Za-z0-9_./~-])\{([A-Za-z0-9_.-]+)(?:,[^{}]*)?\}([A-Za-z0-9_./~-]?)/g, "$1$2$3")
+    .replace(/([A-Za-z0-9_./~-])\{([A-Za-z0-9_.-]+)(?:,[^{}]*)?\}([A-Za-z0-9_./~-]?)/g, "$1$2$3")
+    // Collapse shell quote-splitting obfuscation inside tokens
     .replace(/([A-Za-z0-9_./~-])['"]([A-Za-z0-9_./~-])/g, "$1$2")
     .replace(/([A-Za-z0-9_./~-])['"]([A-Za-z0-9_./~-])/g, "$1$2")
     .replace(/([A-Za-z0-9_./~-])\\([A-Za-z0-9_.-])/g, "$1$2")

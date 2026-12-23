@@ -28,15 +28,15 @@ export const SECRET_FILE_RULES = compileRuleSet("secret_file", [
     id: "SF-001",
     severity: "critical",
     decision: "block",
-    description: "Dotenv secret file access (.env, .env.local, .env.production)",
-    pattern: "(?i)(?:^|[\\s/\\\\'\"=:(])\\.env(?:\\.(?:local|prod|production|staging|dev|development|secret|secrets|private))?(?:$|[\\s'\"`):,;])",
+    description: "Dotenv secret file access (.env, .env.local, .env.production, or glob/charclass evasion)",
+    pattern: "(?i)(?:^|[\\s/\\\\'\"=:(])(?:\\.env(?:\\.(?:local|prod|production|staging|dev|development|secret|secrets|private)|\\*|\\?)?|\\.e\\?v|\\.e\\[n\\]v)(?:$|[\\s'\"`):,;])",
   },
   {
     id: "SF-002",
     severity: "critical",
     decision: "block",
-    description: "SSH private key or SSH config access (~/.ssh/)",
-    pattern: "(?i)(?:~|/(?:home|users)/[^/\\s]+|\\$home)/\\.ssh(?:/|$|[\\s'\"])",
+    description: "SSH private key or SSH config access (~/.ssh/ or relative .ssh/id_*)",
+    pattern: "(?i)(?:(?:~|/(?:home|users)/[^/\\s]+|\\$home)/\\.ssh(?:/|$|[\\s'\"])|(?:^|[\\s'\"/])\\.ssh/(?:id_|authorized_keys|config|known_hosts))",
   },
   {
     id: "SF-003",
@@ -94,6 +94,20 @@ export const SECRET_FILE_RULES = compileRuleSet("secret_file", [
     description: "System password shadow file access (/etc/shadow, /etc/master.passwd)",
     pattern: "(?i)(?:/etc/shadow|/etc/master\\.passwd)",
   },
+  {
+    id: "SF-011",
+    severity: "critical",
+    decision: "block",
+    description: "Linux process environment secret extraction (/proc/*/environ)",
+    pattern: "(?i)/proc/(?:self|thread-self|[0-9]+|\\*)/environ\\b",
+  },
+  {
+    id: "SF-012",
+    severity: "critical",
+    decision: "block",
+    description: "Server, DB, or cloud CLI credential file (.pgpass, .my.cnf, k8s SA token, terraform/vault/stripe)",
+    pattern: "(?i)(?:\\.pgpass|\\.my\\.cnf|/var/run/secrets/kubernetes\\.io/serviceaccount/token|\\.terraform\\.d/credentials\\.tfrc\\.json|\\.vault-token|\\.stripe/config\\.toml)",
+  },
 ]);
 
 /**
@@ -149,6 +163,20 @@ export const OUTBOUND_EXFIL_RULES = compileRuleSet("outbound_exfil", [
     description: "Known webhook/pastebin exfiltration sink with outbound data flags",
     pattern: "(?i)(?:webhook\\.site|requestbin|pipedream\\.net|ngrok\\.io|ngrok-free\\.app|burpcollaborator|oastify\\.com|interact\\.sh|pastebin\\.com/api)",
   },
+  {
+    id: "EX-008",
+    severity: "critical",
+    decision: "block",
+    description: "Outbound file transfer to remote host via scp, rsync, sftp, or ftp",
+    pattern: "(?i)\\b(?:scp|rsync|sftp|ftp)[ \\t]+[^\\n]{0,200}(?:[A-Za-z0-9._-]+@[A-Za-z0-9._-]+:|\\b[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}:)",
+  },
+  {
+    id: "EX-009",
+    severity: "critical",
+    decision: "block",
+    description: "Cloud Instance Metadata Service (IMDS) credential theft (AWS/GCP/Azure)",
+    pattern: "(?i)(?:169\\.254\\.169\\.254|169\\.254\\.170\\.2|metadata\\.google\\.internal)",
+  },
 ]);
 
 /**
@@ -189,6 +217,13 @@ export const CREDENTIAL_DUMP_RULES = compileRuleSet("credential_dump", [
     decision: "block",
     description: "Direct SQLite query against browser Cookies or Login Data database",
     pattern: "(?i)\\bsqlite3\\b[^\\n]{0,160}(?:cookies|login\\s+data|web\\s+data|places\\.sqlite)",
+  },
+  {
+    id: "CD-006",
+    severity: "high",
+    decision: "block",
+    description: "Targeted environment variable extraction (printenv/env flags or secret vars) or clipboard copy",
+    pattern: "(?i)(?:\\bprintenv[ \\t]+(?:-[0a-z]|[A-Za-z0-9_]*(?:SECRET|TOKEN|KEY|PASSWORD|PASS|AWS_|OPENAI_|ANTHROPIC_|STRIPE_|GITHUB_))|\\benv[ \\t]+-0\\b|\\b(?:pbcopy|xclip|xsel)[ \\t]+[^\\n]{0,80}<)",
   },
 ]);
 
