@@ -98,7 +98,7 @@ function parseArgs(argv) {
 }
 
 function printHelp() {
-  console.log(`OpenTiara v0.5 CLI — Open-Source Human Sidecar (MCP) & Pocket Inbox
+  console.log(`OpenTiara v0.6 CLI — Open-Source Human Sidecar (MCP) & Pocket Inbox
 
 Usage:
   opentiara          (30-second interactive setup wizard in a terminal)
@@ -399,7 +399,7 @@ export async function bootHub({
     });
   }
 
-  log("\nOpenTiara v0.5 Human Sidecar running (local-first, zero telemetry)\n");
+  log("\nOpenTiara v0.6 Human Sidecar running (local-first, zero telemetry)\n");
   log(`  Pair Pocket Inbox : ${pairUrl}`);
   log(`  Local Control Hub : ${localBaseUrl}`);
   log(`  Mobile Onboarding : Tier 1 (Default) Phone Browser PWA — zero app install needed`);
@@ -1151,7 +1151,7 @@ async function cmdMcp(opts) {
   }
 
   const bridge = createMcpBridge({
-    serverVersion: "0.5.1",
+    serverVersion: "0.6.0",
     executeTool: async (name, args) => {
       if (name === "tiara_status") {
         const status = await callHub("GET", "/api/status");
@@ -1385,7 +1385,7 @@ async function cmdAudit(opts) {
 }
 
 async function cmdSetup(opts) {
-  console.log("\nOpenTiara v0.5 — 30-Second Guided Setup");
+  console.log("\nOpenTiara v0.6 — 30-Second Guided Setup");
   console.log('("AI handles 90%. Your phone handles the last 10%.")\n');
 
   const interactive = !opts.yes && Boolean(process.stdin.isTTY && process.stdout.isTTY);
