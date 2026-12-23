@@ -4,6 +4,27 @@ All notable changes to **OpenTiara** are documented in this file.
 
 ## [Unreleased]
 
+## [v0.7.0] — 2026-12-23 — Little Snitch for Claude Code, OpenClaw & MCP
+
+### Real-Time AI Agent Exfiltration Firewall (`#125`, `#126`, `#127`, `#128`)
+- **Sub-Millisecond Firewall Engine & `SKILL.md:line` Attribution (`src/firewall/`, `#125`)**:
+  - Added 5 ReDoS-safe rule sets (`SECRET_FILE_RULES`, `OUTBOUND_EXFIL_RULES`, `CREDENTIAL_DUMP_RULES`, `TOOL_POISONING_RULES`, `DESTRUCTIVE_CLI_RULES`) validated by `assertLinearSafeRegex`.
+  - Defeats Unicode NFKC/zero-width/bidi/homoglyph obfuscation, shell quote-splitting (`c'a't $HOME/.s"s"h/id_rsa`), and symlink evasion (`fs.realpathSync`).
+  - Pinpoints exact `SKILL.md:<line>` (64 KB transcript tail scan) or `mcp:<server>/<tool>` attribution, configurable via `firewall` (`smart` / `strict` / `audit` modes & allowlists) in `policy.yaml`.
+- **Multi-Agent `opentiara shield`, OpenClaw Plugin, MCP `tools/list` Poisoning Guard & `opentiara scan` (`#126`)**:
+  - Widened Claude Code `PreToolUse` hook matcher to `Bash|Read|Edit|Write|Grep|Glob|WebFetch|mcp__.*` with instant offline `exit 2` secret-theft blocking.
+  - Added OpenClaw `tool:pre` firewall plugin (`integrations/openclaw/opentiara-firewall-plugin.mjs`) and OpenClaw auto-detection (10 supported AI agents).
+  - Upgraded `opentiara proxy` to catch poisoned upstream MCP `tools/list` descriptions (`-32003 TIARA_PROXY_TOOL_POISONING`) before the LLM sees them.
+  - Added `opentiara scan [path...] [--no-defaults] [--json]` static security auditor for `SKILL.md`, `CLAUDE.md`, `AGENTS.md`, `.cursorrules`, and `mcp.json`.
+- **Live Little Snitch Monitor (`opentiara watch`), 0-Byte Phone Push & 15s Viral Demo (`#127`)**:
+  - Added `POST/GET /api/firewall/events`, SSE `event: firewall`, secret-redacted `AuditLog` entries, 0-byte `FIREWALL_BLOCKED` phone push alerts (`ntfy` & Web Push), and PWA Live Firewall Feed.
+  - Added `opentiara watch` live terminal monitor and `opentiara demo firewall [--fast] [--json]` 100% synthetic 15-second attack simulation.
+- **Positioning Refresh & Launch Media (`#128`, `#131`, `#134`)**: Refreshed README, comparison/security/demo docs, studio launch media, and package/MCP Registry/Claude plugin metadata.
+
+### Bidirectional MCP Elicitation & Zero-CDP MV3 Onboarding (`#112`, `#113`)
+- **MCP Elicitation Bridge (`src/mcp/elicitation.mjs`, `#112`)**: Full bidirectional Form Mode & URL Mode elicitation bridging (`elicitation/create`) in `opentiara proxy` and `opentiara mcp` with Pocket Inbox UI support.
+- **1-Click Zero-CDP Chrome MV3 Extension & Proxy Presets (`#113`)**: Added `opentiara extension install|status|path|manifest`, `opentiara connect --proxy playwright|chrome-devtools|playwright-raw`, and SLSA-attested MV3 extension zip packaging in `release.yml`.
+
 ## [v0.4.2] — 2026-12-22 — Chrome CDP Popup Fix & Hero Demo
 
 ### Browser Reliability & Developer Experience
