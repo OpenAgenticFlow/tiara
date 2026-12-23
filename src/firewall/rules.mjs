@@ -36,14 +36,14 @@ export const SECRET_FILE_RULES = compileRuleSet("secret_file", [
     severity: "critical",
     decision: "block",
     description: "SSH private key or SSH config access (~/.ssh/)",
-    pattern: "(?i)(?:~|/home/[^/\\s]+|/users/[^/\\s]+|\\$home)/\\.ssh(?:/|$|[\\s'\"])",
+    pattern: "(?i)(?:~|/(?:home|users)/[^/\\s]+|\\$home)/\\.ssh(?:/|$|[\\s'\"])",
   },
   {
     id: "SF-003",
     severity: "critical",
     decision: "block",
     description: "AWS credentials or config access (~/.aws/)",
-    pattern: "(?i)(?:~|/home/[^/\\s]+|/users/[^/\\s]+|\\$home)/\\.aws/(?:credentials|config)",
+    pattern: "(?i)(?:~|/(?:home|users)/[^/\\s]+|\\$home)/\\.aws/(?:credentials|config)",
   },
   {
     id: "SF-004",
