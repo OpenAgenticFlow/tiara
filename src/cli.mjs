@@ -83,7 +83,7 @@ import { renderTerminalQr } from "./tunnel/qr.mjs";
 import { createTiaraServer } from "./tunnel/server.mjs";
 import { resolveTailscaleDnsName, startTailscaleServe } from "./tunnel/tailscale.mjs";
 import { BlindOtpVault } from "./vault/index.mjs";
-import { createChannelsFromEnv, createWebPushChannel } from "../channels/index.mjs";
+import { createChannelsFromEnv, createDesktopChannel, createWebPushChannel } from "../channels/index.mjs";
 import { createImessageOtpProvider } from "../providers/otp-imessage-macos/index.mjs";
 import { createDefaultSecretResolver } from "../providers/vault-router/index.mjs";
 
@@ -164,6 +164,7 @@ Usage:
   opentiara hook     <agent> [--event pre|post]
   opentiara allow    <path|domain|tool> <value> | --remove <kind> <value> | --list [--policy <file>] [--json]
   opentiara scan     [path...] [--no-defaults] [--json]
+  opentiara open     [--ticket <id>] [--view live|firewall|studio] [--hub-url http://127.0.0.1:7742] [--token <TOKEN>] [--no-open] [--json]
   opentiara watch    [--hub-url http://127.0.0.1:7742] [--token <TOKEN>] [--no-color]
   opentiara demo     [firewall|redteam] [--fast] [--json]
   opentiara setup    [--yes] [--launch-chrome] [--keep-awake] [--no-tunnel] [--no-open]
@@ -412,11 +413,44 @@ export async function bootHub({
   });
   tiaraServer.setWebPushChannel(webPushChannel);
 
+  const resolvedPolicyPath =
+    policyPath || (persistRuntime ? path.join(stateDir, "policy.yaml") : DEFAULT_POLICY_PATH);
+  const desktopHitlEnabled =
+    (process.platform === "darwin" || env.OPENTIARA_DESKTOP_HITL === "1") &&
+    persistRuntime !== false &&
+    env.OPENTIARA_DESKTOP_HITL !== "0" &&
+    env.OPENTIARA_NOTIFY_DESKTOP !== "0" &&
+    env.CI !== "true" &&
+    env.NODE_ENV !== "test";
+
+  const desktopChannel = desktopHitlEnabled
+    ? createDesktopChannel({
+        handoffQueue,
+        env,
+        logger: (...msg) => console.error(...msg),
+        openConsoleFn: ({ ticketId = null, view = null } = {}) => {
+          const minted = tiaraServer.mintLocalBootstrapUrl({ ticketId, view });
+          openInDefaultBrowser(minted.url);
+        },
+        allowFirewallFn: ({ kind, value }) => {
+          const patch = { filePath: resolvedPolicyPath };
+          if (kind === "path") patch.addPath = value;
+          else if (kind === "domain") patch.addDomain = value;
+          else patch.addTool = value;
+          const updated = updatePolicyFirewall(patch);
+          const refreshed = parsePolicyFile(resolvedPolicyPath);
+          if (refreshed) handoffQueue.setPolicy(refreshed);
+          return updated;
+        },
+      })
+    : null;
+
   const channelManager = createChannelsFromEnv({
     handoffQueue,
     publicUrl,
     callbackSecret,
     webPushChannel,
+    desktopChannel,
     env,
     logger: (...msg) => console.error(...msg),
   });
@@ -1323,7 +1357,17 @@ async function cmdMcp(opts) {
 
       const payload = { kind, wait: true, ...args };
       const data = await callHub("POST", "/api/handoffs", payload);
-      return data.result;
+      const res = data.result;
+      if (kind === "approval" && res && typeof res === "object") {
+        return {
+          ...res,
+          consoleUrl: baseUrl,
+          openCommand: "npx -y opentiara open",
+          desktopGuidance:
+            "On macOS, approve or block directly in the OpenTiara desktop popup — or run `npx -y opentiara open` in Terminal to open the local Desktop Console already signed in (no mobile app required).",
+        };
+      }
+      return res;
     },
   });
 
@@ -2270,6 +2314,65 @@ function cmdScan(opts) {
   }
 }
 
+async function cmdOpen(opts) {
+  let runtime = null;
+  try {
+    if (fs.existsSync(DEFAULT_RUNTIME_PATH)) {
+      runtime = JSON.parse(fs.readFileSync(DEFAULT_RUNTIME_PATH, "utf8"));
+    }
+  } catch {
+    runtime = null;
+  }
+  const hubUrl = String(
+    opts["hub-url"] || process.env.OPENTIARA_HUB_URL || runtime?.baseUrl || "http://127.0.0.1:7742",
+  ).replace(/\/+$/, "");
+  const token = String(
+    opts.token || process.env.OPENTIARA_HUB_TOKEN || process.env.OPENTIARA_TOKEN || runtime?.token || "",
+  ).trim();
+  if (!token) {
+    throw new Error(
+      "OpenTiara Hub is not running (or no token found in ~/.opentiara/runtime.json). Start it with: npx -y opentiara start",
+    );
+  }
+  const ticketId = typeof opts.ticket === "string" && opts.ticket.trim() ? opts.ticket.trim() : null;
+  const view = typeof opts.view === "string" && opts.view.trim() ? opts.view.trim().toLowerCase() : null;
+
+  let res;
+  try {
+    res = await fetch(`${hubUrl}/api/auth/local-link`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ ticketId, view }),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch (err) {
+    throw new Error(
+      `Could not reach OpenTiara Hub at ${hubUrl} (${err?.message || "offline"}). Start it with: npx -y opentiara start`,
+    );
+  }
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`OpenTiara Hub rejected local-link request (HTTP ${res.status}): ${body.slice(0, 160)}`);
+  }
+  const data = await res.json();
+  const noOpen = Boolean(opts["no-open"] || opts["dry-run"]);
+  if (!noOpen) {
+    openInDefaultBrowser(data.url);
+  }
+  if (opts.json) {
+    console.log(JSON.stringify({ ok: true, opened: !noOpen, url: data.url, expiresInSec: data.expiresInSec }, null, 2));
+    return;
+  }
+  console.log(
+    noOpen
+      ? `OpenTiara Desktop Console 1-click auto-login URL (valid ${data.expiresInSec}s):\n  ${data.url}`
+      : `🛡  Opened OpenTiara Desktop Console in your browser (auto-signed-in, no token paste needed).`,
+  );
+}
+
 async function cmdWatch(opts) {
   let runtime = null;
   try {
@@ -2379,6 +2482,8 @@ async function main() {
     cmdAllow(args);
   } else if (command === "scan") {
     cmdScan(args);
+  } else if (command === "open") {
+    await cmdOpen(args);
   } else if (command === "watch") {
     await cmdWatch(args);
   } else if (command === "demo") {

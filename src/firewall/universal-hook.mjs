@@ -1,7 +1,7 @@
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { showDetachedOfflineFirewallDialog } from "../../channels/desktop-hitl/index.mjs";
 import { DEFAULT_POLICY_PATH, parsePolicyFile } from "../core/policy.mjs";
 import { formatFirewallAlertBanner, inspectAgentAction } from "./index.mjs";
 import { formatOutputFirewallBanner, inspectToolOutput } from "./egress.mjs";
@@ -76,25 +76,14 @@ function loadHookPolicy() {
   }
 }
 
-function sendMacOsNotification(agent, result) {
-  if (process.platform !== "darwin" || process.env.OPENTIARA_NOTIFY_DESKTOP === "0") return;
-  try {
-    const title = "OpenTiara Firewall Blocked";
-    const source = String(result?.attribution?.label || agent || "agent").replace(/["\\]/g, "");
-    const reason = String(result?.reason || "Blocked exfiltration attempt")
-      .replace(/["\\]/g, "")
-      .slice(0, 120);
-    const script = `display notification "${reason} (${source})" with title "${title}"`;
-    spawnSync("osascript", ["-e", script], { stdio: "ignore", timeout: 500, shell: false });
-  } catch {
-    // best-effort only
-  }
+function notifyOfflineDesktopBlock(agent, result) {
+  showDetachedOfflineFirewallDialog(agent, result);
 }
 
 async function reportFirewallEventToHub({ hubUrl, token, agent, toolName, result }) {
-  if (!hubUrl || !token) return;
+  if (!hubUrl || !token) return false;
   try {
-    await fetch(`${hubUrl}/api/firewall/events`, {
+    const res = await fetch(`${hubUrl}/api/firewall/events`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
@@ -114,8 +103,10 @@ async function reportFirewallEventToHub({ hubUrl, token, agent, toolName, result
       }),
       signal: AbortSignal.timeout(400),
     });
+    return Boolean(res && res.ok);
   } catch {
     // best-effort telemetry; never block or fail on Hub unavailability
+    return false;
   }
 }
 
@@ -617,7 +608,7 @@ export async function evaluateUniversalHook({
   policy = null,
   hubConfig = null,
   colorStderr = false,
-  notifyDesktopFn = sendMacOsNotification,
+  notifyDesktopFn = notifyOfflineDesktopBlock,
   reportHubFn = reportFirewallEventToHub,
   reportEgressFn = reportEgressEventToHub,
   requestApprovalFn = requestHubApproval,
@@ -695,16 +686,16 @@ export async function evaluateUniversalHook({
   const reason = formatBlockReason(fw);
 
   if (fw.decision === "block") {
-    if (policy?.firewall?.notify_desktop !== false) {
-      notifyDesktopFn(norm.agent, fw);
-    }
-    await reportHubFn({
+    const reportedToHub = await reportHubFn({
       hubUrl: resolvedHub.hubUrl,
       token: resolvedHub.token,
       agent: norm.agent,
       toolName: norm.toolName,
       result: fw,
     });
+    if (!reportedToHub && policy?.firewall?.notify_desktop !== false) {
+      notifyDesktopFn(norm.agent, fw);
+    }
     return {
       normalized: norm,
       firewallResult: fw,

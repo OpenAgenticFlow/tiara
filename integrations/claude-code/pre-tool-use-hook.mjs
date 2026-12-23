@@ -14,10 +14,10 @@
  *     (fail-closed exit 2 if Hub is offline or human rejects).
  */
 
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { showDetachedOfflineFirewallDialog } from "../../channels/desktop-hitl/index.mjs";
 import { parsePolicyFile, DEFAULT_POLICY_PATH } from "../../src/core/policy.mjs";
 import { inspectAgentAction, formatFirewallAlertBanner } from "../../src/firewall/index.mjs";
 
@@ -66,23 +66,10 @@ function loadHookPolicy() {
   }
 }
 
-function sendMacOsNotification(result) {
-  if (process.platform !== "darwin" || process.env.OPENTIARA_NOTIFY_DESKTOP === "0") return;
-  try {
-    const title = "OpenTiara Firewall Blocked";
-    const source = String(result?.attribution?.label || "claude-code").replace(/["\\]/g, "");
-    const reason = String(result?.reason || "Blocked exfiltration attempt").replace(/["\\]/g, "").slice(0, 120);
-    const script = `display notification "${reason} (${source})" with title "${title}"`;
-    spawnSync("osascript", ["-e", script], { stdio: "ignore", timeout: 500, shell: false });
-  } catch {
-    // best-effort only
-  }
-}
-
 async function reportFirewallEventToHub({ hubUrl, token, agent, toolName, result }) {
-  if (!hubUrl || !token) return;
+  if (!hubUrl || !token) return false;
   try {
-    await fetch(`${hubUrl}/api/firewall/events`, {
+    const res = await fetch(`${hubUrl}/api/firewall/events`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
@@ -102,8 +89,10 @@ async function reportFirewallEventToHub({ hubUrl, token, agent, toolName, result
       }),
       signal: AbortSignal.timeout(500),
     });
+    return Boolean(res && res.ok);
   } catch {
     // best-effort telemetry; never block or fail on Hub unavailability
+    return false;
   }
 }
 
@@ -182,16 +171,16 @@ async function main() {
   // Cut immediately in <1ms even if OpenTiara Hub is offline.
   if (check.decision === "block") {
     console.error(formatFirewallAlertBanner(check.firewallResult, { color: Boolean(process.stderr.isTTY) }));
-    if (policy?.firewall?.notify_desktop !== false) {
-      sendMacOsNotification(check.firewallResult);
-    }
-    await reportFirewallEventToHub({
+    const reportedToHub = await reportFirewallEventToHub({
       hubUrl,
       token,
       agent: "claude-code",
       toolName,
       result: check.firewallResult,
     });
+    if (!reportedToHub && policy?.firewall?.notify_desktop !== false) {
+      showDetachedOfflineFirewallDialog("claude-code", check.firewallResult);
+    }
     process.exit(2);
   }
 

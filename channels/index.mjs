@@ -1,3 +1,4 @@
+import { createDesktopChannel } from "./desktop-hitl/index.mjs";
 import { createDiscordChannel } from "./discord-hitl/index.mjs";
 import { createNtfyChannel } from "./ntfy-push/index.mjs";
 import { createSlackChannel } from "./slack-hitl/index.mjs";
@@ -5,6 +6,7 @@ import { createTelegramChannel } from "./telegram-hitl/index.mjs";
 import { createWebPushChannel } from "./web-push/index.mjs";
 
 export {
+  createDesktopChannel,
   createDiscordChannel,
   createNtfyChannel,
   createSlackChannel,
@@ -66,7 +68,7 @@ export function createChannelManager({
   const onFirewallEvent = (event) => {
     const ev = event?.detail;
     if (!ev || ev.decision !== "block") return;
-    if (handoffQueue?.getPolicy?.()?.firewall?.notify_phone === false) return;
+    const fwPolicy = handoffQueue?.getPolicy?.()?.firewall || {};
     const source = String(ev.attribution?.label || ev.toolName || ev.agent || "agent").slice(0, 100);
     const alertTicket = {
       id: ev.id,
@@ -74,12 +76,23 @@ export function createChannelManager({
       status: "FIREWALL_BLOCKED",
       agent: ev.agent || "agent",
       action: ev.ruleId || "FW-000",
+      ruleId: ev.ruleId || "FW-000",
+      category: ev.category || null,
+      toolName: ev.toolName || null,
+      targetSummary: ev.targetSummary || "",
+      attribution: ev.attribution || null,
+      latencyMs: ev.latencyMs,
+      severity: ev.severity || "critical",
       riskLevel: ev.severity || "critical",
+      reason: ev.reason || "Blocked exfiltration",
       summary: `[${ev.ruleId || "FW"}] ${ev.reason || "Blocked exfiltration"} (${source})`,
       origin: "",
     };
     for (const ch of activeChannels) {
       if (typeof ch.notify !== "function") continue;
+      const isDesktop = ch.name === "desktop";
+      if (isDesktop && fwPolicy.notify_desktop === false) continue;
+      if (!isDesktop && fwPolicy.notify_phone === false) continue;
       Promise.resolve()
         .then(() => ch.notify(alertTicket))
         .catch((err) => {
@@ -146,11 +159,15 @@ export function createChannelsFromEnv({
   publicUrl = null,
   callbackSecret = null,
   webPushChannel = null,
+  desktopChannel = null,
   fetchFn = fetch,
   env = process.env,
   logger = console.error,
 } = {}) {
   const channels = [];
+  if (desktopChannel) {
+    channels.push(desktopChannel);
+  }
   if (webPushChannel) {
     channels.push(webPushChannel);
   }
