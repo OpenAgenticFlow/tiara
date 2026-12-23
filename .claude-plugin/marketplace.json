@@ -5,14 +5,14 @@
     "url": "https://github.com/openkeep"
   },
   "metadata": {
-    "description": "Official OpenKeep plugin marketplace for OpenTiara Human Sidecar (MCP)",
+    "description": "Official OpenKeep plugin marketplace for OpenTiara — Little Snitch for Claude Code & MCP.",
     "version": "0.6.1"
   },
   "plugins": [
     {
       "name": "opentiara",
       "source": "./",
-      "description": "Zero-knowledge Human Sidecar (MCP) + fail-closed PreToolUse safety hook for Claude Code.",
+      "description": "Little Snitch for Claude Code — <0.1ms secret-leak firewall, SKILL.md:line tracing & 0-byte Blind Vault (MCP).",
       "version": "0.6.1",
       "category": "security"
     }
