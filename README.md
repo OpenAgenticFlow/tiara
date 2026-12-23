@@ -15,25 +15,17 @@
   <a href="spec/HHP-1.0.md"><img src="https://img.shields.io/badge/protocol-HHP%20v1.0%20%2B%20MCP-D97706?style=flat-square" alt="Protocol: HHP v1.0 + MCP"></a>
   <a href="docs/WHAT_LEAVES_YOUR_MACHINE.md"><img src="https://img.shields.io/badge/privacy-0%20B%20to%20LLM%20%7C%20zero%20telemetry-15803D?style=flat-square" alt="0 B to LLM | Zero Telemetry"></a>
   <a href="mobile/android/README.md"><img src="https://img.shields.io/badge/Android%20APK-3.4%20MB%20Compose-15803D?style=flat-square" alt="Android Companion 3.4 MB"></a>
+  <a href="https://mcpservers.org/servers/openkeep/opentiara"><img src="https://mcpservers.org/badge.svg" alt="Listed on mcpservers.org"></a>
 </p>
 
 <p align="center">
-  <a href="#quickstart">Quickstart</a> ·
-  <a href="#mobile-companion--zero-install-pwa">Mobile App</a> ·
-  <a href="#built-for-real-world-web-blockers">Web Blockers</a> ·
-  <a href="#3-core-agent-integrations">Integrations</a> ·
-  <a href="#live-sidecar-studio--security">Security</a>
+  <a href="#quickstart">Quickstart</a> · <a href="#mobile-companion--zero-install-pwa">Mobile App</a> · <a href="#built-for-real-world-web-blockers">Web Blockers</a> · <a href="#3-core-agent-integrations">Integrations</a> · <a href="#live-sidecar-studio--security">Security</a>
 </p>
-
-<br>
 
 OpenTiara is a zero-dependency, local-first **Human Sidecar & MCP server ([`HHP v1.0`](spec/HHP-1.0.md))** that wakes your phone *only* when an AI agent hits a **Passkey, Cloudflare Turnstile, App-Push / SMS 2FA, or irreversible checkout/delete** — with **0 secret bytes to LLMs**, **zero cloud**, and **zero telemetry**.
 
 <p align="center">
   <img src="docs/assets/opentiara-story-demo.gif" alt="OpenTiara story: AI agent runs on your MacBook at home, pauses at 2FA on the commute, you approve from your phone in 5s with 0 B to the LLM" width="720">
-</p>
-
-<p align="center">
   <sub><strong>Real App Walkthrough (0 B to LLM · P-256)</strong></sub><br>
   <img src="docs/assets/opentiara-launch-motion.gif" alt="OpenTiara real desktop and Android UI: approval pauses, phone signs with P-256, agent resumes, 0 B to the LLM" width="720">
 </p>
@@ -77,7 +69,7 @@ Start in **under 30 seconds** with your phone browser, or install the redesigned
   <tr>
     <td width="25%" align="center">
       <img src="docs/assets/android-companion-welcome.png" alt="OpenTiara Android — Welcome Onboarding & Interactive Demo" width="100%"><br>
-      <sub><strong>Welcome &amp; Offline Demo</strong><br>Try approvals &amp; 2FA without a PC</sub>
+      <sub><strong>Welcome & Offline Demo</strong><br>Try approvals & 2FA without a PC</sub>
     </td>
     <td width="25%" align="center">
       <img src="docs/assets/android-companion-home-idle.png" alt="OpenTiara Android — Calm Home & Live Chrome Preview Card" width="100%"><br>
@@ -89,7 +81,7 @@ Start in **under 30 seconds** with your phone browser, or install the redesigned
     </td>
     <td width="25%" align="center">
       <img src="docs/assets/android-companion-pair-shield.png" alt="OpenTiara Android — Shield Vault with Hardware Key & Blind 2FA" width="100%"><br>
-      <sub><strong>Shield &amp; Vault Controls</strong><br>Keystore P-256, Blind 2FA &amp; Biometrics</sub>
+      <sub><strong>Shield & Vault Controls</strong><br>Keystore P-256, Blind 2FA & Biometrics</sub>
     </td>
   </tr>
 </table>
