@@ -25,6 +25,7 @@ import {
   saveConfig,
 } from "./core/config.mjs";
 import { HandoffQueue } from "./core/handoff-queue.mjs";
+import { isKeepAwakeSupported, startKeepAwake } from "./core/keep-awake.mjs";
 import {
   configureAgentMcp,
   detectInstalledAgents,
@@ -61,7 +62,7 @@ import {
 import { startCloudflareTunnel, startNamedCloudflareTunnel } from "./tunnel/cloudflare.mjs";
 import { renderTerminalQr } from "./tunnel/qr.mjs";
 import { createTiaraServer } from "./tunnel/server.mjs";
-import { startTailscaleServe } from "./tunnel/tailscale.mjs";
+import { resolveTailscaleDnsName, startTailscaleServe } from "./tunnel/tailscale.mjs";
 import { BlindOtpVault } from "./vault/index.mjs";
 import { createChannelsFromEnv, createWebPushChannel } from "../channels/index.mjs";
 import { createImessageOtpProvider } from "../providers/otp-imessage-macos/index.mjs";
@@ -101,12 +102,12 @@ function printHelp() {
 
 Usage:
   opentiara          (30-second interactive setup wizard in a terminal)
-  opentiara setup    [--yes] [--launch-chrome] [--no-tunnel] [--no-open]
-  opentiara start    [--persistent-pair] [--launch-chrome] [--auto-connect] [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel tailscale|cloudflare|cloudflare-named] [--tunnel-token <TOKEN>] [--public-url <HTTPS_URL>] [--imessage-otp] [--require-e2e] [--no-qr]
+  opentiara setup    [--yes] [--launch-chrome] [--keep-awake] [--no-tunnel] [--no-open]
+  opentiara start    [--persistent-pair] [--launch-chrome] [--auto-connect] [--keep-awake] [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel tailscale|cloudflare|cloudflare-named] [--tunnel-token <TOKEN>] [--public-url <HTTPS_URL>] [--imessage-otp] [--require-e2e] [--no-qr]
   opentiara mcp      [--launch-chrome] [--auto-connect] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel tailscale|cloudflare] [--imessage-otp] [--require-e2e] [--ephemeral] [--no-qr]
   opentiara proxy    [--hub-url http://127.0.0.1:7742] [--token <TOKEN>] [--policy <file>] -- <cmd> [args...]
   opentiara connect  [agent-id|--all|--list]
-  opentiara service  <install|status|uninstall> [--tunnel tailscale|cloudflare|none] [--launch-chrome] [--imessage-otp] [--dry-run]
+  opentiara service  <install|status|uninstall> [--tunnel tailscale|cloudflare|none] [--launch-chrome] [--imessage-otp] [--keep-awake] [--dry-run]
   opentiara audit    <verify|anchor|export> [--path <file>] [--anchor <file>] [--out <file>] [--pubkey <key>] [--format jsonl|json] [--json]
   opentiara policy   check [--path <file>] [--preset <name>] [--action <act>] [--origin <url>] [--amount <num>] [--risk <level>] [--json]
   opentiara extension manifest --extension-id <32-char-id> [--dry-run] [--json]
@@ -176,6 +177,7 @@ export async function bootHub({
   runtimePath = DEFAULT_RUNTIME_PATH,
   policy = undefined,
   policyPath = undefined,
+  keepAwake = false,
   log = console.log,
   showQr = true,
 } = {}) {
@@ -378,6 +380,11 @@ export async function bootHub({
     imessageProvider.start();
   }
 
+  let keepAwakeHandle = null;
+  if (keepAwake) {
+    keepAwakeHandle = startKeepAwake({ logger: (...msg) => console.error(...msg) });
+  }
+
   const pairBase = publicUrl || localBaseUrl;
   const oneTimeCode = tiaraServer.mintOneTimePairingCode();
   const pairUrl = `${pairBase}/#pair=${oneTimeCode}`;
@@ -401,8 +408,18 @@ export async function bootHub({
     log(
       `  5G Tunnel Active  : ${publicUrl}${tunnelHandle?.permanent ? " (Permanent HTTPS — phone stays paired across restarts)" : ""}`,
     );
+    if (tunnel === "cloudflare" || /trycloudflare\.com/i.test(publicUrl)) {
+      log(
+        `  Warning           : Ephemeral trycloudflare.com trial URL rotates on restart (breaks iOS Home Screen PWA Push). Use --tunnel tailscale or --tunnel cloudflare-named for permanent pairing.`,
+      );
+    }
   } else if (addr.host === "127.0.0.1" || addr.host === "localhost") {
     log(`  5G Phone Access   : npx -y opentiara start --tunnel tailscale (permanent) or --tunnel cloudflare`);
+  }
+  if (keepAwakeHandle) {
+    log(
+      `  Keep-Awake        : ${keepAwakeHandle.active ? `Active (macOS caffeinate -di -w ${keepAwakeHandle.pid})` : `Skipped (${keepAwakeHandle.reason})`}`,
+    );
   }
   if (persistentPair) {
     log(`  Persistent Pair   : Enabled (${tiaraServer.sessionCount()} saved session(s), hashed-only on disk)`);
@@ -439,10 +456,12 @@ export async function bootHub({
     cdpProxyUrl: cdpProxyAddr?.url || null,
     channelManager,
     imessageProvider,
+    keepAwake: keepAwakeHandle,
     localBaseUrl,
     publicUrl,
     token: tiaraServer.token,
     async stop() {
+      keepAwakeHandle?.stop();
       auditAnchorManager.stop();
       imessageProvider?.stop();
       await channelManager?.stop();
@@ -540,6 +559,15 @@ function hasCliBinary(binName) {
   }
 }
 
+function probeTailscaleStatus() {
+  try {
+    const dnsName = resolveTailscaleDnsName();
+    return { connected: true, dnsName };
+  } catch {
+    return { connected: false, dnsName: null };
+  }
+}
+
 async function cmdDoctor(opts) {
   const cdpUrl = String(opts["cdp-url"] || process.env.OPENTIARA_CDP_URL || "http://127.0.0.1:9222");
   const probeWs = Boolean(opts["probe-ws"]);
@@ -556,8 +584,57 @@ async function cmdDoctor(opts) {
     cdp.close();
   }
   const runningHub = await probeRunningHub(DEFAULT_RUNTIME_PATH);
+  let hubExtensionBridge = { connected: false, extensionId: null };
+  if (runningHub?.baseUrl && runningHub?.token) {
+    try {
+      const stRes = await fetch(`${runningHub.baseUrl}/api/status?light=1`, {
+        headers: { Authorization: `Bearer ${runningHub.token}` },
+        signal: AbortSignal.timeout(1000),
+      });
+      if (stRes.ok) {
+        const stJson = await stRes.json();
+        hubExtensionBridge = {
+          connected: Boolean(stJson?.extensionBridge?.connected),
+          extensionId: stJson?.extensionBridge?.extensionId || null,
+        };
+      }
+    } catch {
+      // Ignore transient status fetch error
+    }
+  }
+  let manifestPath = null;
+  let manifestInstalled = false;
+  try {
+    const generated = generateNativeMessagingManifest({
+      hostPath: fileURLToPath(import.meta.url),
+      extensionId: "a".repeat(32),
+    });
+    manifestPath = generated.manifestPath;
+    manifestInstalled = Boolean(manifestPath && fs.existsSync(manifestPath));
+  } catch {
+    manifestInstalled = false;
+  }
+
   const hasCloudflared = hasCliBinary("cloudflared");
   const hasTailscale = hasCliBinary("tailscale");
+  const tsStatus = hasTailscale ? probeTailscaleStatus() : { connected: false, dnsName: null };
+  const hasNamedCloudflareEnv = Boolean(
+    process.env.OPENTIARA_CLOUDFLARE_TUNNEL_TOKEN && process.env.OPENTIARA_PUBLIC_URL,
+  );
+  const activePublicUrl = runningHub?.publicUrl || null;
+  const activePermanent = activePublicUrl
+    ? !/trycloudflare\.com/i.test(activePublicUrl)
+    : false;
+  const vaults = {
+    osKeychain: process.platform === "darwin" ? fs.existsSync("/usr/bin/security") : false,
+    bitwardenCli: hasCliBinary("bw"),
+    bitwardenUnlocked: Boolean(process.env.BW_SESSION),
+    onePasswordCli: hasCliBinary("op"),
+    onePasswordServiceToken: Boolean(process.env.OP_SERVICE_ACCOUNT_TOKEN),
+    keepassxcCli: hasCliBinary("keepassxc-cli"),
+    passCli: hasCliBinary("pass"),
+  };
+  const keepAwakeSupport = isKeepAwakeSupported();
   const detectedAgents = detectInstalledAgents().map((a) => ({
     id: a.id,
     name: a.name,
@@ -586,6 +663,11 @@ async function cmdDoctor(opts) {
   if (!hasCloudflared && !hasTailscale) {
     recommendations.push(
       "Install `tailscale` (permanent HTTPS) or `cloudflared` to pair your phone browser PWA over 5G with zero open ports.",
+    );
+  }
+  if (activePublicUrl && /trycloudflare\.com/i.test(activePublicUrl)) {
+    recommendations.push(
+      "Running Hub uses an ephemeral trycloudflare.com trial URL (rotates on restart, breaking iOS PWA Push). Switch to `--tunnel tailscale` or `--tunnel cloudflare-named` for permanent pairing.",
     );
   }
   if (!serviceStatus.installed && serviceStatus.supported) {
@@ -622,12 +704,24 @@ async function cmdDoctor(opts) {
     runningHub: {
       running: Boolean(runningHub),
       baseUrl: runningHub?.baseUrl || null,
-      publicUrl: runningHub?.publicUrl || null,
+      publicUrl: activePublicUrl,
     },
     tunnels: {
       cloudflared: hasCloudflared,
       tailscale: hasTailscale,
+      tailscaleDnsName: tsStatus.dnsName,
+      activePublicUrl,
+      activePermanent,
+      hasNamedCloudflareEnv,
     },
+    vaults,
+    extensionBridge: {
+      manifestInstalled,
+      manifestPath,
+      hubBridgeConnected: hubExtensionBridge.connected,
+      extensionId: hubExtensionBridge.extensionId,
+    },
+    keepAwake: keepAwakeSupport,
     persistence,
     service: serviceStatus,
     detectedAgents,
@@ -657,7 +751,16 @@ async function cmdDoctor(opts) {
     `  Running Hub        : ${report.runningHub.running ? `Active (${report.runningHub.baseUrl})` : "Stopped"}`,
   );
   console.log(
-    `  5G Tunnels         : tailscale=${report.tunnels.tailscale ? "yes" : "no"}, cloudflared=${report.tunnels.cloudflared ? "yes" : "no"}`,
+    `  5G Tunnels         : tailscale=${report.tunnels.tailscale ? (report.tunnels.tailscaleDnsName || "yes") : "no"}, cloudflared=${report.tunnels.cloudflared ? "yes" : "no"}, namedCf=${report.tunnels.hasNamedCloudflareEnv ? "yes" : "no"}`,
+  );
+  console.log(
+    `  Vaults             : keychain=${vaults.osKeychain ? "yes" : "no"}, bw=${vaults.bitwardenCli ? (vaults.bitwardenUnlocked ? "unlocked" : "locked") : "no"}, op=${vaults.onePasswordCli ? (vaults.onePasswordServiceToken ? "token-set" : "cli") : "no"}, keepassxc=${vaults.keepassxcCli ? "yes" : "no"}, pass=${vaults.passCli ? "yes" : "no"}`,
+  );
+  console.log(
+    `  Extension Bridge   : manifest=${manifestInstalled ? "yes" : "no"}, connected=${hubExtensionBridge.connected ? "yes" : "no"}`,
+  );
+  console.log(
+    `  Keep-Awake         : ${keepAwakeSupport.supported ? `Supported (${keepAwakeSupport.binary})` : "Unsupported on this OS"}`,
   );
   console.log(
     `  Persistent Pair    : config=${persistence.configExists ? "yes" : "no"}, sessions=${persistence.sessionStoreExists ? "yes" : "no"}, devices=${persistence.deviceStoreExists ? "yes" : "no"}`,
@@ -935,6 +1038,7 @@ async function cmdStart(opts) {
         ? Boolean(saved.enforceSignedCritical)
         : process.env.OPENTIARA_ENFORCE_SIGNED_CRITICAL !== "0",
     persistRuntime,
+    keepAwake: Boolean(opts["keep-awake"] || process.env.OPENTIARA_KEEP_AWAKE === "1" || saved.keepAwake),
     showQr: !opts["no-qr"],
     log: console.log,
   });
@@ -1181,6 +1285,7 @@ async function cmdService(opts) {
     }
     if (opts["launch-chrome"]) args.push("--launch-chrome");
     if (opts["imessage-otp"]) args.push("--imessage-otp");
+    if (opts["keep-awake"]) args.push("--keep-awake");
 
     const res = installService({
       cliPath,
@@ -1333,10 +1438,20 @@ async function cmdSetup(opts) {
     }
 
     if (!opts["no-tunnel"]) {
-      if (hasCliBinary("tailscale")) {
+      if (process.env.OPENTIARA_CLOUDFLARE_TUNNEL_TOKEN && process.env.OPENTIARA_PUBLIC_URL) {
+        const useNamed = await askYesNo(
+          rl,
+          `  Named Cloudflare Tunnel configured (${process.env.OPENTIARA_PUBLIC_URL}). Use permanent HTTPS URL (recommended)?`,
+          true,
+        );
+        if (useNamed) selectedTunnel = "cloudflare-named";
+      }
+      if (!selectedTunnel && hasCliBinary("tailscale")) {
+        const tsStatus = probeTailscaleStatus();
+        const tsHint = tsStatus.dnsName ? ` (https://${tsStatus.dnsName})` : "";
         const useTs = await askYesNo(
           rl,
-          "  tailscale detected. Use permanent Tailscale Serve HTTPS (recommended — phone stays paired across restarts)?",
+          `  tailscale detected${tsHint}. Use permanent Tailscale Serve HTTPS (recommended — keeps iOS/Android PWA Push valid across restarts)?`,
           true,
         );
         if (useTs) selectedTunnel = "tailscale";
@@ -1344,7 +1459,7 @@ async function cmdSetup(opts) {
       if (!selectedTunnel && hasCliBinary("cloudflared")) {
         const useCf = await askYesNo(
           rl,
-          "  cloudflared detected. Start a 5G Cloudflare Quick Tunnel for away-from-desk phone pairing?",
+          "  cloudflared detected. Start an ephemeral 30s-trial Cloudflare Quick Tunnel? (Note: trycloudflare.com URL rotates on restart; use Tailscale Serve or Named Tunnel for permanent iOS PWA Push)",
           true,
         );
         if (useCf) selectedTunnel = "cloudflare";
@@ -1362,6 +1477,8 @@ async function cmdSetup(opts) {
   const cdpUrl = String(opts["cdp-url"] || process.env.OPENTIARA_CDP_URL || "http://127.0.0.1:9222");
   const imessageOtp = Boolean(opts["imessage-otp"] || process.env.OPENTIARA_IMESSAGE_OTP === "1");
 
+  const keepAwake = Boolean(opts["keep-awake"] || process.env.OPENTIARA_KEEP_AWAKE === "1");
+
   saveConfig({
     host,
     port,
@@ -1370,6 +1487,7 @@ async function cmdSetup(opts) {
     launchChrome,
     tunnel: selectedTunnel || "none",
     imessageOtp,
+    keepAwake,
     persistentPair: true,
   });
 
@@ -1383,6 +1501,7 @@ async function cmdSetup(opts) {
     launchChrome,
     tunnel: selectedTunnel,
     imessageOtp,
+    keepAwake,
     persistentPair: true,
     persistRuntime: true,
     showQr: !opts["no-qr"],

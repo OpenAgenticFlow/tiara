@@ -23,11 +23,12 @@ const TOP_COMMANDS = Object.freeze([
 ]);
 
 const SUBCOMMAND_ARGS = Object.freeze({
-  setup: ["--yes", "--launch-chrome", "--no-tunnel", "--no-open", "--no-qr", "--cdp-url", "--port", "--host"],
+  setup: ["--yes", "--launch-chrome", "--keep-awake", "--no-tunnel", "--no-open", "--no-qr", "--cdp-url", "--port", "--host"],
   start: [
     "--persistent-pair",
     "--launch-chrome",
     "--auto-connect",
+    "--keep-awake",
     "--host",
     "--port",
     "--cdp-url",
@@ -65,7 +66,7 @@ const SUBCOMMAND_ARGS = Object.freeze({
     "gemini-cli",
     "antigravity",
   ],
-  service: ["install", "status", "uninstall", "--tunnel", "--launch-chrome", "--imessage-otp", "--dry-run", "--json"],
+  service: ["install", "status", "uninstall", "--tunnel", "--launch-chrome", "--imessage-otp", "--keep-awake", "--dry-run", "--json"],
   audit: ["verify", "anchor", "export", "--path", "--anchor", "--out", "--pubkey", "--format", "--json"],
   policy: ["check", "--path", "--preset", "--action", "--origin", "--amount", "--risk", "--json"],
   extension: ["manifest", "--extension-id", "--host-path", "--dry-run", "--json"],
