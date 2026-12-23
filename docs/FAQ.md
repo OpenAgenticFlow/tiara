@@ -21,8 +21,10 @@ Practical answers to the security, 2FA, platform, and first-run questions develo
 | Blocker | OpenTiara Tool | How It Works | Secret Bytes to LLM |
 | :--- | :--- | :--- | :---: |
 | **6-digit SMS / Email / Push Code** | `tiara_request_blind_otp` | Sidecar waits for an origin-pinned code (macOS `chat.db`, iOS Shortcuts, or Android Companion), injects straight into the exact `location.origin` DOM input, and returns `{"masked":"••••••"}`. | **0 B** |
-| **Authenticator App (TOTP)** | `tiara_request_blind_totp` | Generates RFC 6238 code locally from your Keychain / 1Password (`--otp`) / Bitwarden vault, pauses for `PAUSED_FOR_HUMAN` unless pre-bound in `~/.opentiara/policy.yaml`, and injects directly into DOM. | **0 B** |
+| **Authenticator App (TOTP)** | `tiara_request_blind_totp` | Generates RFC 6238 code locally from your Keychain / 1Password (`--otp`) / Bitwarden vault, pauses for `PAUSED_FOR_HUMAN` unless pre-bound in `~/.opentiara/policy.yaml`, and injects directly into DOM. **Recommended 0-second default on iOS** (no Shortcuts setup needed). | **0 B** |
 | **Passkey, Turnstile, CAPTCHA, App-Push** | `tiara_request_takeover` | Streams your local isolated Chrome tab to your phone for **5-second Tap & Drag/Swipe Live Takeover**. You solve the human gate directly and tap **Hand Back to Agent** — cookies and Passkeys never leave your computer. | **0 B** |
+
+> For payment workflows, combine an **issuer-enforced capped virtual card** (e.g., Stripe Issuing / Privacy.com) with OpenTiara `vault_bindings` + `tiara_request_blind_fill` — see the step-by-step recipe in [`COMPARISON.md`](COMPARISON.md#complementary-financial-guardrails-capped-virtual-cards--opentiara-blind-fill).
 
 ---
 
