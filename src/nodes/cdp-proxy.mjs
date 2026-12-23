@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import http from "node:http";
 import { SecurityInvariantError } from "../guard/index.mjs";
+import { isOriginCritical } from "../core/policy.mjs";
 import { assertLoopbackCdpUrl } from "./chrome-cdp.mjs";
 
 const WS_MAGIC_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -137,6 +138,30 @@ function parseWsFrames(buffer) {
   };
 }
 
+const FROZEN_JS_MUTATION_PATTERN = /\.\s*(?:click|submit|requestSubmit)\s*\(|dispatchEvent\s*\(/i;
+
+function normalizeOriginKey(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return "";
+  try {
+    return new URL(raw.trim()).origin.toLowerCase();
+  } catch {
+    return raw.trim().toLowerCase();
+  }
+}
+
+function isFrozenSubmitKeyEvent(params) {
+  const key = String(params?.key || "");
+  const code = String(params?.code || "");
+  const text = String(params?.text || "");
+  const vKey = Number(params?.windowsVirtualKeyCode);
+  const nKey = Number(params?.nativeVirtualKeyCode);
+  if (key === "Enter" || key === " " || key === "Spacebar") return true;
+  if (code === "Enter" || code === "NumpadEnter" || code === "Space") return true;
+  if (text === "\r" || text === "\n" || text === " ") return true;
+  if (vKey === 13 || vKey === 32 || nKey === 13 || nKey === 32) return true;
+  return false;
+}
+
 /**
  * Policy engine for the Zero-Trust Blind CDP Firewall Proxy.
  * Prevents untrusted agents connected to Chrome CDP from reading injected
@@ -144,9 +169,75 @@ function parseWsFrames(buffer) {
  */
 export class BlindCdpFirewall {
   #shieldedOrigins = new Set();
+  #frozenOrigins = new Set();
+  #executionPasses = new Map();
+  #policy = null;
   #ephemeralSecrets = new Map();
   #blockedCount = 0;
   #proxiedCount = 0;
+
+  constructor({ frozenOrigins = [], policy = null } = {}) {
+    this.#policy = policy || null;
+    if (Array.isArray(frozenOrigins)) {
+      for (const orig of frozenOrigins) {
+        this.freezeOrigin(orig);
+      }
+    }
+  }
+
+  freezeOrigin(origin) {
+    const key = normalizeOriginKey(origin);
+    if (key) this.#frozenOrigins.add(key);
+  }
+
+  unfreezeOrigin(origin) {
+    const key = normalizeOriginKey(origin);
+    if (key) this.#frozenOrigins.delete(key);
+  }
+
+  isOriginFrozen(origin) {
+    const key = normalizeOriginKey(origin);
+    if (!key) return false;
+    if (this.#frozenOrigins.has(key)) return true;
+    if (
+      this.#policy &&
+      this.#policy.hard_freeze_critical_origins !== false &&
+      isOriginCritical(this.#policy, key)
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  grantExecutionPass(origin, ttlMs = 60_000) {
+    const key = normalizeOriginKey(origin);
+    if (!key) return null;
+    const bounded = Math.max(5_000, Math.min(600_000, Number(ttlMs) || 60_000));
+    const expiresAt = Date.now() + bounded;
+    this.#executionPasses.set(key, expiresAt);
+    return { origin: key, expiresAt };
+  }
+
+  revokeExecutionPass(origin) {
+    const key = normalizeOriginKey(origin);
+    if (key) this.#executionPasses.delete(key);
+  }
+
+  revokeAllExecutionPasses() {
+    this.#executionPasses.clear();
+  }
+
+  hasActiveExecutionPass(origin) {
+    const key = normalizeOriginKey(origin);
+    if (!key) return false;
+    const exp = this.#executionPasses.get(key);
+    if (!exp) return false;
+    if (exp <= Date.now()) {
+      this.#executionPasses.delete(key);
+      return false;
+    }
+    return true;
+  }
 
   shieldOrigin(origin) {
     if (typeof origin === "string" && origin.trim().length > 0) {
@@ -183,7 +274,7 @@ export class BlindCdpFirewall {
     this.#ephemeralSecrets.set(secret, expiresAt);
   }
 
-  evaluateCommand(cmd, { targetShielded = false } = {}) {
+  evaluateCommand(cmd, { targetShielded = false, targetOrigin = "" } = {}) {
     if (!cmd || typeof cmd !== "object") {
       return { allow: true };
     }
@@ -240,6 +331,38 @@ export class BlindCdpFirewall {
       }
     }
 
+    // Hard browser freeze for critical origins without an active approved execution pass (#97)
+    if (targetOrigin && this.isOriginFrozen(targetOrigin) && !this.hasActiveExecutionPass(targetOrigin)) {
+      let frozenReason = null;
+      if (
+        method === "Input.dispatchMouseEvent" &&
+        (params.type === "mousePressed" || params.type === "mouseReleased")
+      ) {
+        frozenReason = `Mouse click (${params.type}) blocked on frozen critical origin "${targetOrigin}". Obtain OpenTiara human approval first.`;
+      } else if (
+        method === "Input.dispatchTouchEvent" &&
+        (params.type === "touchStart" || params.type === "touchEnd")
+      ) {
+        frozenReason = `Touch input (${params.type}) blocked on frozen critical origin "${targetOrigin}". Obtain OpenTiara human approval first.`;
+      } else if (method === "Input.dispatchKeyEvent" && isFrozenSubmitKeyEvent(params)) {
+        frozenReason = `Submit key event (${params.key || params.code || params.windowsVirtualKeyCode}) blocked on frozen critical origin "${targetOrigin}". Obtain OpenTiara human approval first.`;
+      } else if (method === "Runtime.evaluate" || method === "Runtime.callFunctionOn") {
+        const code = String(params.expression || params.functionDeclaration || "");
+        if (FROZEN_JS_MUTATION_PATTERN.test(code)) {
+          frozenReason = `Programmatic click/submit/dispatchEvent blocked on frozen critical origin "${targetOrigin}". Obtain OpenTiara human approval first.`;
+        }
+      }
+
+      if (frozenReason) {
+        this.#blockedCount += 1;
+        return {
+          allow: false,
+          code: "TIARA_BLIND_CDP_FROZEN",
+          reason: frozenReason,
+        };
+      }
+    }
+
     this.#proxiedCount += 1;
     return { allow: true };
   }
@@ -260,10 +383,18 @@ export class BlindCdpFirewall {
   }
 
   getStats() {
+    const now = Date.now();
+    const activeExecutionPasses = [];
+    for (const [origin, exp] of this.#executionPasses) {
+      if (exp > now) activeExecutionPasses.push(origin);
+      else this.#executionPasses.delete(origin);
+    }
     return {
       blockedCount: this.#blockedCount,
       proxiedCount: this.#proxiedCount,
       shieldedOrigins: Array.from(this.#shieldedOrigins),
+      frozenOrigins: Array.from(this.#frozenOrigins),
+      activeExecutionPasses,
     };
   }
 }
@@ -278,13 +409,16 @@ export class BlindCdpProxy {
   #port;
   #server = null;
   #activeSockets = new Set();
+  #targetOrigins = new Map();
   #firewall;
 
   constructor({
     upstreamCdpUrl = "http://127.0.0.1:9222",
     host = "127.0.0.1",
     port = 0,
-    firewall = new BlindCdpFirewall(),
+    policy = null,
+    frozenOrigins = [],
+    firewall = null,
   } = {}) {
     this.#upstreamUrl = assertLoopbackCdpUrl(upstreamCdpUrl);
     const h = String(host || "").trim().toLowerCase();
@@ -296,7 +430,7 @@ export class BlindCdpProxy {
     }
     this.#host = h;
     this.#port = port;
-    this.#firewall = firewall;
+    this.#firewall = firewall || new BlindCdpFirewall({ policy, frozenOrigins });
   }
 
   get firewall() {
@@ -309,6 +443,34 @@ export class BlindCdpProxy {
 
   unshieldOrigin(origin) {
     this.#firewall.unshieldOrigin(origin);
+  }
+
+  freezeOrigin(origin) {
+    this.#firewall.freezeOrigin(origin);
+  }
+
+  unfreezeOrigin(origin) {
+    this.#firewall.unfreezeOrigin(origin);
+  }
+
+  isOriginFrozen(origin) {
+    return this.#firewall.isOriginFrozen(origin);
+  }
+
+  grantExecutionPass(origin, ttlMs) {
+    return this.#firewall.grantExecutionPass(origin, ttlMs);
+  }
+
+  revokeExecutionPass(origin) {
+    this.#firewall.revokeExecutionPass(origin);
+  }
+
+  revokeAllExecutionPasses() {
+    this.#firewall.revokeAllExecutionPasses();
+  }
+
+  hasActiveExecutionPass(origin) {
+    return this.#firewall.hasActiveExecutionPass(origin);
   }
 
   registerEphemeralSecret(secret, ttlMs) {
@@ -354,6 +516,21 @@ export class BlindCdpProxy {
           signal: AbortSignal.timeout(5000),
         });
         const text = await upstreamRes.text();
+        if (reqPath === "/json" || reqPath === "/json/list") {
+          try {
+            const parsed = JSON.parse(text);
+            if (Array.isArray(parsed)) {
+              for (const target of parsed) {
+                if (target?.id && typeof target.url === "string") {
+                  const orig = normalizeOriginKey(target.url);
+                  if (orig) this.#targetOrigins.set(String(target.id), orig);
+                }
+              }
+            }
+          } catch {
+            // Non-JSON discovery body; pass through unchanged
+          }
+        }
         const proxyAddr = this.getAddress();
         const upstreamParsed = new URL(this.#upstreamUrl);
         const upstreamAuthority = upstreamParsed.host;
@@ -406,6 +583,9 @@ export class BlindCdpProxy {
 
     const upstreamParsed = new URL(this.#upstreamUrl);
     const upstreamWsUrl = `ws://${upstreamParsed.host}${reqPath}`;
+    const targetMatch = reqPath.match(/^\/devtools\/page\/([^/?#]+)/);
+    const targetId = targetMatch ? targetMatch[1] : null;
+    let currentOrigin = targetId ? this.#targetOrigins.get(targetId) || "" : "";
     const accept = crypto
       .createHash("sha1")
       .update(key + WS_MAGIC_GUID)
@@ -454,14 +634,28 @@ export class BlindCdpProxy {
       }
 
       if (cmd && typeof cmd === "object" && typeof cmd.method === "string") {
-        const verdict = this.#firewall.evaluateCommand(cmd);
+        if (cmd.method === "Page.navigate" && typeof cmd.params?.url === "string") {
+          const nextOrig = normalizeOriginKey(cmd.params.url);
+          if (nextOrig) {
+            currentOrigin = nextOrig;
+            if (targetId) this.#targetOrigins.set(targetId, nextOrig);
+          }
+        }
+        const verdict = this.#firewall.evaluateCommand(cmd, {
+          targetOrigin: currentOrigin,
+          targetShielded: currentOrigin ? this.#firewall.isOriginShielded(currentOrigin) : false,
+        });
         if (!verdict.allow) {
           if (cmd.id !== undefined) {
+            const prefix =
+              verdict.code === "TIARA_BLIND_CDP_FROZEN"
+                ? "TIARA_BLIND_CDP_FROZEN"
+                : "TIARA_BLIND_CDP_BLOCKED";
             const errPayload = JSON.stringify({
               id: cmd.id,
               error: {
                 code: BLIND_CDP_ERROR_CODE,
-                message: `TIARA_BLIND_CDP_BLOCKED: ${verdict.reason}`,
+                message: `${prefix}: ${verdict.reason}`,
               },
             });
             if (!socket.destroyed) {
@@ -531,7 +725,26 @@ export class BlindCdpProxy {
 
     upstreamWs.addEventListener("message", (event) => {
       if (socket.destroyed) return;
-      const scrubbed = this.#firewall.scrubUpstreamMessage(String(event.data));
+      const rawData = String(event.data);
+      try {
+        const parsedEvt = JSON.parse(rawData);
+        if (parsedEvt?.method === "Page.frameNavigated" && !parsedEvt.params?.frame?.parentId) {
+          const orig = normalizeOriginKey(parsedEvt.params?.frame?.url || "");
+          if (orig) {
+            currentOrigin = orig;
+            if (targetId) this.#targetOrigins.set(targetId, orig);
+          }
+        } else if (parsedEvt?.method === "Page.navigatedWithinDocument") {
+          const orig = normalizeOriginKey(parsedEvt.params?.url || "");
+          if (orig) {
+            currentOrigin = orig;
+            if (targetId) this.#targetOrigins.set(targetId, orig);
+          }
+        }
+      } catch {
+        // ignore non-JSON upstream frames
+      }
+      const scrubbed = this.#firewall.scrubUpstreamMessage(rawData);
       socket.write(encodeWsFrame(0x1, scrubbed));
     });
 
