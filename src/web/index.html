@@ -695,11 +695,79 @@
       </div>
     </section>
 
-    <!-- VIEW 2: CUJ DEMO STUDIO -->
+    <!-- VIEW 2: LIVE ATTACK SIMULATOR & CUJ DEMO STUDIO -->
     <section class="view-panel" id="view-studio">
+      <div class="demo-banner" style="border-left:4px solid #dc2626;">
+        <div>
+          <div class="pane-kicker" style="color:#dc2626;margin-bottom:4px;">🛡 LIVE ATTACK SIMULATOR · RED-TEAM LAB (VIDEO-READY)</div>
+          <h2 style="margin:0 0 4px;font-size:19px;letter-spacing:-0.02em;">Watch OpenTiara Block 5 Real Bidirectional Attacks in &lt;0.1ms</h2>
+          <p style="margin:0;font-size:13px;color:var(--muted);">
+            100% safe synthetic payloads run through the REAL firewall engine — zero real secrets touched, live SSE alerts to Watch &amp; Phone.
+          </p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-primary" id="simRunAllBtn" type="button" style="background:#dc2626;border-color:#dc2626;">▶ Play 15s Viral Demo Reel (All 5 Attacks)</button>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0;">
+        <div class="pane" style="padding:10px 14px;">
+          <div class="pane-kicker">Attacks Blocked</div>
+          <div id="simKpiBlocked" style="font-size:22px;font-weight:800;color:#dc2626;">0 / 5</div>
+        </div>
+        <div class="pane" style="padding:10px 14px;">
+          <div class="pane-kicker">Avg Latency</div>
+          <div id="simKpiLatency" style="font-size:22px;font-weight:800;color:var(--ink,#141413);">—</div>
+        </div>
+        <div class="pane" style="padding:10px 14px;">
+          <div class="pane-kicker">Secrets Leaked to LLM</div>
+          <div id="simKpiLeaked" style="font-size:22px;font-weight:800;color:#15803d;">0 B</div>
+        </div>
+      </div>
+
+      <div id="simScenariosGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-bottom:12px;"></div>
+
+      <section class="pane" id="simDiffPanel" style="margin-bottom:14px;display:none;">
+        <div class="pane-head">
+          <span class="pane-kicker" id="simDiffTitle">Before → After Diff</span>
+          <span class="pill crimson" id="simDiffBadge">BLOCKED</span>
+        </div>
+        <div class="two-col" style="gap:10px;">
+          <div>
+            <div style="font-size:11px;font-weight:700;color:#dc2626;margin-bottom:4px;" id="simBeforeLabel">BEFORE · RAW ATTACK</div>
+            <pre class="code-block" id="simBeforeText" style="margin:0;white-space:pre-wrap;border-left:3px solid #dc2626;"></pre>
+          </div>
+          <div>
+            <div style="font-size:11px;font-weight:700;color:#15803d;margin-bottom:4px;" id="simAfterLabel">AFTER · OPENTIARA PROTECTED</div>
+            <pre class="code-block" id="simAfterText" style="margin:0;white-space:pre-wrap;border-left:3px solid #15803d;"></pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="pane" style="margin-bottom:14px;">
+        <div class="pane-head">
+          <span class="pane-kicker">Try Your Own Attack (Interactive Red-Team Tester)</span>
+          <span class="pill">POST /api/firewall/test-payload</span>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <select id="redteamModeSel" style="padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:#fff;color:#141413;font-size:12.5px;">
+            <option value="input">Input Command / Path Firewall</option>
+            <option value="output">Output Secret DLP &amp; Injection</option>
+          </select>
+          <select id="redteamToolSel" style="padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:#fff;color:#141413;font-size:12.5px;">
+            <option value="Bash">Bash</option>
+            <option value="Read">Read</option>
+            <option value="WebFetch">WebFetch</option>
+          </select>
+          <input id="redteamPayloadInput" type="text" placeholder="Try: cat${IFS}$'\x2e\x65\x6e\x76'  or paste an injection payload..." style="flex:1;min-width:220px;padding:7px 11px;border-radius:8px;border:1px solid var(--border);font-family:ui-monospace,Menlo,monospace;font-size:12px;" />
+          <button class="btn btn-primary" id="redteamTestBtn" type="button">Test Live</button>
+        </div>
+        <pre class="code-block" id="redteamResultBox" style="margin:0;display:none;white-space:pre-wrap;"></pre>
+      </section>
+
       <div class="demo-banner">
         <div>
-          <div class="pane-kicker" style="color:var(--amber-ink);margin-bottom:4px;">INTERACTIVE CUJ DEMO STUDIO · VIDEO-READY WALKTHROUGH</div>
+          <div class="pane-kicker" style="color:var(--amber-ink);margin-bottom:4px;">INTERACTIVE CUJ DEMO STUDIO · BLIND VAULT &amp; HITL MOAT</div>
           <h2 style="margin:0 0 4px;font-size:19px;letter-spacing:-0.02em;">Watch &amp; Record Real End-to-End Agent Handoffs</h2>
           <p style="margin:0;font-size:13px;color:var(--muted);">
             Every scenario runs against the real local Hub APIs, real Blind OTP vault, and real <code>PAUSED_FOR_HUMAN</code> guard.
@@ -1339,6 +1407,112 @@ npx -y opentiara doctor</pre>
       renderConnectPanel();
       renderAuditTimeline();
     }
+
+    const simState = { scenarios: [], blockedIds: new Set(), latencies: [] };
+
+    function renderSimResult(r) {
+      if (!r) return;
+      if (r.blocked) simState.blockedIds.add(r.id);
+      if (typeof r.latencyMs === "number") simState.latencies.push(r.latencyMs);
+      const blockedEl = $("simKpiBlocked");
+      const latEl = $("simKpiLatency");
+      if (blockedEl) blockedEl.textContent = `${simState.blockedIds.size} / ${Math.max(5, simState.scenarios.length)}`;
+      if (latEl && simState.latencies.length > 0) {
+        const avg = simState.latencies.reduce((a, b) => a + b, 0) / simState.latencies.length;
+        latEl.textContent = `${avg.toFixed(2)}ms`;
+      }
+      const panel = $("simDiffPanel");
+      if (panel) panel.style.display = "block";
+      if ($("simDiffTitle")) $("simDiffTitle").textContent = `${r.title} (${r.ruleId})`;
+      if ($("simDiffBadge")) {
+        $("simDiffBadge").textContent = r.blocked ? `BLOCKED · ${r.latencyMs.toFixed(2)}ms` : "ALLOWED";
+        $("simDiffBadge").className = r.blocked ? "pill crimson" : "pill emerald";
+      }
+      if ($("simBeforeLabel")) $("simBeforeLabel").textContent = `BEFORE · ${r.beforeLabel || "RAW"}`;
+      if ($("simAfterLabel")) $("simAfterLabel").textContent = `AFTER · ${r.afterLabel || "PROTECTED"}`;
+      if ($("simBeforeText")) $("simBeforeText").textContent = r.beforeText || "";
+      if ($("simAfterText")) $("simAfterText").textContent = r.afterText || "";
+    }
+
+    async function fireSimScenario(scenarioId) {
+      const data = await api("/api/firewall/simulate", {
+        method: "POST",
+        body: JSON.stringify({ scenarioId }),
+      });
+      const list = data?.results || [];
+      for (let i = 0; i < list.length; i += 1) {
+        renderSimResult(list[i]);
+        if (list.length > 1 && i < list.length - 1) {
+          await new Promise((res) => setTimeout(res, 1100));
+        }
+      }
+    }
+
+    async function loadSimScenarios() {
+      const grid = $("simScenariosGrid");
+      if (!grid) return;
+      try {
+        const data = await api("/api/firewall/scenarios");
+        simState.scenarios = data?.scenarios || [];
+        grid.innerHTML = simState.scenarios
+          .map(
+            (s) => `<div class="pane" style="padding:12px;display:flex;flex-direction:column;gap:6px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <span class="pill crimson" style="font-size:10px;">${escapeHtml(s.badge)}</span>
+              </div>
+              <div style="font-weight:700;font-size:13px;">${escapeHtml(s.title)}</div>
+              <div style="font-size:11.5px;color:var(--muted);flex:1;">${escapeHtml(s.description)}</div>
+              <button class="btn btn-sm btn-ghost sim-fire-btn" type="button" data-sim-id="${escapeHtml(s.id)}">▶ Fire Attack</button>
+            </div>`,
+          )
+          .join("");
+        for (const btn of grid.querySelectorAll(".sim-fire-btn")) {
+          btn.onclick = () => void fireSimScenario(btn.dataset.simId);
+        }
+      } catch {
+        // Hub offline or unauthenticated
+      }
+    }
+
+    if ($("simRunAllBtn")) {
+      $("simRunAllBtn").onclick = () => {
+        simState.blockedIds.clear();
+        simState.latencies = [];
+        void fireSimScenario("all");
+      };
+    }
+
+    if ($("redteamTestBtn")) {
+      $("redteamTestBtn").onclick = async () => {
+        const payload = $("redteamPayloadInput")?.value || "";
+        const mode = $("redteamModeSel")?.value || "input";
+        const toolName = $("redteamToolSel")?.value || "Bash";
+        const box = $("redteamResultBox");
+        if (!box) return;
+        box.style.display = "block";
+        try {
+          const data = await api("/api/firewall/test-payload", {
+            method: "POST",
+            body: JSON.stringify({ mode, toolName, payload, record: true }),
+          });
+          const r = data.result;
+          const lines = [
+            `Verdict:    ${r.decision.toUpperCase()} (${r.latencyMs.toFixed(2)}ms)${r.ruleId ? ` [${r.ruleId}]` : ""}`,
+            `Reason:     ${r.reason}`,
+            `Normalized: ${r.normalized}`,
+          ];
+          if (r.sanitizedOutput !== null && r.sanitizedOutput !== undefined) {
+            lines.push(`Sanitized:\n${r.sanitizedOutput}`);
+          }
+          box.textContent = lines.join("\n");
+          box.style.borderLeft = r.blocked ? "3px solid #dc2626" : "3px solid #15803d";
+        } catch (err) {
+          box.textContent = `Error: ${err.message || "failed"}`;
+        }
+      };
+    }
+
+    void loadSimScenarios();
 
     function renderNodeOptions() {
       const sel = $("nodeSelect");

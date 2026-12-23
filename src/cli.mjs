@@ -40,7 +40,7 @@ import {
   wrapAgentMcpConfigs,
 } from "./core/onboarding.mjs";
 import { formatScanReport, scanSkillsAndMcp } from "./firewall/scanner.mjs";
-import { runFirewallDemo } from "./firewall/demo.mjs";
+import { runFirewallDemo, printRedTeamBenchmark } from "./firewall/demo.mjs";
 import { runFirewallWatch } from "./firewall/watch.mjs";
 import { TiaraOrchestrator } from "./core/orchestrator.mjs";
 import {
@@ -161,7 +161,7 @@ Usage:
   opentiara allow    <path|domain|tool> <value> | --remove <kind> <value> | --list [--policy <file>] [--json]
   opentiara scan     [path...] [--no-defaults] [--json]
   opentiara watch    [--hub-url http://127.0.0.1:7742] [--token <TOKEN>] [--no-color]
-  opentiara demo     [firewall] [--fast] [--json]
+  opentiara demo     [firewall|redteam] [--fast] [--json]
   opentiara setup    [--yes] [--launch-chrome] [--keep-awake] [--no-tunnel] [--no-open]
   opentiara start    [--persistent-pair] [--launch-chrome] [--auto-connect] [--keep-awake] [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel tailscale|cloudflare|cloudflare-named] [--tunnel-token <TOKEN>] [--public-url <HTTPS_URL>] [--imessage-otp] [--require-e2e] [--no-qr]
   opentiara mcp      [--launch-chrome] [--auto-connect] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel tailscale|cloudflare] [--imessage-otp] [--require-e2e] [--ephemeral] [--no-qr]
@@ -2182,8 +2182,18 @@ async function cmdWatch(opts) {
 
 async function cmdDemo(opts) {
   const target = String(opts._[1] || "firewall").toLowerCase();
+  if (target === "redteam") {
+    const report = printRedTeamBenchmark({
+      json: Boolean(opts.json),
+      color: !opts["no-color"] && Boolean(process.stdout.isTTY),
+    });
+    if (report.bypasses > 0 || report.falsePositives > 0) {
+      process.exit(1);
+    }
+    return;
+  }
   if (target !== "firewall") {
-    throw new Error(`Unknown demo "${target}". Available: firewall`);
+    throw new Error(`Unknown demo "${target}". Available: firewall | redteam`);
   }
   let runtime = null;
   try {
