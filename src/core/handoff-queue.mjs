@@ -3,7 +3,9 @@ import { AuditLog } from "./audit-log.mjs";
 import {
   canonicalizeBoundParams,
   computeApprovalDigest,
+  computePageStateDigest,
   normalizeIdempotencyKey,
+  normalizePageStateSnapshot,
   verifyExecutionBinding,
 } from "./binding.mjs";
 import {
@@ -1024,10 +1026,18 @@ export class HandoffQueue extends EventTarget {
 
     const canonBound = canonicalizeBoundParams(boundParams);
     const resolvedOrigin = String(origin || tab?.url || "");
+    const capturedState = await this.#capturePageStateForTarget({
+      tabWsUrl: tab?.wsUrl || null,
+      extensionTabId: tab?.extensionTabId ?? null,
+      origin: resolvedOrigin,
+    });
+    const pageState = capturedState?.captured ? capturedState.snapshot : null;
+    const pageStateDigest = capturedState?.captured ? capturedState.digest : null;
     const approvalDigest = computeApprovalDigest({
       action: action.trim(),
       origin: resolvedOrigin,
       boundParams: canonBound ? canonBound.canonicalObject : null,
+      pageStateDigest,
     });
 
     // Post-approval idempotency deduplication & reconciliation check (#71)
@@ -1218,6 +1228,8 @@ export class HandoffQueue extends EventTarget {
       probationMinCommits: policyDecision.spendingCaps?.probation_min_commits || null,
       guardReason: guardCheck.blocked ? guardCheck.reason : "Explicit agent HITL gate",
       boundParams: canonBound ? canonBound.canonicalObject : null,
+      pageState,
+      pageStateDigest,
       approvalDigest,
       idempotencyKey: normIdemKey,
       executionState: "PENDING",
@@ -1254,7 +1266,13 @@ export class HandoffQueue extends EventTarget {
       action: ticket.action,
       status: ticket.status,
       approvalDigest: ticket.approvalDigest,
-      meta: ticket.boundParams ? { boundParams: ticket.boundParams } : null,
+      meta:
+        ticket.boundParams || ticket.pageStateDigest
+          ? {
+              ...(ticket.boundParams ? { boundParams: ticket.boundParams } : {}),
+              ...(ticket.pageStateDigest ? { pageStateDigest: ticket.pageStateDigest } : {}),
+            }
+          : null,
     });
 
     const ctrl = {
@@ -1759,6 +1777,130 @@ export class HandoffQueue extends EventTarget {
         }
       }
 
+      // Sidecar-captured page/DOM state drift verification (#92)
+      let livePageStateDigest = null;
+      if (ticket.pageStateDigest) {
+        let liveCapture;
+        try {
+          liveCapture = await this.#capturePageStateForTarget({
+            tabWsUrl: ticket.tabWsUrl,
+            extensionTabId: ticket.extensionTabId,
+            origin: ticket.origin,
+          });
+        } catch (capErr) {
+          this.#auditLog.record({
+            event: "dom_state_unverifiable",
+            agent: ticket.agent,
+            ticketId: ticket.id,
+            origin: ticket.origin,
+            action: ticket.action,
+            status: ticket.status,
+            note: capErr?.message || "Page state capture failed",
+          });
+          throw new SecurityInvariantError(
+            `Unable to verify live page state: ${capErr?.message || "capture error"}. Execution halted without consuming approval.`,
+            { code: "DOM_STATE_UNVERIFIABLE", statusCode: 409, details: { ticketId: ticket.id } },
+          );
+        }
+
+        if (!liveCapture || liveCapture.originMismatch || !liveCapture.captured || !liveCapture.digest) {
+          const reason = liveCapture?.originMismatch
+            ? "DOM origin mismatch"
+            : "Live page state unavailable";
+          this.#auditLog.record({
+            event: "dom_state_unverifiable",
+            agent: ticket.agent,
+            ticketId: ticket.id,
+            origin: ticket.origin,
+            action: ticket.action,
+            status: ticket.status,
+            note: reason,
+          });
+          throw new SecurityInvariantError(
+            `Live page state could not be verified (${reason}). Execution halted without consuming approval.`,
+            { code: "DOM_STATE_UNVERIFIABLE", statusCode: 409, details: { ticketId: ticket.id, reason } },
+          );
+        }
+
+        livePageStateDigest = liveCapture.digest;
+        const expectedPsd = Buffer.from(String(ticket.pageStateDigest), "utf8");
+        const actualPsd = Buffer.from(String(livePageStateDigest), "utf8");
+        if (expectedPsd.length !== actualPsd.length || !crypto.timingSafeEqual(expectedPsd, actualPsd)) {
+          const nowIso = new Date().toISOString();
+          ticket.status = "DRIFT_BLOCKED";
+          ticket.executionState = "DRIFT_BLOCKED";
+          ticket.executionConsumedAt = nowIso;
+          ticket.updatedAt = nowIso;
+          ticket.timeline.push(
+            this.#entry(
+              "danger",
+              `Live page/DOM state drifted (${ticket.pageStateDigest.slice(0, 18)}… → ${livePageStateDigest.slice(0, 18)}…) — execution blocked & re-approval required.`,
+            ),
+          );
+          if (ticket.merchantId) {
+            this.#spendingLedger.demoteMerchant(ticket.merchantId, {
+              reason: "dom_state_drift",
+            });
+          }
+          this.#spendingLedger.release({ ticketId: ticket.id, reason: "dom_state_drift" });
+
+          let reapprovalTicketId = null;
+          let reapprovalBlockedCode = null;
+          try {
+            const fresh = await this.requestApproval({
+              agent: ticket.agent,
+              action: ticket.action,
+              origin: ticket.origin,
+              riskLevel: "critical",
+              tabUrl: ticket.origin,
+              summary: `Page/DOM state drifted since approval — re-approval required.`,
+              boundParams: {
+                ...(ticket.boundParams || {}),
+                previousPageStateDigest: ticket.pageStateDigest,
+                livePageStateDigest,
+                previousTicketId: ticket.id,
+              },
+            });
+            reapprovalTicketId = fresh.ticket.id;
+          } catch (reErr) {
+            reapprovalBlockedCode = reErr?.code || "REAPPROVAL_BLOCKED";
+          }
+
+          this.#auditLog.record({
+            event: "dom_state_drift",
+            agent: ticket.agent,
+            ticketId: ticket.id,
+            origin: ticket.origin,
+            action: ticket.action,
+            status: "DRIFT_BLOCKED",
+            approvalDigest: ticket.approvalDigest || "",
+            note: `Page state hash drifted`,
+            meta: {
+              approvedPageStateDigest: ticket.pageStateDigest,
+              livePageStateDigest,
+              reapprovalTicketId,
+              reapprovalBlockedCode,
+            },
+          });
+          this.#emit("update", ticket);
+
+          throw new SecurityInvariantError(
+            `Live page/DOM state drifted from approved snapshot. Execution blocked.`,
+            {
+              code: "DOM_STATE_DRIFT",
+              statusCode: 409,
+              details: {
+                ticketId: ticket.id,
+                approvedPageStateDigest: ticket.pageStateDigest,
+                livePageStateDigest,
+                reapprovalTicketId,
+                reapprovalBlockedCode,
+              },
+            },
+          );
+        }
+      }
+
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
       const leaseMs = Math.max(5, Math.min(600, Number(leaseSec) || 60)) * 1000;
@@ -1797,11 +1939,15 @@ export class HandoffQueue extends EventTarget {
         idempotencyKey: ticket.idempotencyKey || null,
         executionLeaseExpiresAt: ticket.executionLeaseExpiresAt,
         liveDomAmount,
+        pageStateDigest: ticket.pageStateDigest || null,
+        livePageStateDigest,
       };
     } catch (err) {
       if (
         err?.code !== "DOM_TOTAL_DRIFT" &&
         err?.code !== "DOM_TOTAL_UNVERIFIABLE" &&
+        err?.code !== "DOM_STATE_DRIFT" &&
+        err?.code !== "DOM_STATE_UNVERIFIABLE" &&
         err?.code !== "FORBIDDEN_DOM_SELECTOR"
       ) {
         this.#auditLog.record({
@@ -2238,6 +2384,41 @@ export class HandoffQueue extends EventTarget {
       }
     }
     return null;
+  }
+
+  async #capturePageStateForTarget({ tabWsUrl, extensionTabId, origin }) {
+    let expectedOrigin = null;
+    try {
+      if (origin) expectedOrigin = new URL(origin).origin;
+    } catch {
+      expectedOrigin = null;
+    }
+    let res = null;
+    try {
+      if (tabWsUrl && typeof this.#chromeCdpNode?.capturePageState === "function") {
+        res = await this.#chromeCdpNode.capturePageState(tabWsUrl, expectedOrigin);
+      } else if (
+        extensionTabId &&
+        this.#extensionBridge?.isConnected() &&
+        typeof this.#extensionBridge.capturePageState === "function"
+      ) {
+        res = await this.#extensionBridge.capturePageState(extensionTabId, expectedOrigin);
+      } else if (typeof this.#simulatorNode?.capturePageState === "function") {
+        res = await this.#simulatorNode.capturePageState({ origin: expectedOrigin || origin || "" });
+      }
+    } catch {
+      return null;
+    }
+    if (!res) return null;
+    if (res.originMismatch) {
+      return { captured: false, originMismatch: true, snapshot: null, digest: null };
+    }
+    const snapshot = normalizePageStateSnapshot(res.snapshot);
+    const digest = snapshot ? computePageStateDigest(snapshot) : null;
+    if (!res.captured || !snapshot || !digest) {
+      return { captured: false, originMismatch: false, snapshot: null, digest: null };
+    }
+    return { captured: true, originMismatch: false, snapshot, digest };
   }
 
   async #captureViewport(ticket, fallbackScene, stepTitle) {

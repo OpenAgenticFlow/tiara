@@ -2,8 +2,11 @@ import crypto from "node:crypto";
 import { SecurityInvariantError } from "../guard/index.mjs";
 
 const MAX_BOUND_PARAMS_BYTES = 8 * 1024;
+const MAX_PAGE_STATE_BYTES = 8 * 1024;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const IDEMPOTENCY_KEY_RE = /^[\x21-\x7e]{1,128}$/;
+
+export const PAGE_STATE_PROTOCOL = "HHP-PAGE-V1";
 
 export const EXECUTION_STATES = Object.freeze([
   "PENDING",
@@ -99,25 +102,121 @@ function normalizeOriginLoose(origin) {
   }
 }
 
+function normalizePageText(value, maxLen = 160) {
+  return String(value ?? "").replace(/\s+/g, " ").trim().slice(0, maxLen);
+}
+
+function normalizePageList(value, { maxItems = 8, maxLen = 80 } = {}) {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of value) {
+    const text = normalizePageText(item, maxLen);
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    out.push(text);
+  }
+  out.sort();
+  return out.slice(0, maxItems);
+}
+
+function normalizeFormAction(rawAction) {
+  const text = String(rawAction || "").trim();
+  if (!text) return "";
+  try {
+    const u = new URL(text);
+    if (u.protocol === "http:" || u.protocol === "https:") {
+      return `${u.origin.toLowerCase()}${u.pathname}`.slice(0, 160);
+    }
+    return "";
+  } catch {
+    return text.split("?")[0].split("#")[0].slice(0, 160);
+  }
+}
+
 /**
- * Computes a deterministic SHA-256 digest binding approved action, origin, and canonical parameters.
+ * Normalizes a strictly non-secret page/DOM state snapshot captured by the sidecar.
+ * Never includes input values, cookies, storage, or query strings.
  */
-export function computeApprovalDigest({ action = "", origin = "", boundParams = null } = {}) {
+export function normalizePageStateSnapshot(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const origin = normalizeOriginLoose(raw.origin || "");
+  const pathname = String(raw.pathname || "").split("?")[0].split("#")[0].trim().slice(0, 180) || "/";
+  const title = normalizePageText(raw.title, 160);
+  const heading = normalizePageText(raw.heading, 160);
+  const visibleAmounts = normalizePageList(raw.visibleAmounts, { maxItems: 8, maxLen: 48 });
+  const primaryButtons = normalizePageList(raw.primaryButtons, { maxItems: 6, maxLen: 64 });
+  const formActions = normalizePageList(
+    Array.isArray(raw.formActions) ? raw.formActions.map(normalizeFormAction).filter(Boolean) : [],
+    { maxItems: 4, maxLen: 160 },
+  );
+
+  const snapshot = {
+    origin,
+    pathname,
+    title,
+    heading,
+    visibleAmounts,
+    primaryButtons,
+    formActions,
+  };
+  const json = JSON.stringify(snapshot);
+  if (Buffer.byteLength(json, "utf8") > MAX_PAGE_STATE_BYTES) {
+    snapshot.visibleAmounts = snapshot.visibleAmounts.slice(0, 4);
+    snapshot.primaryButtons = snapshot.primaryButtons.slice(0, 4);
+    snapshot.formActions = snapshot.formActions.slice(0, 2);
+  }
+  return snapshot;
+}
+
+/**
+ * Computes a deterministic SHA-256 digest over a normalized non-secret page/DOM state snapshot.
+ * Returns null if snapshot is null/empty.
+ */
+export function computePageStateDigest(snapshot) {
+  const normalized = normalizePageStateSnapshot(snapshot);
+  if (!normalized) return null;
+  const canonicalJson = JSON.stringify(normalized);
+  const payload = `${PAGE_STATE_PROTOCOL}\n${canonicalJson}`;
+  return `sha256:${crypto.createHash("sha256").update(payload, "utf8").digest("hex")}`;
+}
+
+/**
+ * Computes a deterministic SHA-256 digest binding approved action, origin, canonical parameters,
+ * and (optionally) a sidecar-captured pageStateDigest.
+ *
+ * Backward compatibility: when pageStateDigest is null/falsy, the exact 4-line HHP-BIND-V1
+ * format is preserved byte-identically.
+ */
+export function computeApprovalDigest({
+  action = "",
+  origin = "",
+  boundParams = null,
+  pageStateDigest = null,
+} = {}) {
   const canon = boundParams ? canonicalizeBoundParams(boundParams) : null;
-  const payload = [
+  const lines = [
     "HHP-BIND-V1",
     String(action || "").trim(),
     normalizeOriginLoose(origin),
     canon ? canon.canonicalJson : "",
-  ].join("\n");
+  ];
+  const psd = typeof pageStateDigest === "string" ? pageStateDigest.trim() : "";
+  if (psd) {
+    lines.push(psd);
+  }
+  const payload = lines.join("\n");
   return `sha256:${crypto.createHash("sha256").update(payload, "utf8").digest("hex")}`;
 }
 
 /**
  * Sidecar-enforced verification that an execution attempt matches the exact human-approved
- * action, origin, and bound parameters (prevents post-approval parameter tampering & replays).
+ * action, origin, bound parameters, and optional pageStateDigest.
  */
-export function verifyExecutionBinding(ticket, { action, origin, params, idempotencyKey = null } = {}) {
+export function verifyExecutionBinding(
+  ticket,
+  { action, origin, params, idempotencyKey = null, pageStateDigest = undefined } = {},
+) {
   if (!ticket) {
     throw new SecurityInvariantError("Approval ticket not found.", {
       code: "TICKET_NOT_FOUND",
@@ -166,11 +265,14 @@ export function verifyExecutionBinding(ticket, { action, origin, params, idempot
     }
   }
 
-  if (ticket.boundParams !== null && ticket.boundParams !== undefined) {
+  const hasBoundParams = ticket.boundParams !== null && ticket.boundParams !== undefined;
+  const hasPageState = Boolean(ticket.pageStateDigest);
+  if (hasBoundParams || hasPageState) {
     const actualDigest = computeApprovalDigest({
       action: candidateAction,
       origin: expectedOrigin,
-      boundParams: params ?? null,
+      boundParams: hasBoundParams ? (params ?? null) : null,
+      pageStateDigest: hasPageState ? (pageStateDigest ?? ticket.pageStateDigest) : null,
     });
     const expectedBuf = Buffer.from(String(ticket.approvalDigest || ""), "utf8");
     const actualBuf = Buffer.from(actualDigest, "utf8");
