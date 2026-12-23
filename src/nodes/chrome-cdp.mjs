@@ -4,6 +4,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { SecurityInvariantError, sanitizeScreenOutput } from "../guard/index.mjs";
+import { normalizePageStateSnapshot } from "../core/binding.mjs";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
@@ -1238,6 +1239,123 @@ export class ChromeCdpNode {
       originMismatch: Boolean(value.originMismatch),
       text: String(value.text || ""),
       selector: trimmedSelector,
+    };
+  }
+
+  /**
+   * Captures a strictly non-secret page/DOM state snapshot while atomically pinning
+   * `location.origin`. NEVER reads input/textarea/select values, password/OTP/masked
+   * elements, cookies, localStorage, sessionStorage, or URL query strings.
+   */
+  async capturePageState(wsUrl, expectedOrigin = null) {
+    const payloadJson = JSON.stringify({ expectedOrigin: expectedOrigin || null });
+    const expression = `(() => {
+      const { expectedOrigin } = ${payloadJson};
+      if (expectedOrigin && location.origin !== expectedOrigin) {
+        return { captured: false, originMismatch: true, snapshot: null };
+      }
+      const isMaskedOrSecret = (el) => {
+        if (!el || el.nodeType !== 1) return false;
+        const tag = (el.tagName || "").toLowerCase();
+        if (tag === "input" || tag === "textarea" || tag === "select") {
+          const type = (el.getAttribute?.("type") || "").toLowerCase();
+          if (tag === "input" && (type === "submit" || type === "button")) return false;
+          return true;
+        }
+        if (el.dataset?.tiaraMasked === "1") return true;
+        const cls = String(el.className || "").toLowerCase();
+        if (/(?:password|otp|secret|token|masked)/i.test(cls)) return true;
+        return false;
+      };
+      const isVisible = (el) => {
+        if (!el || el.nodeType !== 1) return false;
+        if (el.hidden) return false;
+        try {
+          const st = window.getComputedStyle(el);
+          if (st.display === "none" || st.visibility === "hidden" || st.opacity === "0") return false;
+        } catch {}
+        return true;
+      };
+      const headingEl = Array.from(document.querySelectorAll("h1, h2")).find((el) => isVisible(el) && !isMaskedOrSecret(el));
+      const amountRx = /(?:[$€£¥₩]\\s?\\d[\\d,.]*|\\b\\d[\\d,.]*\\s?(?:USD|EUR|GBP|KRW|JPY)\\b)/g;
+      const amountSet = new Set();
+      if (document.body) {
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        let visited = 0;
+        let node;
+        while ((node = walker.nextNode()) && visited < 1500 && amountSet.size < 8) {
+          visited += 1;
+          const parent = node.parentElement;
+          if (!parent || isMaskedOrSecret(parent) || !isVisible(parent)) continue;
+          const pTag = (parent.tagName || "").toLowerCase();
+          if (pTag === "script" || pTag === "style" || pTag === "noscript") continue;
+          const text = String(node.nodeValue || "");
+          const matches = text.match(amountRx);
+          if (matches) {
+            for (const m of matches) {
+              const cleaned = m.replace(/\\s+/g, " ").trim().slice(0, 48);
+              if (cleaned) amountSet.add(cleaned);
+              if (amountSet.size >= 8) break;
+            }
+          }
+        }
+      }
+      const btnSet = new Set();
+      for (const el of document.querySelectorAll('button, input[type="submit"], [role="button"]')) {
+        if (btnSet.size >= 6) break;
+        if (!isVisible(el)) continue;
+        const tag = (el.tagName || "").toLowerCase();
+        if (tag === "input") {
+          const type = (el.getAttribute?.("type") || "").toLowerCase();
+          if (type !== "submit" && type !== "button") continue;
+          const lbl = String(el.getAttribute?.("value") || el.getAttribute?.("aria-label") || "").replace(/\\s+/g, " ").trim().slice(0, 64);
+          if (lbl) btnSet.add(lbl);
+        } else {
+          if (isMaskedOrSecret(el)) continue;
+          const lbl = String(el.innerText || el.textContent || el.getAttribute?.("aria-label") || "").replace(/\\s+/g, " ").trim().slice(0, 64);
+          if (lbl) btnSet.add(lbl);
+        }
+      }
+      const formSet = new Set();
+      for (const f of document.querySelectorAll("form")) {
+        if (formSet.size >= 4) break;
+        const raw = f.getAttribute?.("action") || "";
+        if (!raw) continue;
+        try {
+          const u = new URL(raw, location.origin);
+          if (u.protocol === "http:" || u.protocol === "https:") {
+            formSet.add(u.origin + u.pathname);
+          }
+        } catch {}
+      }
+      return {
+        captured: true,
+        originMismatch: false,
+        snapshot: {
+          origin: location.origin || "",
+          pathname: location.pathname || "/",
+          title: document.title || "",
+          heading: headingEl ? String(headingEl.innerText || headingEl.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 160) : "",
+          visibleAmounts: Array.from(amountSet),
+          primaryButtons: Array.from(btnSet),
+          formActions: Array.from(formSet),
+        },
+      };
+    })()`;
+
+    const res = await this.sendCommand(wsUrl, "Runtime.evaluate", {
+      expression,
+      returnByValue: true,
+    });
+    const value = res?.result?.value ?? {};
+    if (value.originMismatch) {
+      return { captured: false, originMismatch: true, snapshot: null };
+    }
+    const snapshot = normalizePageStateSnapshot(value.snapshot);
+    return {
+      captured: Boolean(value.captured && snapshot),
+      originMismatch: false,
+      snapshot,
     };
   }
 

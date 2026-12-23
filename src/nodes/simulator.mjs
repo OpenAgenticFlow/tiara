@@ -1,3 +1,5 @@
+import { normalizePageStateSnapshot } from "../core/binding.mjs";
+
 function escapeXml(value) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -30,6 +32,7 @@ const CLINIC_SLOTS = [
 export class SimulatorNode {
   #onBlindSecretForTest = null;
   #onReadDomTextForTest = null;
+  #pageStateFixtures = new Map();
 
   constructor({ onBlindSecretForTest = null, onReadDomTextForTest = null } = {}) {
     this.#onBlindSecretForTest = onBlindSecretForTest;
@@ -42,6 +45,41 @@ export class SimulatorNode {
 
   setReadDomTextHookForTest(fn) {
     this.#onReadDomTextForTest = fn;
+  }
+
+  setPageStateFixture(origin, snapshot) {
+    const raw = String(origin || "").trim();
+    const key = raw === "*"
+      ? "*"
+      : (() => {
+          try {
+            return new URL(raw).origin.toLowerCase();
+          } catch {
+            return raw.toLowerCase();
+          }
+        })();
+    if (!key) return;
+    if (snapshot === null || snapshot === undefined) {
+      this.#pageStateFixtures.delete(key);
+    } else {
+      this.#pageStateFixtures.set(key, normalizePageStateSnapshot({ origin: key === "*" ? "" : key, ...snapshot }));
+    }
+  }
+
+  async capturePageState({ origin = "" } = {}) {
+    let key = "";
+    try {
+      key = origin ? new URL(String(origin)).origin.toLowerCase() : "";
+    } catch {
+      key = String(origin || "").trim().toLowerCase();
+    }
+    const fixture = (key && this.#pageStateFixtures.get(key)) || this.#pageStateFixtures.get("*");
+    if (!fixture) return null;
+    return {
+      captured: true,
+      originMismatch: false,
+      snapshot: structuredClone(fixture),
+    };
   }
 
   async readDomText({ selector, origin } = {}) {

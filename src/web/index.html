@@ -1331,6 +1331,9 @@ npx -y opentiara doctor</pre>
               ${ticket.vaultRef ? `<div class="kv-row"><span class="kv-label">Vault Ref</span><span class="kv-value emerald">${escapeHtml(ticket.vaultRef)} (0 B)</span></div>` : ""}
               ${ticket.boundParams ? Object.entries(ticket.boundParams).slice(0, 4).map(([k, v]) => `<div class="kv-row"><span class="kv-label">🔒 ${escapeHtml(k)}</span><span class="kv-value">${escapeHtml(typeof v === "object" ? JSON.stringify(v) : String(v))}</span></div>`).join("") : ""}
               ${ticket.boundParams && ticket.approvalDigest ? `<div class="kv-row"><span class="kv-label">Binding</span><span class="kv-value emerald">${escapeHtml(String(ticket.approvalDigest).slice(0, 22))}…</span></div>` : ""}
+              ${ticket.pageState ? `<div class="kv-row"><span class="kv-label">Page</span><span class="kv-value">${escapeHtml([ticket.pageState.title, ticket.pageState.pathname].filter(Boolean).join(" · ") || ticket.pageState.origin || "/")}</span></div>` : ""}
+              ${ticket.pageState && Array.isArray(ticket.pageState.visibleAmounts) && ticket.pageState.visibleAmounts.length > 0 ? `<div class="kv-row"><span class="kv-label">Amounts</span><span class="kv-value amber">${escapeHtml(ticket.pageState.visibleAmounts.slice(0, 4).join(", "))}</span></div>` : ""}
+              ${ticket.pageStateDigest ? `<div class="kv-row"><span class="kv-label">State Hash</span><span class="kv-value emerald">${escapeHtml(String(ticket.pageStateDigest).slice(0, 22))}…</span></div>` : ""}
             </div>
             ${isSafeViewportUri(ticket.viewport) ? `<div class="viewport-stage" style="min-height:0;max-height:170px;"><img src="${escapeHtml(ticket.viewport)}" alt="Approval preview" /></div>` : ""}
             <div class="action-bar">

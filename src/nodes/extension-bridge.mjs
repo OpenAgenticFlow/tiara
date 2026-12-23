@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { SecurityInvariantError, sanitizeScreenOutput } from "../guard/index.mjs";
+import { normalizePageStateSnapshot } from "../core/binding.mjs";
 
 const DEFAULT_CLAIM_TTL_MS = 15_000;
 const DEFAULT_COMMAND_TIMEOUT_MS = 8_000;
@@ -327,6 +328,22 @@ export class ExtensionBridgeNode {
       originMismatch: Boolean(res?.originMismatch),
       text: String(res?.text || ""),
       selector: selector.trim(),
+    };
+  }
+
+  async capturePageState(tabId, expectedOrigin = null) {
+    const res = await this.sendCommand("capture_page_state", {
+      tabId,
+      origin: expectedOrigin,
+    });
+    if (res?.originMismatch) {
+      return { captured: false, originMismatch: true, snapshot: null };
+    }
+    const snapshot = normalizePageStateSnapshot(res?.snapshot);
+    return {
+      captured: Boolean(res?.captured && snapshot),
+      originMismatch: false,
+      snapshot,
     };
   }
 
