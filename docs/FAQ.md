@@ -84,3 +84,22 @@ opentiara completion fish | source
 # PowerShell ($PROFILE)
 opentiara completion powershell | Out-String | Invoke-Expression
 ```
+
+---
+
+## 6. What is the difference between phone-signed approvals (`HHP-APPROVE-V1`) and `audit.jsonl`?
+
+OpenTiara deliberately distinguishes two trust boundaries so you know exactly what survives a compromised desktop host:
+
+1. **Phone-Signed Approvals (`HHP-APPROVE-V1`) — Non-repudiable against a compromised Hub**:
+   - The ECDSA P-256 private key lives inside your phone's hardware keystore (StrongBox/TEE) and never touches your Mac/PC. A compromised desktop Hub cannot forge a valid `HHP-APPROVE-V1` signature over a single-use `approvalNonce`, `approvalDigest`, and `HHP-PAGE-V1` `pageStateDigest`.
+2. **Hub-Local `audit.jsonl` — Tamper-evident, NOT magically immutable if the host is rooted**:
+   - Each entry links via SHA-256 `prevHash`, so accidental corruption or partial in-place edits fail `opentiara audit verify` immediately.
+   - However, an attacker with full shell write access to your machine could rewrite or truncate `audit.jsonl` from `seq: 1` unless you anchor the head hash externally.
+3. **Opt-In External Audit Anchoring (`HHP-AUDIT-ANCHOR-V1`, off by default)**:
+   - Export an anchor snapshot locally or to a secondary read-only/remote volume:
+     ```bash
+     opentiara audit anchor --out /path/to/backup/audit-anchor.json
+     opentiara audit verify --anchor /path/to/backup/audit-anchor.json
+     ```
+   - Or enable continuous anchoring via `~/.opentiara/policy.yaml` (`audit_anchoring.mode: per-approval | periodic`) / env vars (`OPENTIARA_AUDIT_ANCHOR_MODE`, `OPENTIARA_AUDIT_ANCHOR_FILE`, `OPENTIARA_AUDIT_ANCHOR_WEBHOOK`, `OPENTIARA_AUDIT_ANCHOR_SECRET` — HTTPS or loopback HTTP only, signed with `X-Tiara-Anchor-Signature`), or co-sign `GET /api/audit/head` from a paired device via `POST /api/audit/anchor`.

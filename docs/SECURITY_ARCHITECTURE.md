@@ -26,11 +26,20 @@ OpenTiara enforces a strict zero-knowledge trust boundary across **five layers**
 | **Blind CDP Firewall (`tiara-cdp-proxy`)** | `src/nodes/cdp-proxy.mjs` (`--cdp-proxy-port`) | Blocks agent `Runtime.evaluate` secret reads, `Network.getCookies`, `Fetch.enable`, and `Debugger.*` (`-32003`) |
 | **Hardware-Signed Approvals (`HHP-APPROVE-V1`)** | `src/crypto/device-signing.mjs` · `DeviceApprovalSigner.kt` | Android Keystore StrongBox/TEE ECDSA P-256 signatures over single-use `approvalNonce` |
 | **Declarative Policy Engine** | `src/core/policy.mjs` · `~/.opentiara/policy.yaml` | Origin denylists (`403 POLICY_DENIED`), amount/origin `critical` elevation, and channel escalation timers |
-| **Parameter Binding & Audit Chain** | `src/core/binding.mjs` · `src/core/audit-log.mjs` | Single-use SHA-256 `approvalDigest` verification (`tiara_verify_execution`) + tamper-evident `audit.jsonl` |
+| **Parameter Binding & Audit Chain** | `src/core/binding.mjs` · `src/core/audit-log.mjs` · `src/core/audit-anchor.mjs` | Single-use SHA-256 `approvalDigest` + `HHP-PAGE-V1` page-state binding, tamper-evident local `audit.jsonl`, and opt-in `HHP-AUDIT-ANCHOR-V1` external anchoring |
+| **Hard Browser Interceptor** | `src/mcp/proxy.mjs` · `src/nodes/cdp-proxy.mjs` | Transparent MCP stdio action proxy (`opentiara proxy`) + CDP `critical_origins` click/submit hard freeze (`TIARA_BLIND_CDP_FROZEN`) |
 | **Zero-CDP Chrome MV3 Companion** | `extensions/chrome/` · `src/nodes/native-messaging.mjs` | Minimal permissions (`activeTab`, `nativeMessaging`, `scripting`) with strict `new URL(tab.url).origin` pinning |
 | **Hardened `< 100 LOC` Guard & Fuzzing** | `tiara-rs/crates/tiara-guard/` · `tests/adversarial-guard.test.mjs` | Unicode NFKC, zero-width/bidi & homoglyph defense + 10k-iter property fuzzing + `cargo-fuzz` |
 | **OS Sandboxing & SLSA CI** | `security/sandbox/` · `.github/workflows/security.yml` | macOS Seatbelt + Linux `systemd` firewall + `cargo-deny` + `cargo-audit` + SLSA provenance |
 | **Cross-Runtime Conformance** | `spec/HHP-1.0.md` · `scripts/hhp-conformance.mjs` | Identical black-box HHP v1.0 verification against both Node.js Hub and Rust `tiara-rs` in CI |
+
+---
+
+## Trust Boundary: `HHP-APPROVE-V1` vs. Hub-Local `audit.jsonl`
+
+- **Phone-Signed Approvals (`HHP-APPROVE-V1`)**: Non-repudiable even against a compromised desktop Hub because the ECDSA P-256 private key never leaves the paired phone's hardware keystore.
+- **Hub-Local `audit.jsonl` SHA-256 Chain**: Tamper-evident against accidental corruption or in-place edits (`opentiara audit verify`). However, a full desktop compromise with write access can truncate or rewrite a purely local file from `seq: 1`.
+- **Opt-In External Anchoring (`HHP-AUDIT-ANCHOR-V1`, off by default)**: Bind the audit head hash externally via an append-only anchor file (`--out`), an HTTPS/loopback webhook with HMAC (`X-Tiara-Anchor-Signature`), or paired-device ECDSA P-256 co-signing (`GET /api/audit/head` → `POST /api/audit/anchor`), then verify with `opentiara audit verify --anchor <file>`.
 
 ---
 

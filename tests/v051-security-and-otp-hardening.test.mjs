@@ -386,39 +386,69 @@ test("#96: Real Headless Chrome verifies OTP pixel masking, 6-box split fill, Sh
     "--headless=new",
     "--disable-gpu",
     "--no-sandbox",
+    "--disable-dev-shm-usage",
+    "--disable-background-networking",
+    "--disable-sync",
+    "--no-pings",
+    "--mute-audio",
     ...buildIsolatedChromeArgs({ port: cdpPort, userDataDir: profileDir, url: `${siteOrigin}/` }),
   ];
-  const proc = spawn(chromeBin, chromeArgs, { stdio: "ignore" });
+  const proc = spawn(chromeBin, chromeArgs, { stdio: ["ignore", "ignore", "pipe"] });
+  let chromeStderr = "";
+  proc.stderr?.on("data", (chunk) => {
+    chromeStderr = (chromeStderr + chunk.toString("utf8")).slice(-2048);
+  });
+  let chromeExit = null;
+  proc.once("exit", (code, signal) => {
+    chromeExit = { code, signal };
+  });
   const cdpNode = new ChromeCdpNode({ cdpUrl: `http://127.0.0.1:${cdpPort}` });
 
   try {
     let tab = null;
-    for (let i = 0; i < 40; i += 1) {
-      const probe = await cdpNode.probe();
-      tab = probe.tabs?.find((tb) => String(tb.url || "").startsWith(siteOrigin));
-      if (tab) break;
-      await new Promise((r) => setTimeout(r, 150));
-    }
-    assert.ok(tab, "Headless Chrome page tab did not start in time");
-
-    // Wait until DOM & inline script finish loading on slower Linux CI runners
     let ready = false;
-    for (let i = 0; i < 40; i += 1) {
-      try {
-        const rd = await cdpNode.sendCommand(tab.wsUrl, "Runtime.evaluate", {
-          expression: `Boolean(document.querySelector("#otp-single") && document.querySelector("#shadow-host")?.shadowRoot?.querySelector("#shadow-otp"))`,
-          returnByValue: true,
-        });
-        if (rd?.result?.value === true) {
-          ready = true;
-          break;
+    let lastProbe = null;
+    let fallbackNavigated = false;
+    const startMs = Date.now();
+    const deadline = startMs + 30_000;
+
+    while (Date.now() < deadline) {
+      if (chromeExit) break;
+      lastProbe = await cdpNode.probe();
+      tab = lastProbe.tabs?.find((tb) => String(tb.url || "").startsWith(siteOrigin)) || null;
+      if (tab) {
+        try {
+          const rd = await cdpNode.sendCommand(tab.wsUrl, "Runtime.evaluate", {
+            expression: `Boolean(document.querySelector("#otp-single") && document.querySelector("#shadow-host")?.shadowRoot?.querySelector("#shadow-otp"))`,
+            returnByValue: true,
+          });
+          if (rd?.result?.value === true) {
+            ready = true;
+            break;
+          }
+        } catch {
+          // retry while tab finishes initial navigation
         }
-      } catch {
-        // retry while tab finishes initial navigation
+      } else if (
+        !fallbackNavigated &&
+        lastProbe.connected &&
+        (lastProbe.tabs?.length || 0) > 0 &&
+        Date.now() - startMs >= 2000
+      ) {
+        fallbackNavigated = true;
+        await cdpNode
+          .sendCommand(lastProbe.tabs[0].wsUrl, "Page.navigate", { url: `${siteOrigin}/` })
+          .catch(() => null);
       }
-      await new Promise((r) => setTimeout(r, 100));
+      await new Promise((r) => setTimeout(r, 200));
     }
-    assert.equal(ready, true, "Test fixture DOM did not become ready in Headless Chrome");
+
+    assert.ok(
+      tab && ready,
+      `Headless Chrome did not load OTP fixture within ${Date.now() - startMs}ms ` +
+        `(exit=${JSON.stringify(chromeExit)}, tabs=${JSON.stringify((lastProbe?.tabs || []).map((t) => t.url))}, ` +
+        `stderr=${JSON.stringify(chromeStderr.trim().slice(-400))})`,
+    );
 
     // 1. Single <input type="text"> OTP -> masked with -webkit-text-security: disc + autoSubmit fires
     const r1 = await cdpNode.injectBlindSecret(tab.wsUrl, "#otp-single", "123456", siteOrigin, {

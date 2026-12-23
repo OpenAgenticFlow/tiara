@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { verifyAnchorCosignature } from "./audit-anchor.mjs";
 
 export const GENESIS_HASH = "0".repeat(64);
 export const DEFAULT_AUDIT_LOG_PATH = path.join(
@@ -133,6 +134,140 @@ export function verifyAuditChain(
   };
 }
 
+function loadEntriesFromInput(input) {
+  if (Array.isArray(input)) return input;
+  if (typeof input === "string") {
+    if (!fs.existsSync(input)) return [];
+    const lines = fs
+      .readFileSync(input, "utf8")
+      .split(/\r?\n/)
+      .filter((l) => l.trim().length > 0);
+    return lines.map((l) => JSON.parse(l));
+  }
+  return null;
+}
+
+function parseAnchorInput(anchorInput) {
+  if (!anchorInput) return null;
+  if (typeof anchorInput === "object") return anchorInput;
+  if (typeof anchorInput === "string") {
+    if (!fs.existsSync(anchorInput)) {
+      throw new Error(`Anchor file not found: ${anchorInput}`);
+    }
+    const raw = fs.readFileSync(anchorInput, "utf8").trim();
+    if (!raw) throw new Error("Anchor file is empty.");
+    const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    return JSON.parse(lines[lines.length - 1]);
+  }
+  return null;
+}
+
+/**
+ * Verifies an AuditLog file/array against an external HHP-AUDIT-ANCHOR-V1 record.
+ * Detects truncation, head-hash rewrite, and invalid P-256 co-signatures.
+ */
+export function verifyAuditAgainstAnchor(input, anchorInput, { publicKeySpki = null } = {}) {
+  const chainResult = verifyAuditChain(input);
+  if (!chainResult.valid) {
+    return { ...chainResult, code: "CHAIN_BROKEN", anchoredSeq: null, anchoredHash: null, cosigned: false };
+  }
+  let anchor;
+  try {
+    anchor = parseAnchorInput(anchorInput);
+  } catch (err) {
+    return {
+      valid: false,
+      code: "INVALID_ANCHOR",
+      count: chainResult.count,
+      brokenAtSeq: null,
+      reason: err.message,
+      headHash: chainResult.headHash,
+    };
+  }
+  if (!anchor || typeof anchor.seq !== "number" || typeof anchor.headHash !== "string") {
+    return {
+      valid: false,
+      code: "INVALID_ANCHOR",
+      count: chainResult.count,
+      brokenAtSeq: null,
+      reason: "Anchor record must contain numeric seq and string headHash.",
+      headHash: chainResult.headHash,
+    };
+  }
+
+  const hasCosig = Boolean(anchor.cosignature && anchor.cosignature.signature);
+  if (hasCosig && (publicKeySpki || anchor.cosignature?.publicKeySpki)) {
+    const sigOk = verifyAnchorCosignature(anchor, {
+      publicKeySpki: publicKeySpki || anchor.cosignature.publicKeySpki,
+    });
+    if (!sigOk) {
+      return {
+        valid: false,
+        code: "INVALID_ANCHOR_COSIGNATURE",
+        count: chainResult.count,
+        brokenAtSeq: anchor.seq,
+        reason: "INVALID_ANCHOR_COSIGNATURE",
+        headHash: chainResult.headHash,
+        cosigned: true,
+      };
+    }
+  } else if (publicKeySpki && !hasCosig) {
+    return {
+      valid: false,
+      code: "INVALID_ANCHOR_COSIGNATURE",
+      count: chainResult.count,
+      brokenAtSeq: anchor.seq,
+      reason: "Anchor record is missing expected co-signature.",
+      headHash: chainResult.headHash,
+      cosigned: false,
+    };
+  }
+
+  const entries = loadEntriesFromInput(input) || [];
+  const anchoredEntry = entries.find((e) => e && e.seq === anchor.seq);
+  if (!anchoredEntry) {
+    return {
+      valid: false,
+      code: "ANCHOR_TRUNCATED_OR_MISSING",
+      count: chainResult.count,
+      brokenAtSeq: anchor.seq,
+      reason: `Audit log is truncated or missing anchored seq ${anchor.seq}.`,
+      headHash: chainResult.headHash,
+      anchoredSeq: anchor.seq,
+      anchoredHash: anchor.headHash,
+      cosigned: hasCosig,
+    };
+  }
+
+  const expectedBuf = Buffer.from(String(anchor.headHash), "utf8");
+  const actualBuf = Buffer.from(String(anchoredEntry.hash || ""), "utf8");
+  if (expectedBuf.length !== actualBuf.length || !crypto.timingSafeEqual(expectedBuf, actualBuf)) {
+    return {
+      valid: false,
+      code: "ANCHOR_HASH_MISMATCH",
+      count: chainResult.count,
+      brokenAtSeq: anchor.seq,
+      reason: `Entry hash at seq ${anchor.seq} does not match anchored headHash.`,
+      headHash: chainResult.headHash,
+      anchoredSeq: anchor.seq,
+      anchoredHash: anchor.headHash,
+      cosigned: hasCosig,
+    };
+  }
+
+  return {
+    valid: true,
+    code: null,
+    count: chainResult.count,
+    brokenAtSeq: null,
+    reason: null,
+    headHash: chainResult.headHash,
+    anchoredSeq: anchor.seq,
+    anchoredHash: anchor.headHash,
+    cosigned: hasCosig,
+  };
+}
+
 /**
  * Tamper-evident, secret-redacted, SHA-256 hash-chained security audit log.
  */
@@ -238,6 +373,38 @@ export class AuditLog {
     }
 
     return entry;
+  }
+
+  getHead() {
+    return {
+      seq: this.#seq,
+      headHash: this.#lastHash,
+      count: this.#entries.length,
+      anchorSeq: this.#anchorSeq,
+      anchorPrevHash: this.#anchorPrevHash,
+    };
+  }
+
+  getEntryBySeq(seq) {
+    const targetSeq = Number(seq);
+    if (!Number.isInteger(targetSeq) || targetSeq < 1) return null;
+    const inMem = this.#entries.find((e) => e.seq === targetSeq);
+    if (inMem) return inMem;
+    if (this.#filePath && fs.existsSync(this.#filePath)) {
+      try {
+        const lines = fs
+          .readFileSync(this.#filePath, "utf8")
+          .split(/\r?\n/)
+          .filter((l) => l.trim().length > 0);
+        for (const line of lines) {
+          const parsed = JSON.parse(line);
+          if (parsed && parsed.seq === targetSeq) return parsed;
+        }
+      } catch {
+        return null;
+      }
+    }
+    return null;
   }
 
   list({ limit = 100 } = {}) {

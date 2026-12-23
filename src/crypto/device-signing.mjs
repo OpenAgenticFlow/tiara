@@ -167,6 +167,11 @@ export class DeviceKeyRegistry {
     return this.#devices.has(keyId);
   }
 
+  getPublicKeySpki(keyId) {
+    const entry = this.#devices.get(String(keyId || "").trim());
+    return entry ? entry.publicKeySpki : null;
+  }
+
   verifyApproval({
     ticket,
     deviceKeyId,
