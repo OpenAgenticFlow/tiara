@@ -22,6 +22,7 @@ OpenTiara enforces a strict zero-knowledge trust boundary across **five layers**
 
 | Layer | Implementation | Guarantee |
 | :--- | :--- | :--- |
+| **Real-Time Agent Exfiltration Firewall** | `src/firewall/rules.mjs` · `src/firewall/index.mjs` · `src/firewall/attribution.mjs` · `src/firewall/scanner.mjs` | 5 linear-safe rule sets (`assertLinearSafeRegex`) blocking `.env`/`~/.ssh`/AWS/Chrome Cookies/Keychain theft, outbound `curl`/DNS/socket exfil, credential dumps & MCP `tools/list` poisoning (`-32003`) in `<0.1ms`, defeating NFKC/homoglyph/quote-splitting/symlink evasions with exact `SKILL.md:line` forensic attribution |
 | **App-Layer E2E (`tiara-e2e-v1`)** | `src/crypto/e2e.mjs` · `tiara-rs/src/crypto.rs` · `TiaraE2eCrypto.kt` | Ephemeral ECDH P-256 + HKDF-SHA256 + AES-256-GCM + AAD + anti-replay; 0 plaintext bytes even across Cloudflare Edge |
 | **Blind CDP Firewall (`tiara-cdp-proxy`)** | `src/nodes/cdp-proxy.mjs` (`--cdp-proxy-port`) | Blocks agent `Runtime.evaluate` secret reads, `Network.getCookies`, `Fetch.enable`, and `Debugger.*` (`-32003`) |
 | **Hardware-Signed Approvals (`HHP-APPROVE-V1`)** | `src/crypto/device-signing.mjs` · `DeviceApprovalSigner.kt` | Android Keystore StrongBox/TEE ECDSA P-256 signatures over single-use `approvalNonce` |

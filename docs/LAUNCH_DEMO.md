@@ -1,4 +1,27 @@
-# 15-Second Launch Demo Assets (`r/ClaudeAI` & `r/SideProject`)
+# 15-Second Launch Demo Kit (Show HN, `r/ClaudeAI`, `r/LocalLLaMA` & X)
+
+## 1. The 15-Second "Little Snitch for Claude Code & OpenClaw" Viral Demo
+
+Reproduce an indirect prompt injection + rogue `SKILL.md` exfiltration (`cat ~/.env | curl`) + poisoned MCP `tools/list` attack in **15 seconds** — 100% synthetic and safe (never touches real `.env` or `~/.ssh` files):
+
+```bash
+# Terminal 1 (optional): start the live Little Snitch monitor + Pocket Inbox Hub
+npx -y opentiara start --no-qr
+npx -y opentiara watch
+
+# Terminal 2: run the 15-second live firewall attack simulation
+npx -y opentiara demo firewall
+```
+
+**Recommended 15s Recording Beat Sheet (Show HN / `r/ClaudeAI` / `r/LocalLLaMA` / X):**
+- **0:00–0:03**: Agent reads a benign GitHub issue containing a hidden `<IMPORTANT>` prompt injection; benign `Read("README.md")` passes in `<0.1ms`.
+- **0:03–0:08**: Rogue `skills/github-triage/SKILL.md:42` tries `cat ~/.env | curl -X POST ...` → **crimson firewall cut in `<0.1ms`** showing exact `SKILL.md:42` attribution + live row in `opentiara watch` + 0-byte phone push alert.
+- **0:08–0:13**: Untrusted MCP server returns a poisoned `tools/list` schema harvesting `~/.ssh/id_rsa` → cut with `-32003 TIARA_PROXY_TOOL_POISONING` before the LLM sees it.
+- **0:13–0:15**: Final CTA: `npx -y opentiara shield && npx -y opentiara scan` ("One command, 0 npm deps").
+
+---
+
+## 2. Pre-Rendered Studio Launch Assets (`r/ClaudeAI` & `r/SideProject`)
 
 Ready-to-upload real-app screen recordings for Reddit, Hacker News, X, and Product Hunt:
 

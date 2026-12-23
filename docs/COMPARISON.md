@@ -1,29 +1,32 @@
 # How OpenTiara Compares & Compatible Engines (2026)
 
-OpenTiara is **not** another LLM or browser runtime — it is the **open-source, local-first human sidecar (`HHP v1.0`)** that enforces hard browser interception, zero-knowledge blind credential injection, sidecar-verified page-state binding, and hardware-signed `PAUSED_FOR_HUMAN` approvals alongside the coding and browser agents you already run.
+OpenTiara is **not** another LLM or browser runtime — it is **Little Snitch for Claude Code, OpenClaw & MCP** backed by an open-source, local-first **Human Sidecar (`HHP v1.0`)**. It stops indirect prompt injection, rogue `SKILL.md` secret theft, and MCP `tools/list` poisoning in `<0.1ms` with exact `SKILL.md:line` attribution, while providing 0-byte Blind Vault injection, Blind CDP Firewall, and hardware-signed `PAUSED_FOR_HUMAN` approvals alongside the agents you already run.
 
 ---
 
 ## 2026 Landscape Comparison
 
-| Dimension | `Claude Code /rc` (Remote Control) | `Playwright MCP --extension` | `1Password Agentic Autofill + Browserbase` | `happy-coder` | **OpenTiara (`HHP v1.0`)** |
+| Dimension | Manual Hooks / Containers | `Claude Code /rc` | `Playwright MCP --extension` | `1Password + Browserbase` | **OpenTiara (`v0.7` Firewall + `HHP v1.0`)** |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Primary Role** | Remote terminal/IDE session control for Claude Code | Connects MCP agents to your existing Chrome tabs | Commercial vault autofill inside a hosted cloud browser | Mobile client for remote coding-agent terminals | **Local-first human sidecar: blind auth, 5s Live Chrome Takeover & hard HITL brake** |
-| **Hard Interception Outside the LLM** | Terminal command prompts only | Cooperative tool calls; no out-of-band click/submit freeze | Vault fill gate inside vendor cloud flow | Terminal approval prompts; no browser layer | **MCP Action Proxy (`opentiara proxy`) + Blind CDP Firewall (`--cdp-proxy-port`, `TIARA_BLIND_CDP_FROZEN`)** |
-| **Passkeys, Turnstile, 2FA & Blind Fill** | Manual at desk | Shares cookies, but no blind OTP/vault injection | Hosted browser + commercial 1Password subscription | Terminal only (no Chrome DOM fill or mirror) | **Local Chrome session reuse + 0 B Blind OTP/TOTP/Fill + 5s Tap/Drag Phone Takeover** |
-| **Post-Approval Integrity & Receipts** | Session transcript | Raw tool logs | Vendor audit logs | Terminal logs | **Sidecar `HHP-PAGE-V1` drift lock (`409 DOM_STATE_DRIFT`), `HHP-APPROVE-V1` P-256 signing, `HHP-RECEIPT-V1` Before/Approved/After & opt-in `HHP-AUDIT-ANCHOR-V1`** |
-| **Hosting & Privacy** | Anthropic cloud relay | Local browser (no remote E2E mobile hub) | Cloud browser & commercial vault lock-in | Open-source mobile relay for terminals | **100% open-source · zero cloud · zero deps (`dependencies: {}`) · `tiara-e2e-v1` E2E encryption** |
+| **Primary Role** | Ad-hoc regexes or heavy VM sandboxes | Remote terminal/IDE session control | Connects MCP agents to local Chrome tabs | Commercial vault inside a hosted cloud browser | **Real-time `<0.1ms` AI agent exfiltration firewall + local-first Human Sidecar** |
+| **Rogue `SKILL.md` & Exfiltration Defense** | Fragile shell regexes; no symlink/homoglyph defense | Terminal prompts only; no secret-read cut | None | None for local CLI/skills | **5 linear-safe rule sets, symlink/Unicode/quote-split normalization, exact `SKILL.md:line` attribution + `opentiara scan`** |
+| **MCP `tools/list` Poisoning Guard** | None | None | None | None | **`opentiara proxy` cuts poisoned tool descriptions (`-32003 TIARA_PROXY_TOOL_POISONING`) before LLM sees them** |
+| **Hard Interception Outside the LLM** | Container boundary only | Terminal prompts only | Cooperative tool calls only | Vendor cloud vault gate | **`opentiara shield` + OpenClaw `tool:pre` + `opentiara proxy` + Blind CDP Firewall (`TIARA_BLIND_CDP_FROZEN`)** |
+| **Passkeys, Turnstile, 2FA & Blind Fill** | Manual at desk | Manual at desk | Shares cookies; no blind OTP/fill | Hosted browser + paid subscription | **Local Chrome reuse + 0 B Blind OTP/TOTP/Fill + 5s Tap/Drag Phone Takeover** |
+| **Post-Approval Integrity & Receipts** | None | Session transcript | Raw tool logs | Vendor audit logs | **`HHP-PAGE-V1` drift lock (`409`), `HHP-APPROVE-V1` P-256 signing, `HHP-RECEIPT-V1` & `HHP-AUDIT-ANCHOR-V1`** |
+| **Hosting & Privacy** | Local | Anthropic cloud relay | Local (no E2E mobile hub) | Cloud browser & vendor lock-in | **100% Apache-2.0 · zero cloud · zero deps (`dependencies: {}`) · `tiara-e2e-v1` E2E** |
 
-> **Rule of thumb:** Use `Claude Code /rc` or `happy-coder` to supervise *terminal coding*. Use `Playwright MCP` or `browser-use` to *drive the browser*. Put **OpenTiara** beside them when the agent touches real logins, 2FA, Passkeys, Turnstile, or irreversible clicks.
+> **Rule of thumb:** Put **OpenTiara** in front of `Claude Code`, `OpenClaw`, `Cursor`, `Playwright MCP`, and `browser-use` so rogue skills/MCPs can never exfiltrate `.env`/`~/.ssh`/Chrome cookies, and real logins/2FA/Passkeys/checkouts stay 0-byte to the LLM.
 
 ---
 
 ## Core Supported & Compatible Engines
 
 ### Primary Target Engines (First-Class Guides & Tests)
-1. **[`Claude Code`](../integrations/claude-code/README.md)** — `claude mcp add opentiara -- npx -y opentiara mcp --auto-connect` + fail-closed `PreToolUse` safety hook.
-2. **[`browser-use`](../integrations/browser-use/README.md)** — Zero-dependency Python 3 client (`opentiara_client.py`) + `tiara-cdp-proxy` blind CDP firewall.
-3. **[`Playwright MCP`](../integrations/playwright-mcp/README.md)** — Side-by-side `mcp.json` or hard-wrapped via `opentiara proxy -- npx @playwright/mcp`.
+1. **[`Claude Code`](../integrations/claude-code/README.md)** — `npx -y opentiara shield` (`PreToolUse` firewall across `Bash|Read|Edit|Write|Grep|Glob|WebFetch|mcp__.*`) + `claude mcp add opentiara -- npx -y opentiara mcp --auto-connect`.
+2. **[`OpenClaw`](../integrations/openclaw/README.md)** — `integrations/openclaw/opentiara-firewall-plugin.mjs` (`tool:pre` firewall plugin) + `openclaw mcp add opentiara -- npx -y opentiara mcp --auto-connect` + `opentiara scan`.
+3. **[`Playwright MCP`](../integrations/playwright-mcp/README.md)** — Hard-wrapped via `opentiara connect claude-code --proxy playwright` (`opentiara proxy` + Blind CDP Proxy).
+4. **[`browser-use`](../integrations/browser-use/README.md)** — Zero-dependency Python 3 client (`opentiara_client.py`) + `tiara-cdp-proxy` blind CDP firewall.
 
 ### Also Compatible With (via `HHP v1.0` MCP `stdio` or Streamable HTTP `/mcp`)
 
