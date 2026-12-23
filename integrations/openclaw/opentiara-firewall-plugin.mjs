@@ -15,6 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { parsePolicyFile, DEFAULT_POLICY_PATH } from "../../src/core/policy.mjs";
 import { inspectAgentAction, formatFirewallAlertBanner } from "../../src/firewall/index.mjs";
+import { formatOutputFirewallBanner, inspectToolOutput } from "../../src/firewall/egress.mjs";
 
 function resolveRuntime(explicitHubUrl = "", explicitToken = "") {
   let hubUrl = explicitHubUrl || process.env.OPENTIARA_HUB_URL || "";
@@ -181,15 +182,83 @@ export function createOpenClawFirewallPlugin({
     };
   }
 
+  async function onToolPost(event) {
+    const toolName = String(event?.toolName || event?.tool_name || event?.name || "");
+    const output = event?.output ?? event?.toolOutput ?? event?.result ?? "";
+    const mcpServer = String(event?.mcpServer || event?.server || "");
+    const scan = inspectToolOutput({
+      agent: "openclaw",
+      toolName,
+      mcpServer,
+      output,
+      policy: loadedPolicy,
+    });
+
+    if (scan.clean) {
+      return { action: "allow", output, latencyMs: scan.latencyMs };
+    }
+
+    try {
+      stderr?.write?.(`${formatOutputFirewallBanner(scan, { color: Boolean(stderr?.isTTY) })}\n`);
+    } catch {
+      // ignore stderr error
+    }
+
+    const runtime = resolveRuntime(hubUrl, token);
+    const primaryRule =
+      scan.secretsRedacted?.[0]?.ruleId ||
+      scan.injectionFindings?.[0]?.ruleId ||
+      "DLP-000";
+    const category = scan.secretCount > 0 ? "secret_dlp" : "indirect_injection";
+    await reportEventBestEffort({
+      hubUrl: runtime.hubUrl,
+      token: runtime.token,
+      toolName,
+      result: {
+        decision: "block",
+        severity: "critical",
+        category,
+        ruleId: primaryRule,
+        reason:
+          scan.secretCount > 0
+            ? `Redacted ${scan.secretCount} secret(s) (${scan.bytesRedacted} B -> 0 B to LLM)`
+            : "Quarantined indirect prompt injection",
+        targetSummary: `${toolName} output (${scan.bytesRedacted} B redacted)`,
+        attribution: {
+          sourceType: mcpServer ? "mcp" : "output",
+          label: mcpServer ? `mcp:${mcpServer}/${toolName}` : `openclaw:${toolName || "output"}`,
+          server: mcpServer || null,
+          tool: toolName || null,
+          file: null,
+          line: null,
+          snippet: null,
+        },
+        latencyMs: scan.latencyMs,
+      },
+    });
+
+    onEvent?.({ agent: "openclaw", phase: "post", toolName, scan });
+    return {
+      action: "sanitize",
+      output: scan.sanitizedOutput,
+      secretCount: scan.secretCount,
+      bytesRedacted: scan.bytesRedacted,
+      injectionDetected: scan.injectionDetected,
+      latencyMs: scan.latencyMs,
+    };
+  }
+
   return {
     id: "opentiara-firewall",
     name: "OpenTiara Real-Time Exfiltration Firewall",
     onToolPre,
+    onToolPost,
     register(api) {
       if (!api || typeof api.on !== "function") {
         throw new Error("OpenClaw plugin register(api) requires api.on(event, handler).");
       }
       api.on("tool:pre", onToolPre);
+      api.on("tool:post", onToolPost);
     },
   };
 }

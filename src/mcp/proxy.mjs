@@ -7,6 +7,10 @@ import {
   inspectMcpToolsList,
 } from "../firewall/index.mjs";
 import {
+  formatOutputFirewallBanner,
+  inspectToolOutput,
+} from "../firewall/egress.mjs";
+import {
   ELICITATION_ERROR_CODE,
   buildElicitationCompleteNotification,
   buildElicitationResult,
@@ -341,6 +345,7 @@ export function createMcpActionProxy({
   let stopped = false;
   let clientCapabilities = {};
   const pendingToolsListIds = new Set();
+  const pendingToolCalls = new Map();
   const elicitPolicyMode = ["auto", "always", "off"].includes(String(bridgeElicitation || "auto").toLowerCase())
     ? String(bridgeElicitation || "auto").toLowerCase()
     : "auto";
@@ -434,6 +439,13 @@ export function createMcpActionProxy({
     });
 
     if (inspection.verdict === "allow") {
+      if (msg.id !== undefined && msg.id !== null) {
+        if (pendingToolCalls.size >= 512) {
+          const oldest = pendingToolCalls.keys().next().value;
+          if (oldest !== undefined) pendingToolCalls.delete(oldest);
+        }
+        pendingToolCalls.set(String(msg.id), { toolName });
+      }
       upstreamOutput.write(`${rawLine}\n`);
       return;
     }
@@ -489,6 +501,9 @@ export function createMcpActionProxy({
         message: msg,
       });
       if (result?.decision === "approved") {
+        if (msg.id !== undefined && msg.id !== null) {
+          pendingToolCalls.set(String(msg.id), { toolName });
+        }
         upstreamOutput.write(`${rawLine}\n`);
         return;
       }
@@ -597,6 +612,75 @@ export function createMcpActionProxy({
               findings: scan.findings,
             },
           );
+          return;
+        }
+      }
+    }
+
+    // Guard upstream `tools/call` responses with Bidirectional Output DLP & prompt-injection quarantine
+    if (
+      msg &&
+      typeof msg === "object" &&
+      msg.id !== undefined &&
+      msg.id !== null &&
+      pendingToolCalls.has(String(msg.id))
+    ) {
+      const callMeta = pendingToolCalls.get(String(msg.id));
+      pendingToolCalls.delete(String(msg.id));
+      if (msg.result !== undefined) {
+        const scan = inspectToolOutput({
+          agent: "mcp-proxy",
+          toolName: callMeta?.toolName || "unknown",
+          mcpServer: serverName,
+          output: msg.result,
+          policy,
+        });
+        if (scan.modified) {
+          try {
+            stderr?.write?.(`${formatOutputFirewallBanner(scan, { color: Boolean(stderr?.isTTY) })}\n`);
+          } catch {
+            // ignore stderr errors
+          }
+          const primaryRule =
+            scan.secretsRedacted?.[0]?.ruleId ||
+            scan.injectionFindings?.[0]?.ruleId ||
+            "DLP-000";
+          const category = scan.secretCount > 0 ? "secret_dlp" : "indirect_injection";
+          const reasonParts = [];
+          if (scan.secretCount > 0) {
+            reasonParts.push(
+              `Redacted ${scan.secretCount} secret(s) (${scan.bytesRedacted} B -> 0 B to LLM): ${scan.secretsRedacted.map((s) => s.type).join(", ")}`,
+            );
+          }
+          if (scan.injectionDetected) {
+            reasonParts.push(
+              `Quarantined indirect prompt injection (${scan.injectionFindings.map((f) => f.ruleId).join(", ")})`,
+            );
+          }
+          void onFirewallEventFn?.({
+            agent: "mcp-proxy",
+            toolName: callMeta?.toolName || "unknown",
+            serverName,
+            result: {
+              decision: "block",
+              severity: "critical",
+              category,
+              ruleId: primaryRule,
+              reason: reasonParts.join(" | "),
+              targetSummary: `mcp:${serverName}/${callMeta?.toolName || "tool"} response (${scan.bytesRedacted} B redacted)`,
+              attribution: {
+                sourceType: "mcp",
+                label: `mcp:${serverName}/${callMeta?.toolName || "tool"}`,
+                server: serverName,
+                tool: callMeta?.toolName || "tool",
+                file: null,
+                line: null,
+                snippet: null,
+              },
+              latencyMs: scan.latencyMs,
+            },
+          });
+          clientOutput.write(`${JSON.stringify({ ...msg, result: scan.sanitizedOutput })}\n`);
           return;
         }
       }
