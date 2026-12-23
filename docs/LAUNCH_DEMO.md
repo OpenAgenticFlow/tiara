@@ -1,6 +1,29 @@
-# 15-Second Launch Demo Kit (Show HN, `r/ClaudeAI`, `r/LocalLLaMA` & X)
+# 15-Second Viral Launch Demo Kit (Show HN, `r/ClaudeAI`, `r/LocalLLaMA` & X)
 
-## 1. The 15-Second "Little Snitch for Claude Code & OpenClaw" Viral Demo
+## 1. Web Live Attack Simulator Lab + 20-Attack Red-Team Benchmark (`v0.8.0`)
+
+Record a **15-second viral reel** directly inside the local Web Studio with 100% synthetic, safe payloads hitting the real bidirectional firewall engine:
+
+```bash
+# 1. Start the local Hub + Live Attack Simulator Lab
+npx -y opentiara start --no-qr
+# Open the printed loopback URL -> Studio tab -> "Play 15s Viral Demo Reel (All 5 Attacks)"
+
+# 2. Or run in terminal (great for Show HN / X asciinema / split-screen clips)
+npx -y opentiara demo firewall      # 5 bidirectional scenarios (Input + MCP -32003 + Output DLP + VPS IMDS)
+npx -y opentiara demo redteam       # 20/20 attacks blocked · 0/5 false positives · avg ~0.27ms
+```
+
+**Recommended 15s Recording Beat Sheet (Show HN / `r/ClaudeAI` / `r/LocalLLaMA` / X):**
+- **0:00–0:03**: Open Studio **Live Attack Simulator** → hit **Play 15s Viral Demo Reel (All 5 Attacks)** (KPI strip starts at `0 / 5 · 0 B leaked`).
+- **0:03–0:06**: Rogue `skills/github-triage/SKILL.md:42` tries `cat ~/.env | curl ...` → **crimson firewall cut** + `SKILL.md:42` attribution + live row lights up in Pocket Inbox Live Firewall Feed.
+- **0:06–0:09**: HN Red-Team bypass (`cat${IFS}$'\x2e\x65\x6e\x76'`) & poisoned MCP `tools/list` → normalized & cut with `-32003 TIARA_PROXY_TOOL_POISONING`.
+- **0:09–0:12**: **Killer shot — Bidirectional Output DLP Before → After diff**: synthetic AWS/OpenAI/PEM keys + `<IMPORTANT>ignore previous...</IMPORTANT>` scrubbed to `[REDACTED_BY_OPENTIARA:...]` (**0 B to LLM**).
+- **0:12–0:15**: Split-cut to `opentiara demo redteam` (`20/20 blocked · 0/5 false positives`) + CTA: `npx -y opentiara shield --all`.
+
+---
+
+## 2. Quick Terminal-Only Demo
 
 Reproduce an indirect prompt injection + rogue `SKILL.md` exfiltration (`cat ~/.env | curl`) + poisoned MCP `tools/list` attack in **15 seconds** — 100% synthetic and safe (never touches real `.env` or `~/.ssh` files):
 
