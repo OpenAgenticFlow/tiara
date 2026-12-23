@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "opentiara"
-version = "0.6.0"
+version = "0.6.1"
 description = "Zero-dependency Python SDK for OpenTiara Human Sidecar (HHP v1.0 / MCP) — Blind SMS OTP, Blind TOTP, 5s Live Touch Takeover, and Sidecar-Bound PAUSED_FOR_HUMAN approvals."
 readme = "README.md"
 license = { text = "Apache-2.0" }
