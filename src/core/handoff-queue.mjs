@@ -25,6 +25,7 @@ import {
   sanitizeScreenOutput,
 } from "../guard/index.mjs";
 import { normalizeOrigin } from "../vault/index.mjs";
+import { redactSnippet } from "../firewall/attribution.mjs";
 
 const TERMINAL_STATUSES = new Set([
   "COMPLETED",
@@ -70,6 +71,7 @@ export class HandoffQueue extends EventTarget {
   #ephemeralSecrets = new Map();
   #recentBlindSelectors = new Map();
   #domRecheckAttempts = new Map();
+  #firewallEvents = [];
   #approvalSecurity = {
     deviceKeyRegistry: null,
     requireDeviceSignature: false,
@@ -2639,6 +2641,67 @@ export class HandoffQueue extends EventTarget {
       cursor: ticket.cursor,
       hitlTitle: ticket.action || ticket.summary,
     });
+  }
+
+  recordFirewallEvent(input = {}) {
+    const decisionRaw = String(input?.decision || "block").trim().toLowerCase();
+    const decision = ["allow", "block", "require_approval"].includes(decisionRaw)
+      ? decisionRaw
+      : "block";
+    const severityRaw = String(input?.severity || "critical").trim().toLowerCase();
+    const severity = ["none", "low", "medium", "high", "critical"].includes(severityRaw)
+      ? severityRaw
+      : "critical";
+
+    const attrRaw = input?.attribution && typeof input.attribution === "object" ? input.attribution : null;
+    const attribution = attrRaw
+      ? {
+          sourceType: String(attrRaw.sourceType || "unknown").slice(0, 32),
+          label: String(attrRaw.label || "unknown").slice(0, 160),
+          file: attrRaw.file ? String(attrRaw.file).slice(0, 200) : null,
+          line: Number.isInteger(attrRaw.line) && attrRaw.line > 0 ? attrRaw.line : null,
+          snippet: attrRaw.snippet ? redactSnippet(attrRaw.snippet, 140) : null,
+          server: attrRaw.server ? String(attrRaw.server).slice(0, 80) : null,
+          tool: attrRaw.tool ? String(attrRaw.tool).slice(0, 80) : null,
+        }
+      : null;
+
+    const event = {
+      id: `fw_${crypto.randomBytes(6).toString("hex")}`,
+      ts: new Date().toISOString(),
+      agent: String(input?.agent || "unknown").slice(0, 64),
+      toolName: String(input?.toolName || input?.tool_name || "unknown").slice(0, 96),
+      decision,
+      severity,
+      category: input?.category ? String(input.category).slice(0, 64) : "policy",
+      ruleId: input?.ruleId ? String(input.ruleId).slice(0, 32) : "FW-000",
+      reason: redactSnippet(input?.reason || "Blocked by OpenTiara Firewall", 180),
+      targetSummary: redactSnippet(input?.targetSummary || input?.matchedText || "", 140),
+      attribution,
+      latencyMs: Number.isFinite(Number(input?.latencyMs)) ? Number(input.latencyMs) : null,
+    };
+
+    this.#firewallEvents.push(event);
+    if (this.#firewallEvents.length > 200) {
+      this.#firewallEvents.splice(0, this.#firewallEvents.length - 200);
+    }
+
+    this.#auditLog.record({
+      event: "FIREWALL_EVENT",
+      ticketId: event.id,
+      agent: event.agent,
+      action: `${event.ruleId}:${event.toolName}`,
+      status: event.decision.toUpperCase(),
+      note: `${event.category} (${event.attribution?.label || event.agent})`,
+    });
+
+    this.#emit("firewall", event);
+    return structuredClone(event);
+  }
+
+  listFirewallEvents({ limit = 50 } = {}) {
+    const cap = Math.max(1, Math.min(200, Number(limit) || 50));
+    return this.#firewallEvents.slice(-cap).reverse().map((e) => structuredClone(e));
   }
 
   #entry(level, message) {

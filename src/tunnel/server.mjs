@@ -644,9 +644,11 @@ export function createTiaraServer({
 
   const handleRunUpdate = (event) => broadcastSse("update", event.detail);
   const handleHandoffUpdate = (event) => broadcastSse("handoff", event.detail);
+  const handleFirewallEvent = (event) => broadcastSse("firewall", event.detail);
 
   orchestrator.addEventListener("update", handleRunUpdate);
   activeHandoffQueue.addEventListener("update", handleHandoffUpdate);
+  activeHandoffQueue.addEventListener("firewall", handleFirewallEvent);
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -1059,6 +1061,19 @@ export function createTiaraServer({
           });
         }
 
+        if (req.method === "GET" && pathname === "/api/firewall/events") {
+          const limit = Number(url.searchParams.get("limit") || 50);
+          return sendJson(res, 200, {
+            events: activeHandoffQueue.listFirewallEvents({ limit }),
+          });
+        }
+
+        if (req.method === "POST" && pathname === "/api/firewall/events") {
+          const body = await readJsonBody(req, apiBodyOpts);
+          const event = activeHandoffQueue.recordFirewallEvent(body);
+          return sendJson(res, 201, { ok: true, event });
+        }
+
         if (req.method === "GET" && pathname === "/api/events") {
           applySecurityHeaders(res);
           res.writeHead(200, {
@@ -1072,6 +1087,7 @@ export function createTiaraServer({
             workflows: orchestrator.listWorkflows(),
             runs: orchestrator.listRuns(),
             handoffs: activeHandoffQueue.listTickets(),
+            firewallEvents: activeHandoffQueue.listFirewallEvents({ limit: 25 }),
           };
           res.write(`retry: 2000\n\nevent: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`);
           sseClients.add(res);
@@ -1669,6 +1685,7 @@ export function createTiaraServer({
       chromeCdpNode?.close?.();
       orchestrator.removeEventListener("update", handleRunUpdate);
       activeHandoffQueue.removeEventListener("update", handleHandoffUpdate);
+      activeHandoffQueue.removeEventListener("firewall", handleFirewallEvent);
       orchestrator.killAll();
       activeHandoffQueue.killAll();
       for (const streamHandle of Array.from(activeFrameStreams)) {

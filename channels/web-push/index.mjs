@@ -7,7 +7,7 @@ import {
   validatePushSubscription,
 } from "../../src/crypto/web-push.mjs";
 
-const WAITING_STATUSES = new Set(["PAUSED_FOR_HUMAN", "AWAITING_OTP", "LIVE_TAKEOVER"]);
+const WAITING_STATUSES = new Set(["PAUSED_FOR_HUMAN", "AWAITING_OTP", "LIVE_TAKEOVER", "FIREWALL_BLOCKED"]);
 const MAX_SUBSCRIPTIONS = 32;
 const MAX_DEDUP_KEYS = 256;
 
@@ -107,6 +107,11 @@ export function createWebPushChannel({
       const reason = String(ticket?.reason || "Human interaction needed").slice(0, 110);
       title = "OpenTiara · 5s Live Touch Takeover";
       body = reason;
+    } else if (status === "FIREWALL_BLOCKED") {
+      const rule = String(ticket?.action || "FW").slice(0, 32);
+      const summary = String(ticket?.summary || "Blocked exfiltration attempt").slice(0, 120);
+      title = `OpenTiara · Firewall Blocked [${rule}]`;
+      body = `${summary} (0 B leaked)`;
     }
 
     return {

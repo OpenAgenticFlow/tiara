@@ -7,6 +7,8 @@ export const SUPPORTED_COMPLETION_SHELLS = Object.freeze(["zsh", "bash", "fish",
 const TOP_COMMANDS = Object.freeze([
   ["shield", "Install or manage the real-time AI agent exfiltration firewall"],
   ["scan", "Static audit of SKILL.md, CLAUDE.md, AGENTS.md, and MCP configs"],
+  ["watch", "Stream real-time Little Snitch firewall blocks from the local Hub"],
+  ["demo", "Run the 15-second safe synthetic agent exfiltration firewall demo"],
   ["setup", "30-second interactive setup wizard"],
   ["start", "Start the OpenTiara Human Sidecar Hub"],
   ["mcp", "Run MCP stdio bridge for AI agents"],
@@ -27,6 +29,8 @@ const TOP_COMMANDS = Object.freeze([
 const SUBCOMMAND_ARGS = Object.freeze({
   shield: ["status", "uninstall", "--dry-run", "--json"],
   scan: ["--no-defaults", "--json"],
+  watch: ["--hub-url", "--token", "--no-color"],
+  demo: ["firewall", "--fast", "--json", "--no-color"],
   setup: ["--yes", "--launch-chrome", "--keep-awake", "--no-tunnel", "--no-open", "--no-qr", "--cdp-url", "--port", "--host"],
   start: [
     "--persistent-pair",
