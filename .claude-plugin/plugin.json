@@ -1,6 +1,6 @@
 {
   "name": "opentiara",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Zero-knowledge Human Sidecar (MCP) + fail-closed PreToolUse safety hook for Claude Code — Blind SMS OTP (0 B to LLM), 5s Mobile Live Takeover, and hardcoded PAUSED_FOR_HUMAN approvals.",
   "author": {
     "name": "OpenKeep Contributors",
