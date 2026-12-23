@@ -209,14 +209,14 @@ test("Tailscale Serve and Named Cloudflare Tunnel enforce HTTPS and pass TUNNEL_
 test("detectInstalledAgents detects all 8 AI agents and configureAgentMcp writes JSON (mcpServers/servers) and TOML safely", () => {
   const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "opentiara-agents-"));
   try {
-    // Verify all 9 agent IDs are detected when dirs exist
+    // Verify all 10 agent IDs are detected when dirs exist
     const allDetected = detectInstalledAgents({
       homeDir: "/virtual-home",
       platform: "darwin",
       existsSync: () => true,
       spawnSyncFn: () => ({ status: 0 }),
     });
-    assert.equal(allDetected.length, 9);
+    assert.equal(allDetected.length, 10);
     assert.deepEqual(
       allDetected.map((a) => a.id),
       [
@@ -229,6 +229,7 @@ test("detectInstalledAgents detects all 8 AI agents and configureAgentMcp writes
         "cline",
         "gemini-cli",
         "antigravity",
+        "openclaw",
       ],
     );
     assert.ok(allDetected.every((a) => a.detected));
@@ -314,7 +315,7 @@ test("OS background service generators & CLI commands (doctor, connect --list, s
   });
   assert.equal(doctorRes.status, 0, doctorRes.stderr);
   const report = JSON.parse(doctorRes.stdout);
-  assert.equal(report.detectedAgents.length, 9);
+  assert.equal(report.detectedAgents.length, 10);
   assert.equal(typeof report.service.supported, "boolean");
   assert.equal(typeof report.persistence.configExists, "boolean");
 });

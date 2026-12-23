@@ -1,42 +1,25 @@
 #!/usr/bin/env node
 /**
- * Claude Code `PreToolUse` Safety Hook for OpenTiara.
+ * Claude Code `PreToolUse` Real-Time Firewall & Safety Hook for OpenTiara.
  *
- * Inspects Claude Code tool invocations on stdin. Benign reads/edits pass immediately (exit 0).
- * Destructive or irreversible actions (rm -rf, git push --force, kubectl delete, terraform destroy,
- * DROP TABLE, payments/transfers/emails via src/guard/index.mjs) are routed to OpenTiara
- * `PAUSED_FOR_HUMAN` and require explicit phone approval before proceeding.
- *
- * Fail-closed: if the human rejects, the ticket expires, or OpenTiara Hub is unreachable,
- * exits with code 2 so Claude Code blocks the tool call.
+ * Inspects Claude Code tool invocations (`Bash|Read|Edit|Write|Grep|Glob|WebFetch|mcp__.*`)
+ * in sub-millisecond time using the unified OpenTiara firewall engine:
+ *   - Benign calls pass immediately (exit 0).
+ *   - Secret exfiltration, credential dumps, sensitive file reads (`.env`, `~/.ssh`,
+ *     AWS keys, Chrome cookies, Keychain), and prompt-injection payloads are BLOCKED
+ *     immediately (exit 2) with exact `SKILL.md:line` / MCP forensic attribution —
+ *     even when OpenTiara Hub is offline.
+ *   - Destructive CLI / irreversible HHP actions (`rm -rf`, `git push --force`,
+ *     payments/transfers) route to OpenTiara Hub `PAUSED_FOR_HUMAN` for phone approval
+ *     (fail-closed exit 2 if Hub is offline or human rejects).
  */
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { requiresHumanApproval } from "../../src/guard/index.mjs";
-
-const DESTRUCTIVE_CLI_PATTERNS = [
-  /\brm\s+(?:-[a-zA-Z]*[rf][a-zA-Z]*|--recursive\b|--force\b)/i,
-  /\bgit\s+push\b[^\n]*(?:--force\b|-f\b|--force-with-lease\b)/i,
-  /\bgit\s+reset\s+--hard\b/i,
-  /\bgit\s+clean\s+-[a-zA-Z]*f/i,
-  /\bkubectl\s+(?:delete|drain|cordon)\b/i,
-  /\bterraform\s+(?:destroy|apply)\b/i,
-  /\bdrop\s+(?:table|database|schema)\b/i,
-  /\btruncate\s+table\b/i,
-  /\bmkfs\b|\bdd\s+if=/i,
-  /\bchmod\s+(?:-R|--recursive)\s+777\b/i,
-];
-
-function normalizeShellCommand(rawCommand) {
-  return String(rawCommand || "")
-    .replace(/(?:^|[;&|]\s*)(?:sudo\s+)?(?:\/[A-Za-z0-9._-]+)+\/([A-Za-z0-9._-]+)/g, (m, bin) =>
-      m.replace(/(?:\/[A-Za-z0-9._-]+)+\//, ""),
-    )
-    .replace(/\s+/g, " ")
-    .trim();
-}
+import { parsePolicyFile, DEFAULT_POLICY_PATH } from "../../src/core/policy.mjs";
+import { inspectAgentAction, formatFirewallAlertBanner } from "../../src/firewall/index.mjs";
 
 function readStdin() {
   return new Promise((resolve, reject) => {
@@ -52,7 +35,7 @@ function readStdin() {
 
 function resolveHubConfig() {
   let hubUrl = process.env.OPENTIARA_HUB_URL || "";
-  let token = process.env.OPENTIARA_TOKEN || "";
+  let token = process.env.OPENTIARA_TOKEN || process.env.OPENTIARA_HUB_TOKEN || "";
 
   if (!hubUrl || !token) {
     const runtimePath =
@@ -74,39 +57,104 @@ function resolveHubConfig() {
   };
 }
 
-export function inspectClaudeToolCall(event) {
+function loadHookPolicy() {
+  try {
+    const policyPath = process.env.OPENTIARA_POLICY_PATH || DEFAULT_POLICY_PATH;
+    return parsePolicyFile(policyPath);
+  } catch {
+    return null;
+  }
+}
+
+function sendMacOsNotification(result) {
+  if (process.platform !== "darwin" || process.env.OPENTIARA_NOTIFY_DESKTOP === "0") return;
+  try {
+    const title = "OpenTiara Firewall Blocked";
+    const source = String(result?.attribution?.label || "claude-code").replace(/["\\]/g, "");
+    const reason = String(result?.reason || "Blocked exfiltration attempt").replace(/["\\]/g, "").slice(0, 120);
+    const script = `display notification "${reason} (${source})" with title "${title}"`;
+    spawnSync("osascript", ["-e", script], { stdio: "ignore", timeout: 500, shell: false });
+  } catch {
+    // best-effort only
+  }
+}
+
+async function reportFirewallEventToHub({ hubUrl, token, agent, toolName, result }) {
+  if (!hubUrl || !token) return;
+  try {
+    await fetch(`${hubUrl}/api/firewall/events`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        agent,
+        toolName,
+        decision: result.decision,
+        severity: result.severity,
+        category: result.category,
+        ruleId: result.ruleId,
+        reason: result.reason,
+        targetSummary: result.targetSummary,
+        attribution: result.attribution,
+        latencyMs: result.latencyMs,
+      }),
+      signal: AbortSignal.timeout(500),
+    });
+  } catch {
+    // best-effort telemetry; never block or fail on Hub unavailability
+  }
+}
+
+/**
+ * Inspects a Claude Code `PreToolUse` event payload.
+ * Preserves backward-compatible `{ requiresApproval, action, summary, riskLevel }` shape
+ * while adding `decision` (`allow` | `block` | `require_approval`) and `firewallResult`.
+ */
+export function inspectClaudeToolCall(event, { policy = null } = {}) {
   const toolName = String(event?.tool_name || event?.toolName || "");
   const input = event?.tool_input || event?.toolInput || {};
-  const command = typeof input.command === "string" ? input.command : "";
-  const normalizedCommand = normalizeShellCommand(command);
-  const serialized = `${toolName} ${normalizedCommand} ${JSON.stringify(input)}`;
+  const transcriptPath = String(event?.transcript_path || event?.transcriptPath || "");
+  const cwd = String(event?.cwd || process.cwd());
 
-  for (const rx of DESTRUCTIVE_CLI_PATTERNS) {
-    if (rx.test(normalizedCommand || serialized)) {
-      return {
-        requiresApproval: true,
-        action: toolName.toLowerCase() === "bash" ? "destructive_shell_command" : toolName || "destructive_tool",
-        summary: command
-          ? `Claude Code wants to run: ${command.slice(0, 180)}`
-          : `Claude Code wants to invoke ${toolName}: ${JSON.stringify(input).slice(0, 160)}`,
-        riskLevel: "critical",
-      };
-    }
-  }
+  const fw = inspectAgentAction({
+    agent: "claude-code",
+    toolName,
+    toolInput: input,
+    cwd,
+    transcriptPath,
+    policy,
+  });
 
-  const guard = requiresHumanApproval(`${toolName} ${command}`);
-  if (guard.blocked) {
+  if (fw.decision === "allow") {
     return {
-      requiresApproval: true,
-      action: toolName || "p0_irreversible_action",
-      summary: command
-        ? `Claude Code P0 action (${toolName}): ${command.slice(0, 180)}`
-        : `Claude Code P0 action (${toolName}): ${JSON.stringify(input).slice(0, 160)}`,
-      riskLevel: "critical",
+      requiresApproval: false,
+      decision: "allow",
+      firewallResult: fw,
     };
   }
 
-  return { requiresApproval: false };
+  const command = typeof input?.command === "string" ? input.command : "";
+  const action =
+    fw.decision === "block"
+      ? `firewall_block_${fw.category || "policy"}`
+      : toolName.toLowerCase() === "bash"
+      ? "destructive_shell_command"
+      : toolName || "p0_irreversible_action";
+
+  const summary = command
+    ? `Claude Code (${toolName}) [${fw.ruleId}]: ${command.slice(0, 180)}`
+    : `Claude Code (${toolName}) [${fw.ruleId}]: ${fw.targetSummary || fw.reason}`;
+
+  return {
+    requiresApproval: true,
+    decision: fw.decision,
+    action,
+    summary,
+    riskLevel: fw.severity === "critical" ? "critical" : "high",
+    firewallResult: fw,
+  };
 }
 
 async function main() {
@@ -121,13 +169,35 @@ async function main() {
     process.exit(2);
   }
 
-  const check = inspectClaudeToolCall(event);
-  if (!check.requiresApproval) {
+  const policy = loadHookPolicy();
+  const check = inspectClaudeToolCall(event, { policy });
+  if (check.decision === "allow") {
     process.exit(0);
   }
 
   const { hubUrl, token } = resolveHubConfig();
+  const toolName = String(event?.tool_name || event?.toolName || "");
+
+  // Hard firewall block (secret theft / exfiltration / credential dump / tool poisoning):
+  // Cut immediately in <1ms even if OpenTiara Hub is offline.
+  if (check.decision === "block") {
+    console.error(formatFirewallAlertBanner(check.firewallResult, { color: Boolean(process.stderr.isTTY) }));
+    if (policy?.firewall?.notify_desktop !== false) {
+      sendMacOsNotification(check.firewallResult);
+    }
+    await reportFirewallEventToHub({
+      hubUrl,
+      token,
+      agent: "claude-code",
+      toolName,
+      result: check.firewallResult,
+    });
+    process.exit(2);
+  }
+
+  // Escalation (destructive CLI or HHP irreversible action): route to Hub PAUSED_FOR_HUMAN
   if (!hubUrl || !token) {
+    console.error(formatFirewallAlertBanner(check.firewallResult, { color: Boolean(process.stderr.isTTY) }));
     console.error(
       "[opentiara-hook] BLOCKED (fail-closed): Destructive action requires phone approval, but OpenTiara Hub is not running. Start `opentiara start` first.",
     );

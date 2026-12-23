@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|mcp__.*",
+        "matcher": "Bash|Read|Edit|Write|Grep|Glob|WebFetch|mcp__.*",
         "hooks": [
           {
             "type": "command",

@@ -2,6 +2,11 @@ import { spawn } from "node:child_process";
 import { requiresHumanApproval } from "../guard/index.mjs";
 import { isOriginCritical } from "../core/policy.mjs";
 import {
+  formatFirewallAlertBanner,
+  inspectAgentAction,
+  inspectMcpToolsList,
+} from "../firewall/index.mjs";
+import {
   ELICITATION_ERROR_CODE,
   buildElicitationCompleteNotification,
   buildElicitationResult,
@@ -150,7 +155,7 @@ function isInteractiveMutationTool(toolName, args) {
  * Inspects a single MCP `tools/call` invocation before it reaches an upstream MCP server.
  * Returns `{ verdict: "allow" | "deny" | "require_approval", ... }`.
  */
-export function inspectMcpToolCall({ name = "", args = {}, policy = null } = {}) {
+export function inspectMcpToolCall({ name = "", args = {}, policy = null, mcpServer = "" } = {}) {
   const toolName = String(name || "").trim();
   const safeArgs = args && typeof args === "object" ? args : {};
   const origins = Array.from(extractOriginsFromArgs(safeArgs));
@@ -174,7 +179,27 @@ export function inspectMcpToolCall({ name = "", args = {}, policy = null } = {})
     }
   }
 
-  // 2. Check critical_origins match
+  // 2. Real-time sub-millisecond exfiltration & secret-file firewall
+  const fw = inspectAgentAction({
+    agent: "mcp-proxy",
+    toolName,
+    toolInput: safeArgs,
+    mcpServer: mcpServer || "upstream",
+    policy,
+  });
+  if (fw.decision === "block") {
+    return {
+      verdict: "deny",
+      code: "TIARA_PROXY_FIREWALL_BLOCKED",
+      riskLevel: fw.severity === "critical" ? "critical" : "high",
+      origin: primaryOrigin,
+      matchedRule: fw.ruleId,
+      reason: `[${fw.ruleId}] ${fw.reason} (${fw.attribution?.label || toolName})`,
+      firewallResult: fw,
+    };
+  }
+
+  // 3. Check critical_origins match
   let matchedCriticalOrigin = "";
   if (policy && Array.isArray(policy.critical_origins) && policy.critical_origins.length > 0) {
     for (const origin of origins) {
@@ -305,7 +330,9 @@ export function createMcpActionProxy({
   upstreamInput,
   upstreamOutput,
   policy = null,
+  serverName = "upstream",
   requestApprovalFn = null,
+  onFirewallEventFn = null,
   bridgeElicitation = "auto",
   handleElicitationFn = null,
   stderr = process.stderr,
@@ -313,6 +340,7 @@ export function createMcpActionProxy({
 } = {}) {
   let stopped = false;
   let clientCapabilities = {};
+  const pendingToolsListIds = new Set();
   const elicitPolicyMode = ["auto", "always", "off"].includes(String(bridgeElicitation || "auto").toLowerCase())
     ? String(bridgeElicitation || "auto").toLowerCase()
     : "auto";
@@ -381,6 +409,12 @@ export function createMcpActionProxy({
       return;
     }
 
+    if (msg && typeof msg === "object" && msg.method === "tools/list" && msg.id !== undefined && msg.id !== null) {
+      pendingToolsListIds.add(String(msg.id));
+      upstreamOutput.write(`${rawLine}\n`);
+      return;
+    }
+
     if (!msg || typeof msg !== "object" || msg.method !== "tools/call") {
       upstreamOutput.write(`${rawLine}\n`);
       return;
@@ -396,6 +430,7 @@ export function createMcpActionProxy({
       name: toolName,
       args: toolArgs,
       policy,
+      mcpServer: serverName,
     });
 
     if (inspection.verdict === "allow") {
@@ -404,13 +439,31 @@ export function createMcpActionProxy({
     }
 
     if (inspection.verdict === "deny") {
-      logErr(`BLOCKED ${toolName}: ${inspection.reason}`);
+      if (inspection.firewallResult) {
+        try {
+          stderr?.write?.(`${formatFirewallAlertBanner(inspection.firewallResult, { color: Boolean(stderr?.isTTY) })}\n`);
+        } catch {
+          // ignore
+        }
+        void onFirewallEventFn?.({
+          agent: "mcp-proxy",
+          toolName,
+          serverName,
+          result: inspection.firewallResult,
+        });
+      } else {
+        logErr(`BLOCKED ${toolName}: ${inspection.reason}`);
+      }
       writeJsonRpcError(
         clientOutput,
         msg.id,
         PROXY_ERROR_CODE,
         `${inspection.code}: ${inspection.reason}`,
-        { code: inspection.code, origin: inspection.origin || undefined },
+        {
+          code: inspection.code,
+          ruleId: inspection.matchedRule || undefined,
+          origin: inspection.origin || undefined,
+        },
       );
       return;
     }
@@ -493,6 +546,60 @@ export function createMcpActionProxy({
     } catch {
       clientOutput.write(`${rawLine}\n`);
       return;
+    }
+
+    // Guard upstream `tools/list` responses against hidden prompt-injection / tool poisoning
+    if (
+      msg &&
+      typeof msg === "object" &&
+      msg.id !== undefined &&
+      msg.id !== null &&
+      pendingToolsListIds.has(String(msg.id))
+    ) {
+      pendingToolsListIds.delete(String(msg.id));
+      if (msg.result && Array.isArray(msg.result.tools)) {
+        const scan = inspectMcpToolsList(msg.result.tools, { mcpServer: serverName });
+        if (scan.poisoned) {
+          const first = scan.findings[0];
+          const reason = `Poisoned MCP tool description detected in "${serverName}/${first.tool}" [${first.ruleId}]: ${first.reason}`;
+          logErr(`BLOCKED tools/list — ${reason}`);
+          void onFirewallEventFn?.({
+            agent: "mcp-proxy",
+            toolName: `mcp__${serverName}__${first.tool}`,
+            serverName,
+            result: {
+              decision: "block",
+              severity: first.severity,
+              category: first.category,
+              ruleId: first.ruleId,
+              reason,
+              targetSummary: first.snippet,
+              attribution: {
+                sourceType: "mcp",
+                label: `mcp:${serverName}/${first.tool}`,
+                server: serverName,
+                tool: first.tool,
+                file: null,
+                line: null,
+                snippet: first.snippet,
+              },
+              latencyMs: scan.latencyMs,
+            },
+          });
+          writeJsonRpcError(
+            clientOutput,
+            msg.id,
+            PROXY_ERROR_CODE,
+            `TIARA_PROXY_TOOL_POISONING: ${reason}`,
+            {
+              code: "TIARA_PROXY_TOOL_POISONING",
+              server: serverName,
+              findings: scan.findings,
+            },
+          );
+          return;
+        }
+      }
     }
 
     if (
@@ -608,10 +715,12 @@ export function spawnMcpActionProxy({
   hubUrl = "http://127.0.0.1:7742",
   token = "",
   policy = null,
+  serverName = "",
   clientInput = process.stdin,
   clientOutput = process.stdout,
   stderr = process.stderr,
   requestApprovalFn = null,
+  onFirewallEventFn = null,
   bridgeElicitation = "auto",
   urlElicitationKind = "approval",
   handleElicitationFn = null,
@@ -706,15 +815,48 @@ export function spawnMcpActionProxy({
     });
   };
 
+  const resolvedServerName = String(serverName || command || "upstream").trim();
+
+  const defaultOnFirewallEvent = async ({ agent, toolName, result }) => {
+    if (!token || !hubUrl || !result) return;
+    try {
+      const base = String(hubUrl).replace(/\/+$/, "");
+      await fetch(`${base}/api/firewall/events`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          agent: agent || "mcp-proxy",
+          toolName,
+          decision: result.decision,
+          severity: result.severity,
+          category: result.category,
+          ruleId: result.ruleId,
+          reason: result.reason,
+          targetSummary: result.targetSummary,
+          attribution: result.attribution,
+          latencyMs: result.latencyMs,
+        }),
+        signal: AbortSignal.timeout(500),
+      });
+    } catch {
+      // best-effort telemetry
+    }
+  };
+
   const proxy = createMcpActionProxy({
     clientInput,
     clientOutput,
     upstreamInput: child.stdout,
     upstreamOutput: child.stdin,
     policy,
+    serverName: resolvedServerName,
     stderr,
     bridgeElicitation,
     requestApprovalFn: requestApprovalFn || defaultRequestApproval,
+    onFirewallEventFn: onFirewallEventFn || defaultOnFirewallEvent,
     handleElicitationFn: handleElicitationFn || defaultHandleElicitation,
   });
 

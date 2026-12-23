@@ -30,8 +30,12 @@ import {
   PROXY_PRESETS,
   configureAgentMcp,
   detectInstalledAgents,
+  getShieldStatus,
+  installClaudeCodeShield,
   openInDefaultBrowser,
+  uninstallClaudeCodeShield,
 } from "./core/onboarding.mjs";
+import { formatScanReport, scanSkillsAndMcp } from "./firewall/scanner.mjs";
 import { TiaraOrchestrator } from "./core/orchestrator.mjs";
 import {
   DEFAULT_POLICY_PATH,
@@ -103,14 +107,16 @@ function parseArgs(argv) {
 }
 
 function printHelp() {
-  console.log(`OpenTiara v0.6 CLI — Open-Source Human Sidecar (MCP) & Pocket Inbox
+  console.log(`OpenTiara v0.7 CLI — Little Snitch for Claude Code, OpenClaw & MCP
 
 Usage:
   opentiara          (30-second interactive setup wizard in a terminal)
+  opentiara shield   [status|uninstall] [--dry-run] [--json]
+  opentiara scan     [path...] [--no-defaults] [--json]
   opentiara setup    [--yes] [--launch-chrome] [--keep-awake] [--no-tunnel] [--no-open]
   opentiara start    [--persistent-pair] [--launch-chrome] [--auto-connect] [--keep-awake] [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel tailscale|cloudflare|cloudflare-named] [--tunnel-token <TOKEN>] [--public-url <HTTPS_URL>] [--imessage-otp] [--require-e2e] [--no-qr]
   opentiara mcp      [--launch-chrome] [--auto-connect] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel tailscale|cloudflare] [--imessage-otp] [--require-e2e] [--ephemeral] [--no-qr]
-  opentiara proxy    [--hub-url http://127.0.0.1:7742] [--token <TOKEN>] [--policy <file>] -- <cmd> [args...]
+  opentiara proxy    [--server-name <name>] [--hub-url http://127.0.0.1:7742] [--token <TOKEN>] [--policy <file>] -- <cmd> [args...]
   opentiara connect  [agent-id|--all|--list]
   opentiara service  <install|status|uninstall> [--tunnel tailscale|cloudflare|none] [--launch-chrome] [--imessage-otp] [--keep-awake] [--dry-run]
   opentiara audit    <verify|anchor|export> [--path <file>] [--anchor <file>] [--out <file>] [--pubkey <key>] [--format jsonl|json] [--json]
@@ -1891,6 +1897,7 @@ async function cmdProxy(rawArgv) {
     hubUrl,
     token,
     policy: loadedPolicy,
+    serverName: proxyOpts["server-name"] ? String(proxyOpts["server-name"]) : "",
     bridgeElicitation: String(proxyOpts["bridge-elicitation"] || "auto"),
     urlElicitationKind: proxyOpts["elicitation-takeover"] ? "takeover" : "approval",
   });
@@ -1915,6 +1922,68 @@ async function cmdProxy(rawArgv) {
   };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
+}
+
+function cmdShield(opts) {
+  const action = String(opts._[1] || "install").toLowerCase();
+  const dryRun = Boolean(opts["dry-run"]);
+  const hookScriptPath = path.join(REPO_ROOT, "integrations", "claude-code", "pre-tool-use-hook.mjs");
+  const openclawPluginPath = path.join(REPO_ROOT, "integrations", "openclaw", "opentiara-firewall-plugin.mjs");
+
+  if (action === "status") {
+    const status = getShieldStatus();
+    if (opts.json) {
+      console.log(JSON.stringify({ ...status, openclawPluginPath }, null, 2));
+      return;
+    }
+    const cc = status.claudeCode;
+    console.log(
+      `Claude Code PreToolUse Shield: ${cc.installed ? `ACTIVE (${cc.matcher})` : "NOT INSTALLED"} — ${cc.settingsPath}`,
+    );
+    console.log(`OpenClaw tool:pre Plugin:      ${openclawPluginPath}`);
+    return;
+  }
+
+  if (action === "uninstall" || action === "remove") {
+    const res = uninstallClaudeCodeShield({ dryRun });
+    if (opts.json) {
+      console.log(JSON.stringify(res, null, 2));
+      return;
+    }
+    console.log(
+      res.removed
+        ? `Removed OpenTiara firewall shield from ${res.settingsPath}${dryRun ? " (dry-run)" : ""}.`
+        : `No OpenTiara firewall shield entry found in ${res.settingsPath}.`,
+    );
+    return;
+  }
+
+  const res = installClaudeCodeShield({ hookScriptPath, dryRun });
+  if (opts.json) {
+    console.log(JSON.stringify({ claudeCode: res, openclawPluginPath }, null, 2));
+    return;
+  }
+  console.log(
+    `🛡  OpenTiara Agent Firewall Shield ${res.alreadyConfigured ? "already active" : dryRun ? "ready (dry-run)" : "INSTALLED"}!`,
+  );
+  console.log(`   Claude Code hook: ${res.settingsPath}`);
+  console.log(`   Matcher:          ${res.matcher}`);
+  console.log(`   OpenClaw plugin:  ${openclawPluginPath}`);
+  console.log(`   Next: run \`npx -y opentiara scan\` to audit installed SKILL.md & MCP configs.`);
+}
+
+function cmdScan(opts) {
+  const targetPaths = opts._.slice(1);
+  const includeDefaults = !opts["no-defaults"];
+  const report = scanSkillsAndMcp({ targetPaths, includeDefaults });
+  if (opts.json) {
+    console.log(JSON.stringify(report, null, 2));
+  } else {
+    console.log(formatScanReport(report, { color: Boolean(process.stdout.isTTY) }));
+  }
+  if (report.summary.total > 0) {
+    process.exit(1);
+  }
 }
 
 async function main() {
@@ -1945,6 +2014,10 @@ async function main() {
   const command = args._[0] || (isBareTty ? "setup" : "start");
   if (command === "setup" || command === "init") {
     await cmdSetup(args);
+  } else if (command === "shield") {
+    cmdShield(args);
+  } else if (command === "scan") {
+    cmdScan(args);
   } else if (command === "connect") {
     await cmdConnect(args);
   } else if (command === "service") {

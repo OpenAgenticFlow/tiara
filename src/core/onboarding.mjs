@@ -137,6 +137,8 @@ function resolveAgentPaths({ homeDir = os.homedir(), platform = process.platform
     geminiConfig: path.join(homeDir, ".gemini", "settings.json"),
     antigravityDir: path.join(homeDir, ".gemini", "config"),
     antigravityConfig: path.join(homeDir, ".gemini", "config", "mcp_config.json"),
+    openclawDir: path.join(homeDir, ".openclaw"),
+    openclawConfig: path.join(homeDir, ".openclaw", "mcp.json"),
   };
 }
 
@@ -155,6 +157,7 @@ export function detectInstalledAgents({
   const claudeCli = hasCli("claude", spawnSyncFn);
   const codexCli = hasCli("codex", spawnSyncFn);
   const geminiCli = hasCli("gemini", spawnSyncFn);
+  const openclawCli = hasCli("openclaw", spawnSyncFn);
 
   const safeExists = (p) => Boolean(homeDir && p && existsSync(p));
 
@@ -230,6 +233,14 @@ export function detectInstalledAgents({
       detected: safeExists(paths.antigravityConfig) || safeExists(paths.antigravityDir),
       cliAvailable: false,
       configPath: paths.antigravityConfig,
+    },
+    {
+      id: "openclaw",
+      name: "OpenClaw",
+      format: "json",
+      detected: openclawCli || safeExists(paths.openclawDir) || safeExists(paths.openclawConfig),
+      cliAvailable: openclawCli,
+      configPath: paths.openclawConfig,
     },
   ];
 }
@@ -491,7 +502,181 @@ export function configureAgentMcp(
   if (agentId === "antigravity") {
     return applyJsonEntries(paths.antigravityConfig);
   }
+  if (agentId === "openclaw") {
+    if (hasCli("openclaw", spawnSyncFn)) {
+      let allOk = true;
+      for (const entry of entriesToWrite) {
+        const res = spawnSyncFn(
+          "openclaw",
+          ["mcp", "add", entry.serverName, "--", entry.command, ...entry.args],
+          { stdio: "pipe", encoding: "utf8", timeout: 10_000, shell: false },
+        );
+        if (!res || res.status !== 0) {
+          allOk = false;
+          break;
+        }
+      }
+      if (allOk) {
+        return {
+          updated: true,
+          alreadyConfigured: false,
+          viaCli: true,
+          configPath: "openclaw mcp",
+          backupPath: null,
+          ...(preset ? { proxyPreset: preset.presetId, servers: entriesToWrite.map((e) => e.serverName) } : {}),
+        };
+      }
+    }
+    return applyJsonEntries(paths.openclawConfig);
+  }
   throw new Error(`Unsupported agentId for auto-configuration: ${agentId}`);
+}
+
+export const CLAUDE_SHIELD_MATCHER = "Bash|Read|Edit|Write|Grep|Glob|WebFetch|mcp__.*";
+
+function resolveClaudeSettingsPath(homeDir = os.homedir()) {
+  return path.join(homeDir, ".claude", "settings.json");
+}
+
+function isOpenTiaraHookEntry(entry) {
+  if (!entry || typeof entry !== "object") return false;
+  const hooks = Array.isArray(entry.hooks) ? entry.hooks : [];
+  return hooks.some(
+    (h) => typeof h?.command === "string" && h.command.includes("pre-tool-use-hook.mjs"),
+  );
+}
+
+/**
+ * Installs or updates the OpenTiara Little Snitch `PreToolUse` firewall hook in
+ * `~/.claude/settings.json` idempotently (creates a `.bak` backup with mode 0600).
+ */
+export function installClaudeCodeShield({
+  homeDir = os.homedir(),
+  hookScriptPath,
+  matcher = CLAUDE_SHIELD_MATCHER,
+  dryRun = false,
+} = {}) {
+  if (!hookScriptPath || typeof hookScriptPath !== "string") {
+    throw new Error("hookScriptPath is required.");
+  }
+  const settingsPath = resolveClaudeSettingsPath(homeDir);
+  const desiredCommand = `node ${JSON.stringify(hookScriptPath)}`;
+  const desiredEntry = {
+    matcher,
+    hooks: [{ type: "command", command: desiredCommand }],
+  };
+
+  let data = {};
+  const existed = fs.existsSync(settingsPath);
+  if (existed) {
+    const raw = fs.readFileSync(settingsPath, "utf8");
+    if (raw.trim().length > 0) {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error(`Refusing to overwrite non-object JSON at ${settingsPath}`);
+      }
+      data = parsed;
+    }
+  }
+
+  if (!data.hooks || typeof data.hooks !== "object") data.hooks = {};
+  const existingPre = Array.isArray(data.hooks.PreToolUse) ? [...data.hooks.PreToolUse] : [];
+  const existingIdx = existingPre.findIndex(isOpenTiaraHookEntry);
+
+  if (
+    existingIdx >= 0 &&
+    JSON.stringify(existingPre[existingIdx]) === JSON.stringify(desiredEntry)
+  ) {
+    return {
+      installed: true,
+      updated: false,
+      alreadyConfigured: true,
+      settingsPath,
+      matcher,
+      command: desiredCommand,
+      backupPath: null,
+    };
+  }
+
+  if (existingIdx >= 0) {
+    existingPre[existingIdx] = desiredEntry;
+  } else {
+    existingPre.push(desiredEntry);
+  }
+  data.hooks.PreToolUse = existingPre;
+
+  let backupPath = null;
+  if (!dryRun) {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true, mode: 0o700 });
+    if (existed) {
+      backupPath = `${settingsPath}.bak`;
+      fs.copyFileSync(settingsPath, backupPath);
+      try {
+        fs.chmodSync(backupPath, 0o600);
+      } catch {
+        // ignore chmod on Windows
+      }
+    }
+    fs.writeFileSync(settingsPath, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
+  }
+
+  return {
+    installed: !dryRun,
+    dryRun: Boolean(dryRun),
+    updated: true,
+    alreadyConfigured: false,
+    settingsPath,
+    matcher,
+    command: desiredCommand,
+    backupPath,
+  };
+}
+
+/**
+ * Removes the OpenTiara `PreToolUse` hook from `~/.claude/settings.json` while preserving other hooks.
+ */
+export function uninstallClaudeCodeShield({ homeDir = os.homedir(), dryRun = false } = {}) {
+  const settingsPath = resolveClaudeSettingsPath(homeDir);
+  if (!fs.existsSync(settingsPath)) {
+    return { removed: false, settingsPath };
+  }
+  const data = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
+  const existingPre = Array.isArray(data?.hooks?.PreToolUse) ? data.hooks.PreToolUse : [];
+  const filtered = existingPre.filter((entry) => !isOpenTiaraHookEntry(entry));
+  if (filtered.length === existingPre.length) {
+    return { removed: false, settingsPath };
+  }
+  if (!dryRun) {
+    const backupPath = `${settingsPath}.bak`;
+    fs.copyFileSync(settingsPath, backupPath);
+    data.hooks.PreToolUse = filtered;
+    fs.writeFileSync(settingsPath, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
+  }
+  return { removed: true, dryRun: Boolean(dryRun), settingsPath };
+}
+
+/**
+ * Checks whether the OpenTiara firewall shield is currently installed in Claude Code.
+ */
+export function getShieldStatus({ homeDir = os.homedir() } = {}) {
+  const settingsPath = resolveClaudeSettingsPath(homeDir);
+  if (!fs.existsSync(settingsPath)) {
+    return { claudeCode: { installed: false, settingsPath, matcher: null } };
+  }
+  try {
+    const data = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
+    const existingPre = Array.isArray(data?.hooks?.PreToolUse) ? data.hooks.PreToolUse : [];
+    const entry = existingPre.find(isOpenTiaraHookEntry);
+    return {
+      claudeCode: {
+        installed: Boolean(entry),
+        settingsPath,
+        matcher: entry?.matcher || null,
+      },
+    };
+  } catch {
+    return { claudeCode: { installed: false, settingsPath, matcher: null } };
+  }
 }
 
 /**
