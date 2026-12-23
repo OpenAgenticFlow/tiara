@@ -39,9 +39,26 @@ async function getActiveTab() {
   return activeTab || null;
 }
 
+async function resolveTargetTab(tabId) {
+  const numericId = Number(tabId);
+  if (tabId !== undefined && tabId !== null && Number.isInteger(numericId) && numericId > 0) {
+    try {
+      const tab = await chrome.tabs.get(numericId);
+      return tab || null;
+    } catch {
+      return null;
+    }
+  }
+  return getActiveTab();
+}
+
 function parseOrigin(rawUrl) {
   try {
-    return new URL(rawUrl).origin;
+    const parsed = new URL(String(rawUrl || ""));
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.origin;
+    }
+    return "";
   } catch {
     return "";
   }
@@ -76,9 +93,20 @@ async function handleHostMessage(msg) {
 
   if (msg.type === "capture_frame") {
     try {
-      const activeTab = await getActiveTab();
+      const hasPinnedTabId = msg.tabId !== undefined && msg.tabId !== null;
+      const activeTab = await resolveTargetTab(msg.tabId);
       if (!activeTab?.id) {
         sendResponse({ type: "error", requestId, code: "NO_ACTIVE_TAB" });
+        return;
+      }
+      if (hasPinnedTabId && !activeTab.active) {
+        sendResponse({ type: "error", requestId, code: "TAB_NOT_ACTIVE" });
+        return;
+      }
+      const expectedOrigin = parseOrigin(msg.origin);
+      const activeOrigin = parseOrigin(activeTab.url);
+      if (expectedOrigin && activeOrigin !== expectedOrigin) {
+        sendResponse({ type: "error", requestId, code: "DOM_ORIGIN_MISMATCH" });
         return;
       }
       const quality = Math.max(25, Math.min(95, Math.round(Number(msg.quality) || 65)));
@@ -95,12 +123,12 @@ async function handleHostMessage(msg) {
 
   if (msg.type === "takeover_action") {
     try {
-      const activeTab = await getActiveTab();
+      const activeTab = await resolveTargetTab(msg.tabId);
       if (!activeTab?.id || !activeTab.url) {
         sendResponse({ type: "error", requestId, code: "NO_ACTIVE_TAB" });
         return;
       }
-      const expectedOrigin = String(msg.origin || "");
+      const expectedOrigin = parseOrigin(msg.origin);
       const activeOrigin = new URL(activeTab.url).origin;
       if (expectedOrigin && activeOrigin !== expectedOrigin) {
         sendResponse({ type: "error", requestId, code: "DOM_ORIGIN_MISMATCH" });
@@ -186,17 +214,17 @@ async function handleHostMessage(msg) {
   if (msg.type === "read_dom_text") {
     try {
       const selector = String(msg.selector || "").trim();
-      const expectedOrigin = String(msg.origin || "");
+      const expectedOrigin = parseOrigin(msg.origin);
       if (!selector || /password/i.test(selector)) {
         sendResponse({ type: "read_dom_text_result", requestId, found: false, forbidden: true, text: "" });
         return;
       }
-      const activeTab = await getActiveTab();
+      const activeTab = await resolveTargetTab(msg.tabId);
       if (!activeTab?.id || !activeTab.url) {
         sendResponse({ type: "read_dom_text_result", requestId, found: false, originMismatch: false, text: "" });
         return;
       }
-      const activeOrigin = new URL(activeTab.url).origin;
+      const activeOrigin = parseOrigin(activeTab.url);
       if (expectedOrigin && activeOrigin !== expectedOrigin) {
         sendResponse({ type: "read_dom_text_result", requestId, found: false, originMismatch: true, text: "" });
         return;
@@ -234,19 +262,35 @@ async function handleHostMessage(msg) {
 
   if (msg.type === "read_summary") {
     try {
-      const activeTab = await getActiveTab();
-      if (!activeTab?.id) {
+      const activeTab = await resolveTargetTab(msg.tabId);
+      if (!activeTab?.id || !activeTab.url) {
         sendResponse({ type: "read_summary_result", requestId, title: "", origin: "", snippet: "" });
+        return;
+      }
+      const expectedOrigin = parseOrigin(msg.origin);
+      const activeOrigin = parseOrigin(activeTab.url);
+      if (expectedOrigin && activeOrigin !== expectedOrigin) {
+        sendResponse({ type: "error", requestId, code: "DOM_ORIGIN_MISMATCH" });
         return;
       }
       const [execResult] = await chrome.scripting.executeScript({
         target: { tabId: activeTab.id },
-        func: () => ({
-          title: document.title || "",
-          origin: location.origin || "",
-          snippet: (document.body?.innerText || "").replace(/\s+/g, " ").slice(0, 260),
-        }),
+        args: [expectedOrigin],
+        func: (orig) => {
+          if (orig && location.origin !== orig) {
+            return { originMismatch: true, title: "", origin: location.origin || "", snippet: "" };
+          }
+          return {
+            title: document.title || "",
+            origin: location.origin || "",
+            snippet: (document.body?.innerText || "").replace(/\s+/g, " ").slice(0, 260),
+          };
+        },
       });
+      if (execResult?.result?.originMismatch) {
+        sendResponse({ type: "error", requestId, code: "DOM_ORIGIN_MISMATCH" });
+        return;
+      }
       sendResponse({ type: "read_summary_result", requestId, ...(execResult?.result || {}) });
     } catch {
       sendResponse({ type: "read_summary_result", requestId, title: "", origin: "", snippet: "" });
@@ -263,8 +307,10 @@ async function handleHostMessage(msg) {
     return;
   }
 
-  const expectedOrigin = String(msg.origin || "");
+  const expectedOrigin = parseOrigin(msg.origin);
   const selector = String(msg.selector || "");
+  const maskInput = msg.maskInput !== false;
+  const autoSubmit = Boolean(msg.autoSubmit);
   let secretValue = typeof msg.secret === "string" ? msg.secret : "";
 
   try {
@@ -278,7 +324,7 @@ async function handleHostMessage(msg) {
       return;
     }
 
-    const activeTab = await getActiveTab();
+    const activeTab = await resolveTargetTab(msg.tabId);
     if (!activeTab?.id || !activeTab.url) {
       sendResponse({
         type: "blind_inject_result",
@@ -308,22 +354,137 @@ async function handleHostMessage(msg) {
 
     const [execResult] = await chrome.scripting.executeScript({
       target: { tabId: activeTab.id },
-      args: [selector, secretValue, expectedOrigin],
-      func: (sel, secret, orig) => {
+      args: [selector, secretValue, expectedOrigin, maskInput, autoSubmit],
+      func: (sel, secret, orig, doMask, doSubmit) => {
         if (location.origin !== orig) {
           return { injected: false, reason: "DOM_ORIGIN_MISMATCH" };
         }
-        const el = document.querySelector(sel);
+
+        const queryDeep = (root, targetSel, depth = 0, budget = { left: 2000 }) => {
+          if (!root || depth > 4 || budget.left <= 0) return null;
+          try {
+            const direct = root.querySelector(targetSel);
+            if (direct) return direct;
+          } catch {
+            return null;
+          }
+          const nodes = root.querySelectorAll ? root.querySelectorAll("*") : [];
+          for (const node of nodes) {
+            budget.left -= 1;
+            if (budget.left <= 0) return null;
+            if (node.shadowRoot) {
+              const hit = queryDeep(node.shadowRoot, targetSel, depth + 1, budget);
+              if (hit) return hit;
+            }
+            if ((node.tagName || "").toUpperCase() === "IFRAME") {
+              try {
+                const doc = node.contentDocument;
+                if (doc && (!orig || (doc.defaultView?.location?.origin || "") === orig)) {
+                  const hit = queryDeep(doc, targetSel, depth + 1, budget);
+                  if (hit) return hit;
+                }
+              } catch {
+                // Cross-origin iframe skipped
+              }
+            }
+          }
+          return null;
+        };
+
+        const el = queryDeep(document, sel);
         if (!el) {
           return { injected: false, reason: "SELECTOR_NOT_FOUND" };
         }
-        el.focus();
-        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-        if (setter) setter.call(el, secret);
-        else el.value = secret;
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        el.dispatchEvent(new Event("change", { bubbles: true }));
-        return { injected: true, reason: null };
+
+        const maskEl = (input) => {
+          if (!doMask || !input || input.tagName !== "INPUT") return;
+          if (String(input.type || "text").toLowerCase() === "password") return;
+          try {
+            input.style.setProperty("-webkit-text-security", "disc", "important");
+            input.style.setProperty("text-security", "disc", "important");
+            input.dataset.tiaraMasked = "1";
+          } catch {
+            // ignore style errors
+          }
+        };
+
+        const setInputVal = (input, val) => {
+          const view = input.ownerDocument?.defaultView || window;
+          const proto = input.tagName === "TEXTAREA"
+            ? view.HTMLTextAreaElement?.prototype
+            : view.HTMLInputElement?.prototype;
+          const setter = proto ? Object.getOwnPropertyDescriptor(proto, "value")?.set : null;
+          if (setter) setter.call(input, val);
+          else input.value = val;
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        };
+
+        let lastEl = el;
+        let splitCount = 1;
+        const isSingleCharBox =
+          el.tagName === "INPUT" && (el.maxLength === 1 || el.getAttribute("maxlength") === "1");
+
+        if (isSingleCharBox && secret.length > 1) {
+          const scope = el.form || el.parentElement?.parentElement || el.parentElement || el.getRootNode?.() || document;
+          const allBoxes = Array.from(scope.querySelectorAll('input:not([type="hidden"]):not([disabled])')).filter(
+            (inp) => inp.maxLength === 1 || inp.getAttribute("maxlength") === "1",
+          );
+          const startIdx = allBoxes.indexOf(el);
+          const boxes = startIdx >= 0 ? allBoxes.slice(startIdx, startIdx + secret.length) : [];
+          if (boxes.length === secret.length) {
+            for (let i = 0; i < secret.length; i += 1) {
+              maskEl(boxes[i]);
+              boxes[i].focus?.();
+              setInputVal(boxes[i], secret[i]);
+              boxes[i].dispatchEvent(new KeyboardEvent("keyup", { key: secret[i], bubbles: true }));
+            }
+            lastEl = boxes[boxes.length - 1];
+            splitCount = secret.length;
+          } else {
+            maskEl(el);
+            el.focus?.();
+            try {
+              const dt = new DataTransfer();
+              dt.setData("text/plain", secret);
+              el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+            } catch {
+              // ignore ClipboardEvent fallback
+            }
+            if (!el.value) setInputVal(el, secret);
+          }
+        } else {
+          maskEl(el);
+          el.focus?.();
+          setInputVal(el, secret);
+        }
+
+        let submitted = false;
+        if (doSubmit) {
+          try {
+            if (lastEl.form?.requestSubmit) {
+              lastEl.form.requestSubmit();
+              submitted = true;
+            } else if (lastEl.form?.submit) {
+              lastEl.form.submit();
+              submitted = true;
+            } else {
+              lastEl.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }));
+              lastEl.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", bubbles: true }));
+              submitted = true;
+            }
+          } catch {
+            submitted = false;
+          }
+        }
+
+        return {
+          injected: true,
+          reason: null,
+          masked: doMask,
+          splitCount,
+          submitted,
+        };
       },
     });
 
@@ -333,6 +494,9 @@ async function handleHostMessage(msg) {
       requestId,
       injected: Boolean(outcome.injected),
       reason: outcome.reason || null,
+      masked: Boolean(outcome.masked),
+      splitCount: Number(outcome.splitCount) || 1,
+      submitted: Boolean(outcome.submitted),
     });
   } catch {
     sendResponse({

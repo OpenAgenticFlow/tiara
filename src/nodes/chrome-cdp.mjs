@@ -1023,22 +1023,144 @@ export class ChromeCdpNode {
    * provided, atomically verifies location.origin inside the page first so a
    * mid-flight redirect can never hijack secret injection.
    */
-  async injectBlindSecret(wsUrl, selector, secret, expectedOrigin = null) {
-    const payloadJson = JSON.stringify({ selector, secret, expectedOrigin });
+  async injectBlindSecret(wsUrl, selector, secret, expectedOrigin = null, opts = {}) {
+    const maskInput = opts?.maskInput !== false;
+    const autoSubmit = Boolean(opts?.autoSubmit);
+    const payloadJson = JSON.stringify({ selector, secret, expectedOrigin, maskInput, autoSubmit });
     const expression = `(() => {
-      const { selector, secret, expectedOrigin } = ${payloadJson};
+      const { selector, secret, expectedOrigin, maskInput, autoSubmit } = ${payloadJson};
       if (expectedOrigin && location.origin !== expectedOrigin) {
         return { injected: false, reason: "DOM_ORIGIN_MISMATCH", selector };
       }
-      const el = document.querySelector(selector);
+
+      const queryDeep = (root, sel, depth = 0, budget = { left: 2000 }) => {
+        if (!root || depth > 4 || budget.left <= 0) return null;
+        try {
+          const direct = root.querySelector(sel);
+          if (direct) return direct;
+        } catch {
+          return null;
+        }
+        const nodes = root.querySelectorAll ? root.querySelectorAll("*") : [];
+        for (const node of nodes) {
+          budget.left -= 1;
+          if (budget.left <= 0) return null;
+          if (node.shadowRoot) {
+            const hit = queryDeep(node.shadowRoot, sel, depth + 1, budget);
+            if (hit) return hit;
+          }
+          if ((node.tagName || "").toUpperCase() === "IFRAME") {
+            try {
+              const doc = node.contentDocument;
+              if (doc) {
+                const frameOrigin = doc.defaultView?.location?.origin || "";
+                if (!expectedOrigin || frameOrigin === expectedOrigin) {
+                  const hit = queryDeep(doc, sel, depth + 1, budget);
+                  if (hit) return hit;
+                }
+              }
+            } catch {
+              // Cross-origin iframe skipped
+            }
+          }
+        }
+        return null;
+      };
+
+      const el = queryDeep(document, selector);
       if (!el) return { injected: false, reason: "SELECTOR_NOT_FOUND", selector };
-      el.focus();
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-      if (setter) setter.call(el, secret);
-      else el.value = secret;
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      el.dispatchEvent(new Event("change", { bubbles: true }));
-      return { injected: true, reason: null, selector };
+
+      const maskEl = (input) => {
+        if (!maskInput || !input || input.tagName !== "INPUT") return;
+        const type = String(input.type || "text").toLowerCase();
+        if (type === "password") return;
+        try {
+          input.style.setProperty("-webkit-text-security", "disc", "important");
+          input.style.setProperty("text-security", "disc", "important");
+          input.dataset.tiaraMasked = "1";
+        } catch {
+          // ignore style errors
+        }
+      };
+
+      const setInputVal = (input, val) => {
+        const view = input.ownerDocument?.defaultView || window;
+        const proto = input.tagName === "TEXTAREA"
+          ? view.HTMLTextAreaElement?.prototype
+          : view.HTMLInputElement?.prototype;
+        const setter = proto ? Object.getOwnPropertyDescriptor(proto, "value")?.set : null;
+        if (setter) setter.call(input, val);
+        else input.value = val;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+
+      let lastEl = el;
+      let splitCount = 1;
+      const isSingleCharBox =
+        el.tagName === "INPUT" && (el.maxLength === 1 || el.getAttribute("maxlength") === "1");
+
+      if (isSingleCharBox && secret.length > 1) {
+        const scope = el.form || el.parentElement?.parentElement || el.parentElement || el.getRootNode?.() || document;
+        const allBoxes = Array.from(scope.querySelectorAll('input:not([type="hidden"]):not([disabled])')).filter(
+          (inp) => inp.maxLength === 1 || inp.getAttribute("maxlength") === "1",
+        );
+        const startIdx = allBoxes.indexOf(el);
+        const boxes = startIdx >= 0 ? allBoxes.slice(startIdx, startIdx + secret.length) : [];
+        if (boxes.length === secret.length) {
+          for (let i = 0; i < secret.length; i += 1) {
+            maskEl(boxes[i]);
+            boxes[i].focus?.();
+            setInputVal(boxes[i], secret[i]);
+            boxes[i].dispatchEvent(new KeyboardEvent("keyup", { key: secret[i], bubbles: true }));
+          }
+          lastEl = boxes[boxes.length - 1];
+          splitCount = secret.length;
+        } else {
+          maskEl(el);
+          el.focus?.();
+          try {
+            const dt = new DataTransfer();
+            dt.setData("text/plain", secret);
+            el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+          } catch {
+            // ClipboardEvent unavailable fallback below
+          }
+          if (!el.value) setInputVal(el, secret);
+        }
+      } else {
+        maskEl(el);
+        el.focus?.();
+        setInputVal(el, secret);
+      }
+
+      let submitted = false;
+      if (autoSubmit) {
+        try {
+          if (lastEl.form?.requestSubmit) {
+            lastEl.form.requestSubmit();
+            submitted = true;
+          } else if (lastEl.form?.submit) {
+            lastEl.form.submit();
+            submitted = true;
+          } else {
+            lastEl.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }));
+            lastEl.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", bubbles: true }));
+            submitted = true;
+          }
+        } catch {
+          submitted = false;
+        }
+      }
+
+      return {
+        injected: true,
+        reason: null,
+        selector,
+        masked: maskInput,
+        splitCount,
+        submitted,
+      };
     })()`;
 
     const res = await this.sendCommand(wsUrl, "Runtime.evaluate", {
@@ -1050,6 +1172,9 @@ export class ChromeCdpNode {
       injected: Boolean(value.injected),
       reason: value.reason || null,
       selector,
+      masked: Boolean(value.masked),
+      splitCount: Number(value.splitCount) || 1,
+      submitted: Boolean(value.submitted),
     };
   }
 

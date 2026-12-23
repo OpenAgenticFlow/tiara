@@ -385,6 +385,7 @@ export function createTiaraServer({
   requireE2e = false,
   requireDeviceSignature = false,
   enforceSignedCritical = false,
+  trustProxyHeaders = false,
   sessionStorePath = null,
   deviceStorePath = null,
 } = {}) {
@@ -421,6 +422,7 @@ export function createTiaraServer({
   const activeFrameStreams = new Set();
   const MAX_FRAME_STREAMS = 16;
   const failedPairAttempts = new Map();
+  const MAX_FAILED_PAIR_KEYS = 4096;
   const oneTimePairingCodes = new Map();
   const MAX_ONE_TIME_CODES = 64;
 
@@ -484,6 +486,7 @@ export function createTiaraServer({
         selector: args.selector,
         tabUrl: args.tabUrl || args.tab_url,
         serviceHint: args.serviceHint || args.service_hint,
+        autoSubmit: Boolean(args.autoSubmit ?? args.auto_submit),
         timeoutSec: args.timeoutSec || args.timeout_sec,
       });
     } else if (name === "tiara_request_blind_fill") {
@@ -494,6 +497,7 @@ export function createTiaraServer({
         selector: args.selector,
         tabUrl: args.tabUrl || args.tab_url,
         requireApproval: args.requireApproval ?? args.require_approval,
+        autoSubmit: Boolean(args.autoSubmit ?? args.auto_submit),
         timeoutSec: args.timeoutSec || args.timeout_sec,
       });
     } else if (name === "tiara_request_blind_totp") {
@@ -504,6 +508,7 @@ export function createTiaraServer({
         selector: args.selector,
         tabUrl: args.tabUrl || args.tab_url,
         requireApproval: args.requireApproval ?? args.require_approval,
+        autoSubmit: Boolean(args.autoSubmit ?? args.auto_submit),
         timeoutSec: args.timeoutSec || args.timeout_sec,
       });
     } else if (name === "tiara_request_approval") {
@@ -574,9 +579,10 @@ export function createTiaraServer({
     const remote = String(req.socket?.remoteAddress || "local");
     const isLoopbackRemote =
       remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1";
-    if (isLoopbackRemote) {
+    if (isLoopbackRemote && trustProxyHeaders === "cloudflare") {
       const cfIp = String(req.headers["cf-connecting-ip"] || "").trim();
       if (cfIp) return `proxy:${cfIp}`;
+    } else if (isLoopbackRemote && trustProxyHeaders === "tailscale") {
       const xff = String(req.headers["x-forwarded-for"] || "")
         .split(",")[0]
         .trim();
@@ -601,6 +607,15 @@ export function createTiaraServer({
     const now = Date.now();
     const rec = failedPairAttempts.get(key);
     if (!rec || now > rec.resetAt) {
+      if (!rec && failedPairAttempts.size >= MAX_FAILED_PAIR_KEYS) {
+        for (const [k, entry] of failedPairAttempts.entries()) {
+          if (now > entry.resetAt) failedPairAttempts.delete(k);
+        }
+        if (failedPairAttempts.size >= MAX_FAILED_PAIR_KEYS) {
+          const oldest = failedPairAttempts.keys().next().value;
+          if (oldest !== undefined) failedPairAttempts.delete(oldest);
+        }
+      }
       failedPairAttempts.set(key, { count: 1, resetAt: now + PAIR_RATE_WINDOW_MS });
     } else {
       rec.count += 1;
@@ -741,27 +756,13 @@ export function createTiaraServer({
       if (req.method === "GET" && pathname === "/") {
         const pairParam = url.searchParams.get("pair");
         if (pairParam !== null) {
-          if (isRateLimited(req)) {
-            applySecurityHeaders(res);
-            res.writeHead(429, { "Content-Type": "text/html; charset=utf-8" });
-            res.end(renderPairingLockHtml("Too many failed pairing attempts. Try again in 60s."));
-            return;
-          }
-          if (!isTokenValid(pairParam, token)) {
-            recordFailedPair(req);
-            applySecurityHeaders(res);
-            res.writeHead(401, { "Content-Type": "text/html; charset=utf-8" });
-            res.end(renderPairingLockHtml("Invalid or expired pairing token."));
-            return;
-          }
-          clearFailedPair(req);
-          const sessionToken = mintSessionToken();
           applySecurityHeaders(res);
-          res.writeHead(302, {
-            Location: "/",
-            "Set-Cookie": buildSessionCookie(sessionToken, req),
-          });
-          res.end();
+          res.writeHead(410, { "Content-Type": "text/html; charset=utf-8" });
+          res.end(
+            renderPairingLockHtml(
+              "Query-string ?pair= authentication is retired for security. Use a one-time /#pair=&lt;code&gt; link or paste your pairing code below.",
+            ),
+          );
           return;
         }
 
@@ -1135,6 +1136,7 @@ export function createTiaraServer({
               selector: body.selector,
               tabUrl: body.tabUrl || body.tab_url,
               serviceHint: body.serviceHint || body.service_hint,
+              autoSubmit: Boolean(body.autoSubmit ?? body.auto_submit),
               timeoutSec: body.timeoutSec || body.timeout_sec,
             });
           } else if (body.kind === "blind_fill") {
@@ -1145,6 +1147,7 @@ export function createTiaraServer({
               selector: body.selector,
               tabUrl: body.tabUrl || body.tab_url,
               requireApproval: body.requireApproval ?? body.require_approval,
+              autoSubmit: Boolean(body.autoSubmit ?? body.auto_submit),
               timeoutSec: body.timeoutSec || body.timeout_sec,
             });
           } else if (body.kind === "blind_totp") {
@@ -1155,6 +1158,7 @@ export function createTiaraServer({
               selector: body.selector,
               tabUrl: body.tabUrl || body.tab_url,
               requireApproval: body.requireApproval ?? body.require_approval,
+              autoSubmit: Boolean(body.autoSubmit ?? body.auto_submit),
               timeoutSec: body.timeoutSec || body.timeout_sec,
             });
           } else if (body.kind === "approval") {

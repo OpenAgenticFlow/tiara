@@ -245,6 +245,12 @@ export async function bootHub({
     requireE2e: resolvedRequireE2e,
     requireDeviceSignature,
     enforceSignedCritical,
+    trustProxyHeaders:
+      tunnel === "cloudflare" || tunnel === "cloudflare-named"
+        ? "cloudflare"
+        : tunnel === "tailscale"
+        ? "tailscale"
+        : false,
     sessionStorePath,
     deviceStorePath,
   });
@@ -1316,7 +1322,8 @@ async function cmdSetup(opts) {
     log: console.log,
   });
 
-  const onboardingUrl = `${hub.localBaseUrl}/?pair=${hub.token}#onboarding`;
+  const onboardingCode = hub.tiaraServer.mintOneTimePairingCode();
+  const onboardingUrl = `${hub.localBaseUrl}/#pair=${onboardingCode}&onboarding`;
   if (!opts["no-open"]) {
     try {
       openInDefaultBrowser(onboardingUrl);

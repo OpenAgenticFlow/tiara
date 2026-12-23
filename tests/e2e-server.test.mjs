@@ -82,16 +82,27 @@ test("E2E server enforces auth, blind OTP isolation (zero SSE/state leak), takeo
     });
     assert.equal(unauthOtp.status, 401);
 
-    // 2. Pairing link mints a rotatable session cookie (distinct from pairing token) with SameSite=Lax
-    const pairRes = await fetch(`${baseUrl}/?pair=test-pair-secret-token`, {
+    // 2. Legacy GET /?pair=<master-token> is retired (HTTP 410, no cookie)
+    const retiredQueryPairRes = await fetch(`${baseUrl}/?pair=test-pair-secret-token`, {
       redirect: "manual",
     });
-    assert.equal(pairRes.status, 302);
+    assert.equal(retiredQueryPairRes.status, 410);
+    assert.equal(retiredQueryPairRes.headers.get("set-cookie"), null);
+
+    // 2a. One-time fragment pairing code exchanges cleanly for a rotatable HttpOnly SameSite=Strict session cookie
+    const oneTimeCode = serverObj.mintOneTimePairingCode();
+    const pairRes = await fetch(`${baseUrl}/auth/pair`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: oneTimeCode }),
+    });
+    assert.equal(pairRes.status, 200);
     const setCookie = pairRes.headers.get("set-cookie") || "";
     const cookieMatch = setCookie.match(/tiara_session=([^;]+)/);
     assert.ok(cookieMatch, "Expected tiara_session cookie");
     const mintedSession = decodeURIComponent(cookieMatch[1]);
     assert.notEqual(mintedSession, "test-pair-secret-token", "Session cookie must be distinct from pairing token");
+    assert.notEqual(mintedSession, oneTimeCode, "Session cookie must be distinct from one-time code");
     assert.equal(setCookie.includes("HttpOnly"), true);
     assert.equal(setCookie.includes("SameSite=Strict"), true);
     assert.equal(setCookie.includes("Secure"), false, "Plain HTTP loopback should not set Secure flag");

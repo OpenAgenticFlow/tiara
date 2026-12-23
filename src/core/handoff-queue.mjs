@@ -32,6 +32,19 @@ const TERMINAL_STATUSES = new Set([
   "FAILED",
 ]);
 
+function normalizeOptionalOrigin(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return "";
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.origin;
+    }
+    return "";
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Layer 2 (tiara-core): Concurrent multi-agent Handoff Queue powering the
  * Human Handoff Protocol (HHP v1.0) across MCP stdio and HTTP callers.
@@ -139,7 +152,10 @@ export class HandoffQueue extends EventTarget {
           ticket.viewport = await this.#chromeCdpNode.captureScreenshot(ticket.tabWsUrl, { quality });
           ticket.updatedAt = new Date().toISOString();
         } else if (ticket.extensionTabId && this.#extensionBridge?.isConnected()) {
-          ticket.viewport = await this.#extensionBridge.captureScreenshot(ticket.extensionTabId, { quality });
+          ticket.viewport = await this.#extensionBridge.captureScreenshot(ticket.extensionTabId, {
+            quality,
+            expectedOrigin: ticket.origin || null,
+          });
           ticket.updatedAt = new Date().toISOString();
         }
       } catch {
@@ -172,6 +188,7 @@ export class HandoffQueue extends EventTarget {
     selector,
     tabUrl = null,
     serviceHint = "",
+    autoSubmit = false,
     timeoutSec = 120,
   } = {}) {
     const normalizedOrigin = normalizeOrigin(origin);
@@ -203,6 +220,7 @@ export class HandoffQueue extends EventTarget {
       origin: normalizedOrigin,
       selector: selector.trim(),
       serviceHint: String(serviceHint || ""),
+      autoSubmit: Boolean(autoSubmit),
       tabWsUrl: tab?.wsUrl || null,
       extensionTabId: tab?.extensionTabId ?? null,
       transport: tab?.transport || "simulator",
@@ -252,6 +270,7 @@ export class HandoffQueue extends EventTarget {
             sel,
             code,
             orig,
+            { maskInput: true, autoSubmit: Boolean(ticket.autoSubmit) },
           );
           if (!res.injected) {
             throw new SecurityInvariantError(
@@ -265,6 +284,7 @@ export class HandoffQueue extends EventTarget {
             sel,
             code,
             orig,
+            { maskInput: true, autoSubmit: Boolean(ticket.autoSubmit) },
           );
           if (!res.injected) {
             throw new SecurityInvariantError(
@@ -341,6 +361,7 @@ export class HandoffQueue extends EventTarget {
     selector,
     tabUrl = null,
     requireApproval = true,
+    autoSubmit = false,
     timeoutSec = 120,
   } = {}) {
     const normalizedOrigin = normalizeOrigin(origin);
@@ -396,6 +417,7 @@ export class HandoffQueue extends EventTarget {
       origin: normalizedOrigin,
       vaultRef: vaultRef.trim(),
       selector: selector.trim(),
+      autoSubmit: Boolean(autoSubmit),
       tabWsUrl: tab?.wsUrl || null,
       extensionTabId: tab?.extensionTabId ?? null,
       transport: tab?.transport || "simulator",
@@ -522,6 +544,7 @@ export class HandoffQueue extends EventTarget {
               ticket.selector,
               secret,
               normalizedOrigin,
+              { maskInput: true, autoSubmit: Boolean(ticket.autoSubmit) },
             );
             if (!res.injected) {
               throw new SecurityInvariantError(
@@ -535,6 +558,7 @@ export class HandoffQueue extends EventTarget {
               ticket.selector,
               secret,
               normalizedOrigin,
+              { maskInput: true, autoSubmit: Boolean(ticket.autoSubmit) },
             );
             if (!res.injected) {
               throw new SecurityInvariantError(
@@ -655,6 +679,7 @@ export class HandoffQueue extends EventTarget {
     selector,
     tabUrl = null,
     requireApproval = undefined,
+    autoSubmit = false,
     timeoutSec = 60,
   } = {}) {
     const normalizedOrigin = normalizeOrigin(origin);
@@ -713,6 +738,7 @@ export class HandoffQueue extends EventTarget {
       origin: normalizedOrigin,
       vaultRef: vaultRef.trim(),
       selector: selector.trim(),
+      autoSubmit: Boolean(autoSubmit),
       tabWsUrl: tab?.wsUrl || null,
       extensionTabId: tab?.extensionTabId ?? null,
       transport: tab?.transport || "simulator",
@@ -825,6 +851,7 @@ export class HandoffQueue extends EventTarget {
               ticket.selector,
               liveCode,
               normalizedOrigin,
+              { maskInput: true, autoSubmit: Boolean(ticket.autoSubmit) },
             );
             if (!res.injected) {
               throw new SecurityInvariantError(
@@ -838,6 +865,7 @@ export class HandoffQueue extends EventTarget {
               ticket.selector,
               liveCode,
               normalizedOrigin,
+              { maskInput: true, autoSubmit: Boolean(ticket.autoSubmit) },
             );
             if (!res.injected) {
               throw new SecurityInvariantError(
@@ -1342,7 +1370,8 @@ export class HandoffQueue extends EventTarget {
       updatedAt: new Date().toISOString(),
       finishedAt: null,
       expiresAt: Date.now() + ttlMs,
-      origin: tab?.url || String(tabUrl || ""),
+      origin: normalizeOptionalOrigin(tab?.url || tabUrl),
+      tabUrl: tab?.url || String(tabUrl || ""),
       tabWsUrl: tab?.wsUrl || null,
       extensionTabId: tab?.extensionTabId ?? null,
       transport: tab?.transport || "simulator",
@@ -2058,7 +2087,10 @@ export class HandoffQueue extends EventTarget {
       }
     } else if (ticket.extensionTabId && this.#extensionBridge?.isConnected()) {
       try {
-        sanitizedSummary = await this.#extensionBridge.readSanitizedSummary(ticket.extensionTabId);
+        sanitizedSummary = await this.#extensionBridge.readSanitizedSummary(
+          ticket.extensionTabId,
+          ticket.origin || null,
+        );
       } catch {
         sanitizedSummary = sanitizeScreenOutput(
           `Human handed back control after ${ticket.actionsPerformed} action(s).`,
@@ -2206,7 +2238,9 @@ export class HandoffQueue extends EventTarget {
       }
     } else if (ticket.extensionTabId && this.#extensionBridge?.isConnected()) {
       try {
-        return await this.#extensionBridge.captureScreenshot(ticket.extensionTabId);
+        return await this.#extensionBridge.captureScreenshot(ticket.extensionTabId, {
+          expectedOrigin: ticket.origin || null,
+        });
       } catch {
         // Fallback smoothly to annotated SVG viewport
       }

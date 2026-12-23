@@ -974,10 +974,23 @@ npx -y opentiara doctor</pre>
       const method = String(opts.method || "GET").toUpperCase();
       const headers = { "Content-Type": "application/json", "X-Tiara-Csrf": "1", ...(opts.headers || {}) };
       let body = opts.body;
-      if (
+      if (method !== "GET" && method !== "HEAD" && state.e2e?.requireE2e) {
+        if (!state.e2e?.pub || !window.crypto?.subtle) {
+          throw new Error("E2E encryption is required by this Hub, but WebCrypto is unavailable in this browser context.");
+        }
+        const parsedUrl = new URL(url, window.location.origin);
+        const payloadObj =
+          typeof body === "string" && body.trim().length > 0
+            ? JSON.parse(body)
+            : body && typeof body === "object"
+            ? body
+            : {};
+        const env = await encryptE2eEnvelope(method, parsedUrl.pathname, payloadObj);
+        body = JSON.stringify(env);
+        headers["Content-Type"] = "application/vnd.tiara.e2e+json";
+      } else if (
         method !== "GET" &&
         method !== "HEAD" &&
-        state.e2e?.requireE2e &&
         state.e2e?.pub &&
         window.crypto?.subtle &&
         typeof body === "string"
@@ -988,7 +1001,7 @@ npx -y opentiara doctor</pre>
           body = JSON.stringify(env);
           headers["Content-Type"] = "application/vnd.tiara.e2e+json";
         } catch {
-          // Fall back to standard JSON if encryption setup fails
+          // Optional best-effort encryption when requireE2e is false
         }
       }
       const res = await fetch(url, { ...opts, method, headers, body });
