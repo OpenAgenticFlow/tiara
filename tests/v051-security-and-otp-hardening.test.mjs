@@ -400,14 +400,32 @@ test("#96: Real Headless Chrome verifies OTP pixel masking, 6-box split fill, Sh
       await new Promise((r) => setTimeout(r, 150));
     }
     assert.ok(tab, "Headless Chrome page tab did not start in time");
-    await new Promise((r) => setTimeout(r, 200));
+
+    // Wait until DOM & inline script finish loading on slower Linux CI runners
+    let ready = false;
+    for (let i = 0; i < 40; i += 1) {
+      try {
+        const rd = await cdpNode.sendCommand(tab.wsUrl, "Runtime.evaluate", {
+          expression: `Boolean(document.querySelector("#otp-single") && document.querySelector("#shadow-host")?.shadowRoot?.querySelector("#shadow-otp"))`,
+          returnByValue: true,
+        });
+        if (rd?.result?.value === true) {
+          ready = true;
+          break;
+        }
+      } catch {
+        // retry while tab finishes initial navigation
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.equal(ready, true, "Test fixture DOM did not become ready in Headless Chrome");
 
     // 1. Single <input type="text"> OTP -> masked with -webkit-text-security: disc + autoSubmit fires
     const r1 = await cdpNode.injectBlindSecret(tab.wsUrl, "#otp-single", "123456", siteOrigin, {
       maskInput: true,
       autoSubmit: true,
     });
-    assert.equal(r1.injected, true);
+    assert.equal(r1.injected, true, `injectBlindSecret failed: ${r1.reason}`);
     assert.equal(r1.masked, true);
     assert.equal(r1.submitted, true);
     const check1 = await cdpNode.sendCommand(tab.wsUrl, "Runtime.evaluate", {
