@@ -1,6 +1,6 @@
 {
   "name": "opentiara",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "mcpName": "io.github.openkeep/opentiara",
   "description": "Open-source Human Sidecar (MCP) for Computer-Use and Coding Agents — Zero-Knowledge Blind SMS OTP, 5-second Mobile Live Takeover, and hardcoded PAUSED_FOR_HUMAN.",
   "type": "module",
