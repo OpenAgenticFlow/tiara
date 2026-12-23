@@ -454,13 +454,24 @@ test("#96: Real Headless Chrome verifies OTP pixel masking, 6-box split fill, Sh
     cdpNode.close();
     if (proc.exitCode === null) {
       await new Promise((resolve) => {
-        proc.once("exit", resolve);
+        const timer = setTimeout(() => {
+          try { proc.kill("SIGKILL"); } catch {}
+          resolve();
+        }, 2500);
+        timer.unref?.();
+        proc.once("exit", () => {
+          clearTimeout(timer);
+          resolve();
+        });
         proc.kill("SIGTERM");
-        setTimeout(resolve, 1500).unref?.();
       });
     }
     site.closeAllConnections?.();
     await new Promise((resolve) => site.close(resolve));
-    fs.rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    try {
+      fs.rmSync(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
+    } catch {
+      // Ignore delayed Chrome helper file flush in ephemeral temp dir
+    }
   }
 });
