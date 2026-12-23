@@ -30,9 +30,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/opentiara-launch-motion.gif" alt="OpenTiara Real-Time Agent Firewall & Pocket Inbox: blocks exfiltration in <0.1ms and routes irreversible actions to Hardware ECDSA P-256 phone approvals with 0 B to LLM" width="760"><br>
-  <sub><strong>Real-Time Agent Firewall + Pocket Inbox</strong> — <code>&lt;0.1ms</code> Exfiltration Cut · <code>SKILL.md:line</code> Attribution · Hardware P-256 · <code>0 B</code> to LLM</sub><br>
-  <em>Watch: <a href="docs/assets/opentiara-demo-15s.mp4"><strong>15s Studio Launch Cut (1080p)</strong></a> · <a href="docs/assets/opentiara-demo-9x16.mp4">12s Mobile Cut (9:16)</a> · <a href="docs/assets/opentiara-hero-banner.png">2K Hero</a> (<a href="docs/LAUNCH_DEMO.md">15s viral demo script</a>)</em>
+  <img src="docs/assets/opentiara-concept-hero.png" alt="OpenTiara — Little Snitch for Claude Code, OpenClaw & MCP: blocks .env, ~/.ssh, AWS & Keychain exfiltration in <0.1ms with SKILL.md:line attribution, 0-byte Blind Vault & Hardware P-256 phone approvals" width="100%"><br>
+  <sub><strong>Little Snitch for AI Agents</strong> — <code>&lt;0.1ms</code> Exfiltration Firewall · <code>SKILL.md:line</code> Attribution · <code>0 B</code> Blind Vault · Hardware P-256</sub>
 </p>
 
 ---
