@@ -310,12 +310,12 @@ function renderPairingLockHtml(errorMessage = "") {
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
       <img src="/assets/opentiara-icon.png" alt="OpenTiara" width="40" height="40" style="border-radius:11px;border:1px solid #E2DDD3;" />
       <div>
-        <h1 style="margin:0;font-size:18px;font-weight:700;letter-spacing:-0.02em;">OpenTiara · Pocket Inbox</h1>
-        <p style="margin:2px 0 0;font-size:11.5px;color:#6B665D;font-family:ui-monospace,Menlo,monospace;">Human Sidecar (MCP) · HHP v1.0</p>
+        <h1 style="margin:0;font-size:18px;font-weight:700;letter-spacing:-0.02em;">OpenTiara · Desktop Console</h1>
+        <p style="margin:2px 0 0;font-size:11.5px;color:#6B665D;font-family:ui-monospace,Menlo,monospace;">AI Agent Firewall &amp; Action Approval · HHP v1.0</p>
       </div>
     </div>
-    <p style="font-size:14px;line-height:1.5;color:#57534E;margin:0 0 14px;">
-      AI handles 90%. Your phone handles the last 10%. Scan the terminal QR code or paste the pairing token from <code>opentiara start</code>.
+    <p style="font-size:14px;line-height:1.5;color:#57534E;margin:0 0 12px;">
+      On this Mac? Run <code style="background:#FAF8F4;border:1px solid #E2DDD3;padding:2px 6px;border-radius:6px;color:#151513;">npx -y opentiara open</code> in Terminal to sign in automatically in 1 click (no token copy-paste or mobile app required).
     </p>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;">
       <span style="font-family:ui-monospace,Menlo,monospace;font-size:10.5px;font-weight:700;padding:4px 9px;border-radius:999px;background:#ECFDF3;color:#15803D;border:1px solid #BBF7D0;">0 B to LLM</span>
@@ -440,6 +440,60 @@ export function createTiaraServer({
   const MAX_FAILED_PAIR_KEYS = 4096;
   const oneTimePairingCodes = new Map();
   const MAX_ONE_TIME_CODES = 64;
+  const localBootstrapCodes = new Map();
+  const MAX_LOCAL_BOOTSTRAP_CODES = 32;
+  const LOCAL_BOOTSTRAP_TTL_MS = 60 * 1000;
+
+  function isStrictlyLoopbackRequest(req) {
+    const rawAddr = String(req?.socket?.remoteAddress || "").trim();
+    const isLoopbackAddr =
+      rawAddr === "127.0.0.1" || rawAddr === "::1" || rawAddr === "::ffff:127.0.0.1";
+    if (!isLoopbackAddr) return false;
+    const h = req?.headers || {};
+    if (
+      h["x-forwarded-for"] ||
+      h["forwarded"] ||
+      h["cf-connecting-ip"] ||
+      h["tailscale-user-login"] ||
+      h["x-real-ip"]
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  function mintLocalBootstrapUrl({ ticketId = null, view = null } = {}) {
+    const now = Date.now();
+    for (const [k, entry] of localBootstrapCodes.entries()) {
+      if (entry.expiresAt <= now) localBootstrapCodes.delete(k);
+    }
+    if (localBootstrapCodes.size >= MAX_LOCAL_BOOTSTRAP_CODES) {
+      const oldest = localBootstrapCodes.keys().next().value;
+      if (oldest) localBootstrapCodes.delete(oldest);
+    }
+    const code = crypto.randomBytes(32).toString("hex");
+    let targetHash = "";
+    if (ticketId && typeof ticketId === "string" && ticketId.trim()) {
+      targetHash = `#ticket=${encodeURIComponent(ticketId.trim())}`;
+    } else if (view === "firewall") {
+      targetHash = "#firewall";
+    } else if (view === "studio") {
+      targetHash = "#studio";
+    }
+    localBootstrapCodes.set(code, {
+      createdAt: now,
+      expiresAt: now + LOCAL_BOOTSTRAP_TTL_MS,
+      targetHash,
+    });
+    const addr = server.address();
+    const boundPort = addr && typeof addr === "object" ? addr.port : port;
+    return {
+      code,
+      url: `http://127.0.0.1:${boundPort}/auth/local?code=${code}`,
+      targetHash,
+      expiresInSec: Math.round(LOCAL_BOOTSTRAP_TTL_MS / 1000),
+    };
+  }
 
   function mintOneTimePairingCode({ ttlMs = 5 * 60 * 1000 } = {}) {
     const code = crypto.randomBytes(18).toString("base64url");
@@ -713,6 +767,61 @@ export function createTiaraServer({
           },
           { "Content-Type": "application/manifest+json; charset=utf-8" },
         );
+      }
+
+      if (req.method === "GET" && pathname === "/auth/local") {
+        if (!isStrictlyLoopbackRequest(req)) {
+          return sendJson(res, 403, {
+            error: "Local 1-click auto-login is restricted to direct loopback connections.",
+            code: "LOOPBACK_REQUIRED",
+          });
+        }
+        const code = String(url.searchParams.get("code") || "").trim();
+        const now = Date.now();
+        for (const [k, entry] of localBootstrapCodes.entries()) {
+          if (entry.expiresAt <= now) localBootstrapCodes.delete(k);
+        }
+        const entry = code ? localBootstrapCodes.get(code) : null;
+        if (!entry || entry.expiresAt <= now) {
+          if (code) localBootstrapCodes.delete(code);
+          return sendJson(res, 401, {
+            error: "Invalid or expired local auto-login code. Run `npx -y opentiara open` again.",
+            code: "INVALID_LOCAL_CODE",
+          });
+        }
+        localBootstrapCodes.delete(code);
+        const sessionToken = mintSessionToken();
+        applySecurityHeaders(res);
+        res.writeHead(302, {
+          Location: `/${entry.targetHash || ""}`,
+          "Set-Cookie": buildSessionCookie(sessionToken, req),
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+        });
+        res.end();
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/auth/local-link") {
+        if (!isStrictlyLoopbackRequest(req)) {
+          return sendJson(res, 403, {
+            error: "Local auto-login link minting is restricted to loopback.",
+            code: "LOOPBACK_REQUIRED",
+          });
+        }
+        if (!isBearerAuthorized(req)) {
+          return sendJson(res, 401, { error: "Unauthorized" });
+        }
+        const body = await readJsonBody(req);
+        const minted = mintLocalBootstrapUrl({
+          ticketId: typeof body?.ticketId === "string" ? body.ticketId : null,
+          view: typeof body?.view === "string" ? body.view : null,
+        });
+        return sendJson(res, 200, {
+          ok: true,
+          url: minted.url,
+          expiresInSec: minted.expiresInSec,
+        });
       }
 
       if (req.method === "POST" && pathname === "/auth/pair") {
@@ -1732,6 +1841,7 @@ export function createTiaraServer({
     handoffQueue: activeHandoffQueue,
     e2ePublicInfo: e2eKeypair.publicInfo(),
     mintOneTimePairingCode,
+    mintLocalBootstrapUrl,
     sessionCount() {
       return sessionStore.size();
     },

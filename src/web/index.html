@@ -502,8 +502,8 @@
     <div class="brand">
       <img src="/assets/opentiara-icon.png" alt="OpenTiara" />
       <div>
-        <div class="brand-title">OpenTiara<span class="brand-suffix"> · Pocket Inbox</span></div>
-        <div class="brand-sub">Human Sidecar (MCP) · 0 B to LLM · HHP v1.0</div>
+        <div class="brand-title">OpenTiara<span class="brand-suffix"> · Desktop Console</span></div>
+        <div class="brand-sub">AI Agent Firewall &amp; Action Approval · Pocket Inbox Optional · HHP v1.0</div>
       </div>
     </div>
 
@@ -536,7 +536,7 @@
       <div class="narrative-copy">
         <span class="pill emerald" id="narrativeBadge">READY</span>
         <div class="narrative-text" id="narrativeText">
-          <strong>AI handles 90%. Your phone handles the last 10%.</strong> Launch any CUJ below or connect Claude Code via <code>opentiara mcp</code>.
+          <strong>Desktop-First AI Agent Firewall &amp; Approval Gate.</strong> Review, approve, or allowlist AI actions right on your Mac — no mobile app required.
         </div>
       </div>
       <div class="split-meter">
@@ -2752,12 +2752,24 @@ npx -y opentiara doctor</pre>
         }
       });
     }
-    if (window.location.hash === "#onboarding") {
-      showOnboardingCard();
+    function applyRouteHash() {
+      const h = String(window.location.hash || "");
+      if (h === "#onboarding") {
+        showOnboardingCard();
+      } else if (h === "#firewall") {
+        switchView("live");
+        setTimeout(() => {
+          $("firewallFeedList")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 120);
+      } else if (h === "#studio") {
+        switchView("studio");
+      }
     }
 
+    applyRouteHash();
+
     window.addEventListener("hashchange", () => {
-      if (window.location.hash === "#onboarding") showOnboardingCard();
+      applyRouteHash();
       state.lastScrolledTicketId = null;
       const hashTicketId = getHashTicketId();
       if (hashTicketId && !state.handoffs.has(hashTicketId)) {
