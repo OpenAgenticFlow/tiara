@@ -356,6 +356,10 @@ export function parsePolicyObject(raw) {
     : "off";
   const anchorIntervalRaw = Number(rawAnchor?.interval_sec ?? rawAnchor?.intervalSec ?? 300);
 
+  const rawFirewall = raw.firewall || null;
+  const fwModeRaw = String(rawFirewall?.mode || "smart").trim().toLowerCase();
+  const fwMode = ["smart", "strict", "audit"].includes(fwModeRaw) ? fwModeRaw : "smart";
+
   return {
     preset: presetName || null,
     blocked_origins: normalizeStringList(raw.blocked_origins || raw.blockedOrigins),
@@ -385,6 +389,31 @@ export function parsePolicyObject(raw) {
       interval_sec: Number.isFinite(anchorIntervalRaw) && anchorIntervalRaw >= 10 ? anchorIntervalRaw : 300,
       file_path: rawAnchor?.file_path || rawAnchor?.filePath || null,
       webhook_url: rawAnchor?.webhook_url || rawAnchor?.webhookUrl || null,
+    },
+    firewall: {
+      enabled: rawFirewall?.enabled !== undefined ? Boolean(rawFirewall.enabled) : true,
+      mode: fwMode,
+      allowlist_paths: normalizeStringList(
+        rawFirewall?.allowlist_paths || rawFirewall?.allowlistPaths,
+      ),
+      allowlist_domains: normalizeStringList(
+        rawFirewall?.allowlist_domains || rawFirewall?.allowlistDomains,
+      ),
+      allowlist_tools: normalizeStringList(
+        rawFirewall?.allowlist_tools || rawFirewall?.allowlistTools,
+      ),
+      notify_desktop:
+        rawFirewall?.notify_desktop !== undefined
+          ? Boolean(rawFirewall.notify_desktop)
+          : rawFirewall?.notifyDesktop !== undefined
+          ? Boolean(rawFirewall.notifyDesktop)
+          : true,
+      notify_phone:
+        rawFirewall?.notify_phone !== undefined
+          ? Boolean(rawFirewall.notify_phone)
+          : rawFirewall?.notifyPhone !== undefined
+          ? Boolean(rawFirewall.notifyPhone)
+          : true,
     },
   };
 }
