@@ -17,6 +17,7 @@ import { buildExecutionReceipt, listExecutionReceipts } from "./receipt.mjs";
 import { SpendingLedger } from "./spending-ledger.mjs";
 import { generateApprovalNonce } from "../crypto/device-signing.mjs";
 import { resolveTotpCode } from "../crypto/totp.mjs";
+import { validateElicitationFormContent } from "../mcp/elicitation.mjs";
 import {
   PAUSE_STATE,
   SecurityInvariantError,
@@ -1483,7 +1484,7 @@ export class HandoffQueue extends EventTarget {
     };
   }
 
-  async approve(ticketId, { note = "", attestation = null } = {}) {
+  async approve(ticketId, { note = "", attestation = null, elicitationContent = null } = {}) {
     const ticket = this.#tickets.get(ticketId);
     const ctrl = this.#controllers.get(ticketId);
     if (!ticket || !ctrl || ticket.status !== PAUSE_STATE) {
@@ -1506,6 +1507,17 @@ export class HandoffQueue extends EventTarget {
       );
     }
 
+    let validatedElicitationContent = null;
+    if (
+      ticket.boundParams?.elicitationMode === "form" &&
+      ticket.boundParams?.requestedSchema
+    ) {
+      validatedElicitationContent = validateElicitationFormContent(
+        ticket.boundParams.requestedSchema,
+        elicitationContent || {},
+      );
+    }
+
     if ((ticket.kind === "blind_fill" || ticket.kind === "blind_totp") && typeof ctrl.onApproveFill === "function") {
       await ctrl.onApproveFill({ note, attestation });
       return this.getTicket(ticketId);
@@ -1518,6 +1530,9 @@ export class HandoffQueue extends EventTarget {
     ticket.decision = "approved";
     ticket.note = String(note || "");
     ticket.approvalAttestation = attestation || null;
+    if (validatedElicitationContent) {
+      ticket.elicitationContent = validatedElicitationContent;
+    }
     ticket.approvedAt = approvedIso;
     ticket.signedBy = attestation?.deviceLabel || "paired-phone";
     ticket.finishedAt = approvedIso;
@@ -1547,6 +1562,7 @@ export class HandoffQueue extends EventTarget {
       approvalDigest: ticket.approvalDigest || null,
       signedBy: attestation?.verified ? `device:${attestation.keyId}` : "pocket_tap",
       approvalAttestation: ticket.approvalAttestation,
+      ...(validatedElicitationContent ? { elicitationContent: validatedElicitationContent } : {}),
       note: ticket.note,
     });
     ctrl.resolveWait = null;

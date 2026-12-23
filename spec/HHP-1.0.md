@@ -145,3 +145,17 @@ When an untrusted agent requires browser access alongside OpenTiara, it **SHOULD
 ```bash
 npm run conformance
 ```
+
+---
+
+## 9. MCP Elicitation Interoperability (URL & Form Mode)
+
+OpenTiara bridges official **MCP Elicitation (`elicitation/create`)** requests bidirectionally with HHP v1.0 so human confirmations work even when the operator is away from their desktop:
+
+1. **Upstream MCP Server → `opentiara proxy` → Phone (`PAUSED_FOR_HUMAN` / `LIVE_TAKEOVER`):**
+   - In `auto` (default) or `always` mode (`--bridge-elicitation`), `opentiara proxy` augments `initialize` `capabilities.elicitation` (`{ form: {}, url: {} }`) for missing modes and routes upstream `elicitation/create` requests to the paired mobile Pocket Inbox.
+   - **URL Mode** (`mode: "url"`): Validates strictly `https://` or loopback `http://` without embedded userinfo, enforces `policy.blocked_origins`, and emits `notifications/elicitation/complete` upon acceptance.
+   - **Form Mode** (`mode: "form"`): Enforces flat primitive JSON Schemas (`string`, `number`, `integer`, `boolean`) and **MUST** reject any schema field requesting credentials or secrets (`password`, `otp`, `totp`, `pin`, `cvv`, `token`, `secret`, `api_key`, etc.) with JSON-RPC `-32003` (`TIARA_ELICITATION_SECRET_BLOCKED`) — preserving Invariant #1 (**0 B to LLMs**).
+   - Outcomes map deterministically: `approved` / `handed_back` → `accept`, `rejected` → `decline`, `expired` / `killed` → `cancel`.
+2. **OpenTiara MCP Server → Desktop Client URL Elicitation (`--elicitation-interop`):**
+   - When an MCP client advertises `capabilities.elicitation.url`, OpenTiara may emit a best-effort URL Mode `elicitation/create` pointing strictly to `/#ticket=<ticketId>` (never including pairing tokens) alongside mobile push, and sends `notifications/elicitation/complete` as soon as the phone resolves the ticket.

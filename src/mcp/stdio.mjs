@@ -7,6 +7,10 @@
  */
 
 import { StringDecoder } from "node:string_decoder";
+import {
+  buildElicitationCompleteNotification,
+  buildUrlElicitationRequest,
+} from "./elicitation.mjs";
 
 const MAX_STDIO_LINE_BYTES = 1024 * 1024;
 
@@ -198,7 +202,7 @@ export const MCP_TOOLS = Object.freeze([
 
 export async function handleMcpJsonRpc(
   msg,
-  { executeTool, serverVersion = "0.6.1" } = {},
+  { executeTool, serverVersion = "0.6.1", toolContext = null } = {},
 ) {
   if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") {
     return {
@@ -267,7 +271,9 @@ export async function handleMcpJsonRpc(
     }
 
     try {
-      const result = await executeTool(toolName, toolArgs);
+      const result = toolContext
+        ? await executeTool(toolName, toolArgs, toolContext)
+        : await executeTool(toolName, toolArgs);
       return {
         isNotification,
         response: isNotification
@@ -330,6 +336,9 @@ export function createMcpBridge({
 
   let buffer = "";
   let stopped = false;
+  let clientCapabilities = {};
+  let nextServerReqId = 1;
+  const pendingServerRequests = new Map();
   const decoder = new StringDecoder("utf8");
 
   function send(msg) {
@@ -337,8 +346,96 @@ export function createMcpBridge({
     output.write(`${JSON.stringify(msg)}\n`);
   }
 
+  function sendNotification(method, params = {}) {
+    send({ jsonrpc: "2.0", method, params });
+  }
+
+  function sendServerRequest(method, params = {}, { timeoutMs = 120_000 } = {}) {
+    return new Promise((resolve, reject) => {
+      if (stopped || output.writableEnded) {
+        reject(new Error("MCP stdio bridge is stopped."));
+        return;
+      }
+      const reqId = `tiara-srv-${nextServerReqId++}`;
+      const timer = setTimeout(() => {
+        pendingServerRequests.delete(reqId);
+        reject(new Error(`Server-initiated MCP request "${method}" timed out.`));
+      }, Math.max(100, Number(timeoutMs) || 120_000));
+      timer.unref?.();
+      pendingServerRequests.set(reqId, { resolve, reject, timer });
+      send({ jsonrpc: "2.0", id: reqId, method, params });
+    });
+  }
+
+  function supportsUrlElicitation() {
+    return Boolean(clientCapabilities?.elicitation?.url);
+  }
+
+  const toolContext = {
+    get clientCapabilities() {
+      return structuredClone(clientCapabilities);
+    },
+    get supportsUrlElicitation() {
+      return supportsUrlElicitation();
+    },
+    requestUrlElicitation: async ({ elicitationId, url, message, timeoutMs = 120_000 }) => {
+      const reqId = `tiara-elicit-${nextServerReqId++}`;
+      const frame = buildUrlElicitationRequest({ id: reqId, elicitationId, url, message });
+      return new Promise((resolve, reject) => {
+        if (stopped || output.writableEnded) {
+          reject(new Error("MCP stdio bridge is stopped."));
+          return;
+        }
+        const timer = setTimeout(() => {
+          pendingServerRequests.delete(reqId);
+          reject(new Error("Client URL elicitation timed out."));
+        }, Math.max(100, Number(timeoutMs) || 120_000));
+        timer.unref?.();
+        pendingServerRequests.set(reqId, { resolve, reject, timer });
+        send(frame);
+      });
+    },
+    sendElicitationComplete: (elicitationId) => {
+      send(buildElicitationCompleteNotification(elicitationId));
+    },
+  };
+
   async function handleMessage(msg) {
-    const { response } = await handleMcpJsonRpc(msg, { executeTool, serverVersion });
+    if (
+      msg &&
+      typeof msg === "object" &&
+      !msg.method &&
+      msg.id !== undefined &&
+      msg.id !== null &&
+      (Object.hasOwn(msg, "result") || Object.hasOwn(msg, "error"))
+    ) {
+      const pending = pendingServerRequests.get(msg.id);
+      if (pending) {
+        clearTimeout(pending.timer);
+        pendingServerRequests.delete(msg.id);
+        if (msg.error) {
+          const err = new Error(msg.error.message || "Client JSON-RPC error");
+          err.code = msg.error.code;
+          pending.reject(err);
+        } else {
+          pending.resolve(msg.result);
+        }
+      }
+      return;
+    }
+
+    if (msg && typeof msg === "object" && msg.method === "initialize") {
+      clientCapabilities =
+        msg.params?.capabilities && typeof msg.params.capabilities === "object"
+          ? structuredClone(msg.params.capabilities)
+          : {};
+    }
+
+    const { response } = await handleMcpJsonRpc(msg, {
+      executeTool,
+      serverVersion,
+      toolContext,
+    });
     if (response) send(response);
   }
 
@@ -389,6 +486,17 @@ export function createMcpBridge({
     stop() {
       stopped = true;
       input.off("data", onData);
+      for (const [, pending] of pendingServerRequests) {
+        clearTimeout(pending.timer);
+        pending.reject(new Error("MCP stdio bridge stopped."));
+      }
+      pendingServerRequests.clear();
     },
+    getClientCapabilities() {
+      return structuredClone(clientCapabilities);
+    },
+    supportsUrlElicitation,
+    sendNotification,
+    sendServerRequest,
   };
 }

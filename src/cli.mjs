@@ -47,6 +47,7 @@ import {
 import { loadWorkflowsFromDir } from "./core/yaml.mjs";
 import { loadOrCreateVapidKeys } from "./crypto/web-push.mjs";
 import { createMcpBridge } from "./mcp/stdio.mjs";
+import { runWithClientUrlElicitation } from "./mcp/elicitation.mjs";
 import { spawnMcpActionProxy } from "./mcp/proxy.mjs";
 import {
   BlindCdpProxy,
@@ -1150,9 +1151,13 @@ async function cmdMcp(opts) {
     return data;
   }
 
+  const elicitationInterop = Boolean(
+    opts["elicitation-interop"] || process.env.OPENTIARA_ELICITATION_INTEROP === "1",
+  );
+
   const bridge = createMcpBridge({
     serverVersion: "0.6.1",
-    executeTool: async (name, args) => {
+    executeTool: async (name, args, context) => {
       if (name === "tiara_status") {
         const status = await callHub("GET", "/api/status");
         return {
@@ -1200,6 +1205,59 @@ async function cmdMcp(opts) {
         tiara_request_takeover: "takeover",
       };
       const kind = kindMap[name];
+      if (
+        elicitationInterop &&
+        context?.supportsUrlElicitation &&
+        (kind === "approval" || kind === "takeover")
+      ) {
+        const created = await callHub("POST", "/api/handoffs", { kind, wait: false, ...args });
+        const ticket = created.ticket;
+        const terminalStatuses = new Set(["APPROVED", "REJECTED", "HANDED_BACK", "EXPIRED", "KILLED", "FAILED", "COMPLETED"]);
+        return runWithClientUrlElicitation({
+          ticket,
+          publicUrl: baseUrl,
+          requestUrlElicitation: context.requestUrlElicitation,
+          sendElicitationComplete: context.sendElicitationComplete,
+          onClientDeclineOrCancel: async (action) => {
+            try {
+              const endpoint =
+                kind === "approval" && action === "decline"
+                  ? `/api/handoffs/${encodeURIComponent(ticket.id)}/reject`
+                  : `/api/handoffs/${encodeURIComponent(ticket.id)}/kill`;
+              await callHub("POST", endpoint, { note: `Desktop MCP elicitation ${action}` });
+            } catch {
+              // Ignore if ticket already resolved on phone
+            }
+          },
+          waitTicket: async () => {
+            while (true) {
+              const cur = await callHub("GET", `/api/handoffs/${encodeURIComponent(ticket.id)}`);
+              const t = cur.ticket;
+              if (t && terminalStatuses.has(t.status)) {
+                if (kind === "approval") {
+                  return {
+                    decision: t.decision || t.status.toLowerCase(),
+                    ticketId: t.id,
+                    action: t.action,
+                    approvalDigest: t.approvalDigest || null,
+                    signedBy: t.signedBy || null,
+                    note: t.note || "",
+                  };
+                }
+                return {
+                  status: t.status.toLowerCase(),
+                  ticketId: t.id,
+                  actionsPerformed: t.actionsPerformed || 0,
+                  durationMs: t.durationMs || 0,
+                  note: t.note || "",
+                };
+              }
+              await new Promise((r) => setTimeout(r, 250));
+            }
+          },
+        });
+      }
+
       const payload = { kind, wait: true, ...args };
       const data = await callHub("POST", "/api/handoffs", payload);
       return data.result;
@@ -1707,6 +1765,8 @@ async function cmdProxy(rawArgv) {
     hubUrl,
     token,
     policy: loadedPolicy,
+    bridgeElicitation: String(proxyOpts["bridge-elicitation"] || "auto"),
+    urlElicitationKind: proxyOpts["elicitation-takeover"] ? "takeover" : "approval",
   });
 
   handle.child.on("exit", (code, signal) => {

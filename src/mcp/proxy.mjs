@@ -1,6 +1,12 @@
 import { spawn } from "node:child_process";
 import { requiresHumanApproval } from "../guard/index.mjs";
 import { isOriginCritical } from "../core/policy.mjs";
+import {
+  ELICITATION_ERROR_CODE,
+  buildElicitationCompleteNotification,
+  buildElicitationResult,
+  parseElicitationRequest,
+} from "./elicitation.mjs";
 
 export const MAX_LINE_BYTES = 1024 * 1024;
 export const PROXY_ERROR_CODE = -32003;
@@ -300,10 +306,16 @@ export function createMcpActionProxy({
   upstreamOutput,
   policy = null,
   requestApprovalFn = null,
+  bridgeElicitation = "auto",
+  handleElicitationFn = null,
   stderr = process.stderr,
   maxLineBytes = MAX_LINE_BYTES,
 } = {}) {
   let stopped = false;
+  let clientCapabilities = {};
+  const elicitPolicyMode = ["auto", "always", "off"].includes(String(bridgeElicitation || "auto").toLowerCase())
+    ? String(bridgeElicitation || "auto").toLowerCase()
+    : "auto";
 
   const logErr = (msg) => {
     try {
@@ -313,6 +325,21 @@ export function createMcpActionProxy({
     }
   };
 
+  const clientSupportsElicitationMode = (mode) => {
+    const cap = clientCapabilities?.elicitation;
+    if (!cap || typeof cap !== "object") return false;
+    if (mode === "url") return Boolean(cap.url);
+    // MCP 2025-06-18 advertised `elicitation: {}` for Form Mode; 2025-11-25 added `elicitation.form`
+    if (Object.hasOwn(cap, "form")) return Boolean(cap.form);
+    return !Object.hasOwn(cap, "url");
+  };
+
+  const shouldBridgeElicitation = (mode) => {
+    if (elicitPolicyMode === "off") return false;
+    if (elicitPolicyMode === "always") return true;
+    return !clientSupportsElicitationMode(mode);
+  };
+
   const handleClientLine = async (rawLine) => {
     if (stopped) return;
     let msg;
@@ -320,6 +347,36 @@ export function createMcpActionProxy({
       msg = JSON.parse(rawLine);
     } catch {
       // Non-JSON or malformed frame: forward unchanged
+      upstreamOutput.write(`${rawLine}\n`);
+      return;
+    }
+
+    if (msg && typeof msg === "object" && msg.method === "initialize") {
+      clientCapabilities =
+        msg.params?.capabilities && typeof msg.params.capabilities === "object"
+          ? structuredClone(msg.params.capabilities)
+          : {};
+      if (elicitPolicyMode !== "off") {
+        const augmented = structuredClone(msg);
+        if (!augmented.params || typeof augmented.params !== "object") augmented.params = {};
+        if (!augmented.params.capabilities || typeof augmented.params.capabilities !== "object") {
+          augmented.params.capabilities = {};
+        }
+        const existingElicit =
+          augmented.params.capabilities.elicitation &&
+          typeof augmented.params.capabilities.elicitation === "object"
+            ? { ...augmented.params.capabilities.elicitation }
+            : {};
+        if (elicitPolicyMode === "always" || !clientSupportsElicitationMode("form")) {
+          existingElicit.form = existingElicit.form || {};
+        }
+        if (elicitPolicyMode === "always" || !clientSupportsElicitationMode("url")) {
+          existingElicit.url = existingElicit.url || {};
+        }
+        augmented.params.capabilities.elicitation = existingElicit;
+        upstreamOutput.write(`${JSON.stringify(augmented)}\n`);
+        return;
+      }
       upstreamOutput.write(`${rawLine}\n`);
       return;
     }
@@ -428,12 +485,107 @@ export function createMcpActionProxy({
     },
   });
 
+  const handleUpstreamLine = async (rawLine) => {
+    if (stopped) return;
+    let msg;
+    try {
+      msg = JSON.parse(rawLine);
+    } catch {
+      clientOutput.write(`${rawLine}\n`);
+      return;
+    }
+
+    if (
+      msg &&
+      typeof msg === "object" &&
+      msg.method === "elicitation/create" &&
+      msg.id !== undefined &&
+      msg.id !== null
+    ) {
+      const requestedMode = String(msg.params?.mode || "form").trim().toLowerCase();
+      if (!shouldBridgeElicitation(requestedMode)) {
+        clientOutput.write(`${rawLine}\n`);
+        return;
+      }
+
+      let elicitation;
+      try {
+        elicitation = parseElicitationRequest(msg.params);
+      } catch (err) {
+        const errCode = err?.code || "TIARA_ELICITATION_INVALID";
+        logErr(`BLOCKED elicitation/create (${errCode}): ${err?.message || "invalid"}`);
+        writeJsonRpcError(
+          upstreamOutput,
+          msg.id,
+          ELICITATION_ERROR_CODE,
+          `${errCode}: ${err?.message || "Invalid MCP elicitation request"}`,
+          { code: errCode },
+        );
+        return;
+      }
+
+      if (
+        elicitation.mode === "url" &&
+        policy &&
+        Array.isArray(policy.blocked_origins) &&
+        policy.blocked_origins.some((rule) => originMatchesRule(elicitation.origin, rule))
+      ) {
+        logErr(`BLOCKED elicitation/create URL origin ${elicitation.origin} by policy.`);
+        writeJsonRpcError(
+          upstreamOutput,
+          msg.id,
+          ELICITATION_ERROR_CODE,
+          `TIARA_PROXY_POLICY_DENIED: Elicitation URL origin "${elicitation.origin}" is blocked by policy.yaml.`,
+          { code: "TIARA_PROXY_POLICY_DENIED", origin: elicitation.origin },
+        );
+        return;
+      }
+
+      if (typeof handleElicitationFn !== "function") {
+        logErr("FAIL-CLOSED elicitation/create: No Hub elicitation handler configured.");
+        upstreamOutput.write(
+          `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { action: "cancel" } })}\n`,
+        );
+        return;
+      }
+
+      try {
+        const result = await handleElicitationFn({
+          id: msg.id,
+          elicitation,
+          message: msg,
+        });
+        const action = ["accept", "decline", "cancel"].includes(String(result?.action || ""))
+          ? String(result.action)
+          : "cancel";
+        const safeResult =
+          action === "accept" && elicitation.mode === "form" && result?.content
+            ? { action, content: result.content }
+            : { action };
+        upstreamOutput.write(
+          `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: safeResult })}\n`,
+        );
+        if (elicitation.mode === "url" && action === "accept" && elicitation.elicitationId) {
+          upstreamOutput.write(
+            `${JSON.stringify(buildElicitationCompleteNotification(elicitation.elicitationId))}\n`,
+          );
+        }
+      } catch (err) {
+        logErr(`FAIL-CLOSED elicitation/create: ${err?.message || "hub error"}`);
+        upstreamOutput.write(
+          `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { action: "cancel" } })}\n`,
+        );
+      }
+      return;
+    }
+
+    clientOutput.write(`${rawLine}\n`);
+  };
+
   createBoundedLineReader(upstreamInput, {
     maxBytes: maxLineBytes,
     onLine: (line) => {
-      if (!stopped) {
-        clientOutput.write(`${line}\n`);
-      }
+      void handleUpstreamLine(line);
     },
     onOversize: (limit) => {
       logErr(`Dropped oversized upstream frame exceeding ${limit} bytes.`);
@@ -460,6 +612,9 @@ export function spawnMcpActionProxy({
   clientOutput = process.stdout,
   stderr = process.stderr,
   requestApprovalFn = null,
+  bridgeElicitation = "auto",
+  urlElicitationKind = "approval",
+  handleElicitationFn = null,
   timeoutMs = 120_000,
 } = {}) {
   if (!command || typeof command !== "string") {
@@ -471,7 +626,7 @@ export function spawnMcpActionProxy({
     stdio: ["pipe", "pipe", "inherit"],
   });
 
-  const defaultRequestApproval = async ({ name, args: toolArgs, inspection }) => {
+  const postHubHandoff = async (payload) => {
     if (!token) {
       throw new Error("Missing OpenTiara Hub Bearer token");
     }
@@ -482,16 +637,7 @@ export function spawnMcpActionProxy({
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        kind: "approval",
-        wait: true,
-        agent: "mcp-action-proxy",
-        action: name,
-        origin: inspection.origin || "",
-        riskLevel: inspection.riskLevel || "high",
-        summary: inspection.reason || `Approve MCP tool call: ${name}`,
-        boundParams: toolArgs,
-      }),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(timeoutMs),
     });
     const data = await res.json().catch(() => ({}));
@@ -501,6 +647,65 @@ export function spawnMcpActionProxy({
     return data.result || data;
   };
 
+  const defaultRequestApproval = async ({ name, args: toolArgs, inspection }) =>
+    postHubHandoff({
+      kind: "approval",
+      wait: true,
+      agent: "mcp-action-proxy",
+      action: name,
+      origin: inspection.origin || "",
+      riskLevel: inspection.riskLevel || "high",
+      summary: inspection.reason || `Approve MCP tool call: ${name}`,
+      boundParams: toolArgs,
+    });
+
+  const defaultHandleElicitation = async ({ elicitation }) => {
+    if (elicitation.mode === "url" && urlElicitationKind === "takeover") {
+      const res = await postHubHandoff({
+        kind: "takeover",
+        wait: true,
+        agent: "mcp-elicitation-bridge",
+        reason: elicitation.message,
+        tabUrl: elicitation.url,
+      });
+      return buildElicitationResult({
+        decision: res?.status === "handed_back" ? "handed_back" : "cancel",
+        mode: "url",
+      });
+    }
+
+    const isCritical =
+      (elicitation.origin && isOriginCritical(policy, elicitation.origin)) ||
+      requiresHumanApproval(elicitation.message).blocked;
+    const res = await postHubHandoff({
+      kind: "approval",
+      wait: true,
+      agent: "mcp-elicitation-bridge",
+      action: elicitation.mode === "url" ? "mcp_elicitation_url" : "mcp_elicitation_form",
+      origin: elicitation.origin || "",
+      riskLevel: isCritical ? "critical" : "high",
+      summary: elicitation.message,
+      boundParams:
+        elicitation.mode === "url"
+          ? {
+              elicitationMode: "url",
+              elicitationId: elicitation.elicitationId,
+              url: elicitation.url,
+            }
+          : {
+              elicitationMode: "form",
+              message: elicitation.message,
+              requestedSchema: elicitation.requestedSchema,
+            },
+    });
+    return buildElicitationResult({
+      decision: res?.decision,
+      mode: elicitation.mode,
+      requestedSchema: elicitation.requestedSchema || null,
+      content: res?.elicitationContent || null,
+    });
+  };
+
   const proxy = createMcpActionProxy({
     clientInput,
     clientOutput,
@@ -508,7 +713,9 @@ export function spawnMcpActionProxy({
     upstreamOutput: child.stdin,
     policy,
     stderr,
+    bridgeElicitation,
     requestApprovalFn: requestApprovalFn || defaultRequestApproval,
+    handleElicitationFn: handleElicitationFn || defaultHandleElicitation,
   });
 
   const stop = () => {
