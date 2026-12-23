@@ -4,6 +4,23 @@ All notable changes to **OpenTiara** are documented in this file.
 
 ## [Unreleased]
 
+## [v0.8.0] — 2026-12-24 — Bidirectional AI Agent Firewall, Interactive Little Snitch & Live Attack Simulator
+
+### Killer Features (`#145`, `#146`, `#147`, `#148`)
+- **Bidirectional Output Secret DLP & Indirect Prompt-Injection Neutralizer (`src/firewall/egress.mjs`, `#145`)**:
+  - 12 ReDoS-safe egress DLP rules (`DLP-001`–`DLP-012`) scrubbing PEM keys, AWS, OpenAI, Anthropic, GitHub, Stripe, Slack, Google API keys, JWTs, DB URIs, Bearer tokens, and secret env vars to `[REDACTED_BY_OPENTIARA:<TYPE>]` (**0 secret bytes** to LLM or telemetry).
+  - Quarantines hidden indirect prompt injections inside fetched pages & MCP responses via `<untrusted_screen_output>`.
+  - Wired across MCP Action Proxy (`tools/call` responses), Claude Code `PostToolUse` (`integrations/claude-code/post-tool-use-hook.mjs`), and OpenClaw `tool:post` plugin.
+- **Interactive Little Snitch Loop & `opentiara shield --all` (`#146`)**:
+  - Added `POST /api/firewall/allow` with live `policy.yaml` persistence, hot-reload into `HandoffQueue`, and SSE `event: firewall_policy`.
+  - Pocket Inbox Live Firewall Feed now includes 1-tap **Keep Blocked / Always Allow (tool/domain/path)** buttons and a live **SMART / STRICT / AUDIT** mode switcher.
+  - Added `opentiara shield --all` installing Claude Code `PreToolUse + PostToolUse` hooks, OpenClaw `tool:pre/post` plugin, and wrapping all detected 3rd-party MCP servers in one command.
+- **Live Attack Simulator Lab & 20-Attack Red-Team Benchmark (`src/firewall/simulator.mjs`, `#147`)**:
+  - Upgraded Studio View 2 with a video-recording-ready **Live Attack Simulator** (**Play 15s Viral Demo Reel**, KPI strip, Before → After side-by-side diff, and interactive Red-Team Payload Tester).
+  - Added Hub routes `GET /api/firewall/scenarios`, `POST /api/firewall/simulate`, `POST /api/firewall/test-payload`.
+  - Upgraded `opentiara demo firewall` to all 5 bidirectional scenarios and added `opentiara demo redteam [--json]` (**20/20 attacks blocked · 0/5 false positives**).
+- **Docs & Lockstep Release (`#148`)**: Refreshed `docs/LAUNCH_DEMO.md`, `docs/SECURITY_ARCHITECTURE.md`, and `docs/COMPARISON.md`, and bumped all 18 lockstep manifests to `0.8.0`.
+
 ## [v0.7.2] — 2026-12-23 — Static Scanner CLI Parsing & Markdown False-Positive Fixes
 
 ### `opentiara scan` Reliability (`#142`)

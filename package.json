@@ -1,6 +1,6 @@
 {
   "name": "opentiara",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "mcpName": "io.github.openkeep/opentiara",
   "description": "Little Snitch for Claude Code, OpenClaw & MCP — <0.1ms secret-leak firewall, SKILL.md tracing, and 0-byte Blind Vault.",
   "type": "module",
