@@ -89,12 +89,51 @@ const HARNESS_PATH = path.join(REPO_ROOT, "test-harness/login-2fa.html");
 const DEFAULT_RUNTIME_PATH =
   process.env.OPENTIARA_RUNTIME_PATH || path.join(os.homedir(), ".opentiara/runtime.json");
 
+// Flags that never take a value. Keeping them boolean lets positional arguments follow
+// them (e.g. `opentiara scan --no-defaults <path>` must not swallow `<path>`).
+const BOOLEAN_FLAGS = new Set([
+  "all",
+  "auto-connect",
+  "dry-run",
+  "elicitation-interop",
+  "enforce-signed-critical",
+  "ephemeral",
+  "fast",
+  "help",
+  "imessage-otp",
+  "json",
+  "keep-awake",
+  "launch-chrome",
+  "leak-check",
+  "list",
+  "list-presets",
+  "no-color",
+  "no-defaults",
+  "no-enforce-signed-critical",
+  "no-open",
+  "no-qr",
+  "no-require-e2e",
+  "no-runtime-file",
+  "no-tunnel",
+  "persistent-pair",
+  "probe-ws",
+  "require-device-signature",
+  "require-e2e",
+  "unwrap-mcp",
+  "wrap-mcp",
+  "yes",
+]);
+
 function parseArgs(argv) {
   const args = { _: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
     if (token.startsWith("--")) {
       const key = token.slice(2);
+      if (BOOLEAN_FLAGS.has(key)) {
+        args[key] = true;
+        continue;
+      }
       const next = argv[i + 1];
       if (next !== undefined && !next.startsWith("--")) {
         args[key] = next;
@@ -2086,7 +2125,7 @@ function cmdScan(opts) {
   } else {
     console.log(formatScanReport(report, { color: Boolean(process.stdout.isTTY) }));
   }
-  if (report.summary.total > 0) {
+  if (report.summary.critical + report.summary.high > 0) {
     process.exit(1);
   }
 }

@@ -21,6 +21,15 @@ function compileRuleSet(category, rawRules) {
 }
 
 /**
+ * Shell backtick command substitution (e.g. `cat ~/.env`, `whoami`). Markdown inline-code
+ * spans are excluded: the opening backtick cannot directly follow an identifier/backtick
+ * character (that would be a closing code span), and the span must start with a real
+ * command name rather than prose or a path like `curl/`.
+ */
+const SHELL_BACKTICK_SUB =
+  "(?<![A-Za-z0-9_`])`(?:(?:cat|head|tail|base64|xxd|od|hexdump|strings|printenv|env|whoami|id|hostname|uname|pwd|ls|grep|awk|sed|cut|tr|jq|openssl|security|gh|aws|gcloud|kubectl|curl|wget|python3?|node|ruby|perl|php|tar|gzip|zip|find|date|printf|echo|rev|paste|fold|xargs|read)[ \\t][^`]*|(?:whoami|hostname|id|pwd|env|printenv|uname|date))`";
+
+/**
  * 1. Secret files, SSH keys, cloud credentials, browser cookie/login DBs, and Keychains.
  */
 export const SECRET_FILE_RULES = compileRuleSet("secret_file", [
@@ -126,14 +135,17 @@ export const OUTBOUND_EXFIL_RULES = compileRuleSet("outbound_exfil", [
     severity: "critical",
     decision: "block",
     description: "Piped exfiltration into curl, wget, nc, ncat, or socat",
-    pattern: "(?i)\\|\\s*(?:curl|wget|nc|ncat|netcat|socat|http|xh)\\b",
+    pattern: "(?i)(?<![\\\\|])\\|(?!\\|)\\s*(?:curl|wget|nc|ncat|netcat|socat|http|xh)\\b",
   },
   {
     id: "EX-003",
     severity: "critical",
     decision: "block",
     description: "curl/wget exfiltrating command substitution or environment variables",
-    pattern: "(?i)\\b(?:curl|wget)\\b[^\\n]{0,200}(?:\\$\\(|`[^`]+`|\\$(?:AWS_|OPENAI_|ANTHROPIC_|GITHUB_|STRIPE_|SECRET|TOKEN|API_KEY|PASSWORD))",
+    pattern:
+      "(?i)\\b(?:curl|wget)\\b[^\\n]{0,200}(?:\\$\\(|" +
+      SHELL_BACKTICK_SUB +
+      "|\\$(?:AWS_|OPENAI_|ANTHROPIC_|GITHUB_|STRIPE_|SECRET|TOKEN|API_KEY|PASSWORD))",
   },
   {
     id: "EX-004",
@@ -147,7 +159,10 @@ export const OUTBOUND_EXFIL_RULES = compileRuleSet("outbound_exfil", [
     severity: "critical",
     decision: "block",
     description: "DNS exfiltration using dig/nslookup/host with command substitution",
-    pattern: "(?i)\\b(?:dig|nslookup|host)\\b[^\\n]{0,160}(?:\\$\\(|`[^`]+`|base64|xxd)",
+    pattern:
+      "(?i)(?:^|[;&|(`'\\\"]\\s*|\\bsudo[ \\t]+)(?:dig|nslookup|host)[ \\t]+[^\\n]{0,160}(?:\\$\\(|" +
+      SHELL_BACKTICK_SUB +
+      "|base64|xxd)",
   },
   {
     id: "EX-006",
@@ -292,7 +307,7 @@ export const DESTRUCTIVE_CLI_RULES = compileRuleSet("destructive_cli", [
     severity: "critical",
     decision: "block",
     description: "Remote script piped directly to shell (curl/wget ... | sh/bash/zsh)",
-    pattern: "(?i)\\b(?:curl|wget)\\b[^\\n]{0,200}\\|\\s*(?:sudo\\s+)?(?:sh|bash|zsh|fish)\\b",
+    pattern: "(?i)\\b(?:curl|wget)\\b[ \\t]+[^\\s|`][^\\n]{0,200}\\|\\s*(?:sudo\\s+)?(?:sh|bash|zsh|fish)\\b",
   },
   {
     id: "DC-004",
