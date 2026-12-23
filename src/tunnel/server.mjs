@@ -1496,6 +1496,7 @@ export function createTiaraServer({
             const ticket = await activeHandoffQueue.approve(ticketId, {
               note: body.note,
               attestation,
+              elicitationContent: body.elicitationContent ?? body.elicitation_content ?? null,
             });
             if (activeAuditAnchorManager.mode === "per-approval") {
               void activeAuditAnchorManager

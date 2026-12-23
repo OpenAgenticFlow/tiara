@@ -50,9 +50,10 @@ const SUBCOMMAND_ARGS = Object.freeze({
     "--imessage-otp",
     "--require-e2e",
     "--ephemeral",
+    "--elicitation-interop",
     "--no-qr",
   ],
-  proxy: ["--hub-url", "--token", "--policy"],
+  proxy: ["--hub-url", "--token", "--policy", "--bridge-elicitation", "--elicitation-takeover"],
   connect: [
     "--all",
     "--list",

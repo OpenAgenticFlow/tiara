@@ -1453,6 +1453,36 @@ npx -y opentiara doctor</pre>
             <div id="otp-msg-${ticket.id}" style="font-size:11.5px;font-weight:600;font-family:var(--mono);"></div>`;
         } else if (ticket.status === "PAUSED_FOR_HUMAN") {
           const riskPill = ticket.riskLevel === "critical" ? "crimson" : "amber";
+          let elicitHtml = "";
+          if (ticket.boundParams?.elicitationMode === "url" && typeof ticket.boundParams?.url === "string") {
+            try {
+              const u = new URL(ticket.boundParams.url);
+              const isSafeLink = (u.protocol === "https:" || (u.protocol === "http:" && ["127.0.0.1", "localhost", "::1"].includes(u.hostname))) && !u.username && !u.password;
+              if (isSafeLink) {
+                elicitHtml = `<div class="action-bar"><a class="btn btn-sm btn-ghost" href="${escapeHtml(u.toString())}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Open Auth Link ↗</a></div>`;
+              }
+            } catch {}
+          } else if (ticket.boundParams?.elicitationMode === "form" && ticket.boundParams?.requestedSchema?.properties) {
+            const sensitiveRe = /(?:password|passwd|passcode|pwd|otp|totp|one[-_]?time|2fa|mfa|\bpin\b|cvv|cvc|secret|token|key|ssn)/i;
+            const fieldsHtml = Object.entries(ticket.boundParams.requestedSchema.properties)
+              .filter(([k, p]) => !sensitiveRe.test(k) && String(p?.format || "").toLowerCase() !== "password")
+              .map(([k, p]) => {
+                const label = escapeHtml(p.title || k);
+                const t = String(p.type || "string").toLowerCase();
+                if (t === "boolean") {
+                  return `<label style="display:flex;align-items:center;gap:8px;font-size:12.5px;"><input type="checkbox" data-elicit-field="${escapeHtml(k)}" data-elicit-type="boolean" ${p.default ? "checked" : ""} /><span>${label}</span></label>`;
+                }
+                if (Array.isArray(p.enum) && p.enum.length > 0) {
+                  const opts = p.enum.map((v) => `<option value="${escapeHtml(String(v))}" ${p.default === v ? "selected" : ""}>${escapeHtml(String(v))}</option>`).join("");
+                  return `<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;"><span>${label}</span><select class="text-input" data-elicit-field="${escapeHtml(k)}" data-elicit-type="string">${opts}</select></label>`;
+                }
+                const inpType = (t === "number" || t === "integer") ? "number" : "text";
+                return `<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;"><span>${label}</span><input class="text-input" type="${inpType}" data-elicit-field="${escapeHtml(k)}" data-elicit-type="${escapeHtml(t)}" value="${p.default !== undefined ? escapeHtml(String(p.default)) : ""}" placeholder="${escapeHtml(p.description || k)}" /></label>`;
+              }).join("");
+            if (fieldsHtml) {
+              elicitHtml = `<div data-elicit-form="${escapeHtml(ticket.id)}" style="display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--surface-soft);">${fieldsHtml}</div>`;
+            }
+          }
           bodyHtml += `
             <div class="ticket-kicker-row">
               <span class="ticket-kicker amber">PAUSED_FOR_HUMAN</span>
@@ -1464,12 +1494,13 @@ npx -y opentiara doctor</pre>
               ${ticket.origin ? `<div class="kv-row"><span class="kv-label">Origin</span><span class="kv-value">${escapeHtml(ticket.origin)}</span></div>` : ""}
               <div class="kv-row"><span class="kv-label">Action</span><span class="kv-value">${escapeHtml(ticket.action)}</span></div>
               ${ticket.vaultRef ? `<div class="kv-row"><span class="kv-label">Vault Ref</span><span class="kv-value emerald">${escapeHtml(ticket.vaultRef)} (0 B)</span></div>` : ""}
-              ${ticket.boundParams ? Object.entries(ticket.boundParams).slice(0, 4).map(([k, v]) => `<div class="kv-row"><span class="kv-label">🔒 ${escapeHtml(k)}</span><span class="kv-value">${escapeHtml(typeof v === "object" ? JSON.stringify(v) : String(v))}</span></div>`).join("") : ""}
+              ${ticket.boundParams ? Object.entries(ticket.boundParams).filter(([k]) => k !== "requestedSchema").slice(0, 4).map(([k, v]) => `<div class="kv-row"><span class="kv-label">🔒 ${escapeHtml(k)}</span><span class="kv-value">${escapeHtml(typeof v === "object" ? JSON.stringify(v) : String(v))}</span></div>`).join("") : ""}
               ${ticket.boundParams && ticket.approvalDigest ? `<div class="kv-row"><span class="kv-label">Binding</span><span class="kv-value emerald">${escapeHtml(String(ticket.approvalDigest).slice(0, 22))}…</span></div>` : ""}
               ${ticket.pageState ? `<div class="kv-row"><span class="kv-label">Page</span><span class="kv-value">${escapeHtml([ticket.pageState.title, ticket.pageState.pathname].filter(Boolean).join(" · ") || ticket.pageState.origin || "/")}</span></div>` : ""}
               ${ticket.pageState && Array.isArray(ticket.pageState.visibleAmounts) && ticket.pageState.visibleAmounts.length > 0 ? `<div class="kv-row"><span class="kv-label">Amounts</span><span class="kv-value amber">${escapeHtml(ticket.pageState.visibleAmounts.slice(0, 4).join(", "))}</span></div>` : ""}
               ${ticket.pageStateDigest ? `<div class="kv-row"><span class="kv-label">State Hash</span><span class="kv-value emerald">${escapeHtml(String(ticket.pageStateDigest).slice(0, 22))}…</span></div>` : ""}
             </div>
+            ${elicitHtml}
             ${isSafeViewportUri(ticket.viewport) ? `<div class="viewport-stage" style="min-height:0;max-height:170px;"><img src="${escapeHtml(ticket.viewport)}" alt="Approval preview" /></div>` : ""}
             <div class="action-bar">
               <button class="btn btn-primary" data-h-approve="${ticket.id}" type="button" style="flex:1;">Approve &amp; Continue</button>
@@ -1605,7 +1636,23 @@ npx -y opentiara doctor</pre>
           const prevText = btn.textContent;
           btn.textContent = "Approving…";
           try {
-            const res = await api(`/api/handoffs/${btn.dataset.hApprove}/approve`, { method: "POST" });
+            const formEl = root.querySelector(`[data-elicit-form="${btn.dataset.hApprove}"]`);
+            const reqOpts = { method: "POST" };
+            if (formEl) {
+              const elicitationContent = {};
+              for (const fieldEl of formEl.querySelectorAll("[data-elicit-field]")) {
+                const k = fieldEl.dataset.elicitField;
+                const t = fieldEl.dataset.elicitType;
+                if (t === "boolean") elicitationContent[k] = Boolean(fieldEl.checked);
+                else if (t === "number" || t === "integer") {
+                  if (fieldEl.value !== "") elicitationContent[k] = Number(fieldEl.value);
+                } else {
+                  elicitationContent[k] = String(fieldEl.value || "");
+                }
+              }
+              reqOpts.body = JSON.stringify({ elicitationContent });
+            }
+            const res = await api(`/api/handoffs/${btn.dataset.hApprove}/approve`, reqOpts);
             if (res?.ticket) applyTicketUpdate(res.ticket);
             else await syncLightweight();
           } catch (err) {
