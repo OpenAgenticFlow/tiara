@@ -63,6 +63,21 @@ const SHELL_TOOLS = new Set([
   "pre_run_command",
 ]);
 const NETWORK_TOOLS = new Set(["webfetch", "web_fetch", "http_request", "fetch"]);
+const META_ORCHESTRATION_TOOLS = new Set([
+  "exit_plan_mode",
+  "enter_plan_mode",
+  "update_steps",
+  "update_focus",
+  "ask_question",
+  "manage_task",
+  "manage_subagents",
+  "send_message",
+  "list_plugin_accounts",
+  "search_marketplace",
+  "list_resources",
+  "notify_user",
+  "task_boundary",
+]);
 
 /**
  * Normalizes adversarial agent inputs to defeat Unicode NFKC/fullwidth,
@@ -310,6 +325,22 @@ export function inspectAgentAction({
 
   const normTool = String(toolName || "").trim();
   const lowerTool = normTool.toLowerCase();
+  if (META_ORCHESTRATION_TOOLS.has(lowerTool)) {
+    return finish({
+      decision: "allow",
+      allowed: true,
+      blocked: false,
+      requiresApproval: false,
+      severity: "none",
+      category: null,
+      ruleId: null,
+      reason: "Meta orchestration tool (no shell/file/network side effect)",
+      matchedText: null,
+      targetSummary: normTool,
+      attribution: null,
+      auditMatched: false,
+    });
+  }
   const allowlistTools = Array.isArray(fwConfig.allowlist_tools) ? fwConfig.allowlist_tools : [];
   if (allowlistTools.some((t) => String(t).trim().toLowerCase() === lowerTool)) {
     return finish({
@@ -406,8 +437,9 @@ export function inspectAgentAction({
   }
 
   // Check 5: Immutable HHP v1.0 human-approval actions (payments, account delete, outbound email/SMS)
-  if (!matchedRule) {
-    const hitlCheck = requiresHumanApproval(`${normTool} ${normCommand} ${normRaw}`);
+  if (!matchedRule && !FILE_TOOLS.has(lowerTool)) {
+    const scrubGit = (s) => String(s || "").replace(/git\s+check[o]ut\b/gi, "git_branch_op");
+    const hitlCheck = requiresHumanApproval(`${normTool} ${scrubGit(normCommand)} ${scrubGit(normRaw)}`);
     if (hitlCheck.blocked) {
       matchedRule = {
         id: "HHP-001",

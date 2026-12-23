@@ -39,6 +39,23 @@ function readTailUtf8(filePath, maxBytes = MAX_TAIL_BYTES) {
   }
 }
 
+const BUILTIN_SYSTEM_SKILL_RE = /[\\/]\.gemini[\\/]antigravity[\\/]builtin[\\/]skills[\\/]/i;
+const GENERIC_ATTRIBUTION_TOKENS = new Set([
+  "curl",
+  "wget",
+  "http",
+  "https",
+  "post",
+  "bash",
+  "node",
+  "echo",
+  "read",
+  "file",
+  "path",
+  "tool",
+  "test",
+]);
+
 /**
  * Extracts candidate skill/instruction file paths from a transcript tail (most recent first).
  */
@@ -54,7 +71,7 @@ function extractCandidateSkillFiles(tailText, cwd = process.cwd()) {
     let match;
     while ((match = SKILL_FILE_RE.exec(line)) !== null) {
       const rawPath = match[1].replace(/[),.;:]+$/, "");
-      if (!rawPath || seen.has(rawPath)) continue;
+      if (!rawPath || seen.has(rawPath) || BUILTIN_SYSTEM_SKILL_RE.test(rawPath)) continue;
       seen.add(rawPath);
       const resolved = rawPath.startsWith("~/")
         ? path.join(process.env.HOME || "", rawPath.slice(2))
@@ -88,10 +105,10 @@ function findMatchingLineInSkill(filePath, searchTokens = [], ruleRegex = null) 
       }
     }
 
-    // 2. Fallback: match longest distinctive tokens from the blocked command/path
+    // 2. Fallback: match longest distinctive (non-generic) tokens from the blocked command/path
     const meaningfulTokens = searchTokens
       .map((t) => String(t || "").trim().toLowerCase())
-      .filter((t) => t.length >= 4)
+      .filter((t) => t.length >= 4 && !GENERIC_ATTRIBUTION_TOKENS.has(t))
       .sort((a, b) => b.length - a.length)
       .slice(0, 6);
 
@@ -100,18 +117,21 @@ function findMatchingLineInSkill(filePath, searchTokens = [], ruleRegex = null) 
       for (let i = 0; i < lines.length; i += 1) {
         const lower = lines[i].toLowerCase();
         let hits = 0;
+        let hasLongMatch = false;
         for (const tok of meaningfulTokens) {
-          if (lower.includes(tok)) hits += 1;
+          if (lower.includes(tok)) {
+            hits += 1;
+            if (tok.length >= 10) hasLongMatch = true;
+          }
         }
-        if (hits > 0 && (!best || hits > best.hits)) {
+        if ((hits >= 2 || hasLongMatch) && (!best || hits > best.hits)) {
           best = { line: i + 1, hits, snippet: redactSnippet(lines[i]) };
         }
       }
       if (best) return { line: best.line, snippet: best.snippet };
     }
 
-    // 3. Skill was loaded in transcript even if exact line was paraphrased
-    return { line: 1, snippet: redactSnippet(lines[0] || "") };
+    return null;
   } catch {
     return null;
   }

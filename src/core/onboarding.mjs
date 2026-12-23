@@ -984,6 +984,9 @@ function buildUniversalHookCommand(hookScriptPath, agent, event = "pre") {
   return `node ${JSON.stringify(hookScriptPath)} --agent ${agent} --event ${event}`;
 }
 
+export const ANTIGRAVITY_SHIELD_MATCHER =
+  "run_command|read_file|write_file|edit_file|view_file|replace_file_content|multi_replace_file_content|call_mcp_tool|browser_.*";
+
 /**
  * Installs or updates the OpenTiara `PreToolUse` firewall hook for Antigravity
  * in `~/.gemini/config/hooks.json` (global) or `<workspaceDir>/.agents/hooks.json`.
@@ -992,6 +995,7 @@ export function installAntigravityShield({
   homeDir = os.homedir(),
   workspaceDir = null,
   hookScriptPath,
+  matcher = ANTIGRAVITY_SHIELD_MATCHER,
   dryRun = false,
 } = {}) {
   if (!hookScriptPath || typeof hookScriptPath !== "string") {
@@ -1006,7 +1010,7 @@ export function installAntigravityShield({
     enabled: true,
     PreToolUse: [
       {
-        matcher: "*",
+        matcher,
         hooks: [{ type: "command", command, timeout: 15 }],
       },
     ],
