@@ -86,13 +86,20 @@ export class SimulatorNode {
     if (typeof selector !== "string" || selector.trim().length === 0) {
       return { found: false, originMismatch: false, text: "", selector: "" };
     }
-    if (/password/i.test(selector)) {
-      return { found: false, originMismatch: false, forbidden: true, text: "", selector };
+    const trimmed = selector.trim();
+    if (
+      /(?:password|passcode|passwd|pwd|otp|totp|one-time-code|2fa|mfa|\bpin\b|cvv|cvc|cc-|secret|token|authcode|verify-?code)/i.test(
+        trimmed,
+      ) ||
+      /(?:^|[\s>+~,(])(?:input|textarea|select|option|script|style|noscript)\b/i.test(trimmed) ||
+      /contenteditable/i.test(trimmed)
+    ) {
+      return { found: false, originMismatch: false, forbidden: true, text: "", selector: trimmed };
     }
     if (typeof this.#onReadDomTextForTest === "function") {
-      return this.#onReadDomTextForTest({ selector: selector.trim(), origin });
+      return this.#onReadDomTextForTest({ selector: trimmed, origin });
     }
-    return { found: false, originMismatch: false, text: "", selector: selector.trim() };
+    return { found: false, originMismatch: false, text: "", selector: trimmed };
   }
 
   async injectBlindSecret({ selector, origin, code }) {

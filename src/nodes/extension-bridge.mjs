@@ -306,19 +306,26 @@ export class ExtensionBridgeNode {
         statusCode: 400,
       });
     }
-    if (/password/i.test(selector)) {
-      throw new SecurityInvariantError("Refusing to read DOM text from password selector.", {
+    const trimmed = selector.trim();
+    if (
+      /(?:password|passcode|passwd|pwd|otp|totp|one-time-code|2fa|mfa|\bpin\b|cvv|cvc|cc-|secret|token|authcode|verify-?code)/i.test(
+        trimmed,
+      ) ||
+      /(?:^|[\s>+~,(])(?:input|textarea|select|option|script|style|noscript)\b/i.test(trimmed) ||
+      /contenteditable/i.test(trimmed)
+    ) {
+      throw new SecurityInvariantError("Refusing to read DOM text from sensitive or input selector.", {
         code: "FORBIDDEN_DOM_SELECTOR",
         statusCode: 403,
       });
     }
     const res = await this.sendCommand("read_dom_text", {
       tabId,
-      selector: selector.trim(),
+      selector: trimmed,
       origin: expectedOrigin,
     });
     if (res?.forbidden) {
-      throw new SecurityInvariantError("Refusing to read DOM text from password input element.", {
+      throw new SecurityInvariantError("Refusing to read DOM text from sensitive or input element.", {
         code: "FORBIDDEN_DOM_SELECTOR",
         statusCode: 403,
       });
@@ -327,7 +334,7 @@ export class ExtensionBridgeNode {
       found: Boolean(res?.found),
       originMismatch: Boolean(res?.originMismatch),
       text: String(res?.text || ""),
-      selector: selector.trim(),
+      selector: trimmed,
     };
   }
 

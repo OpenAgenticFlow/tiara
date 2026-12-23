@@ -197,8 +197,11 @@ test("#73: Live DOM checkout total re-check blocks drift, demotes merchant & ope
   });
   assert.equal(okReceipt.verified, true);
   assert.equal(okReceipt.liveDomAmount, 20);
-  handoffQueue.recordExecutionOutcome(okReq.ticket.id, { status: "committed" });
-  assert.equal(spendingLedger.getMerchantState("store-a").tier, "trusted");
+  handoffQueue.recordExecutionOutcome(okReq.ticket.id, {
+    status: "committed",
+    reconciledBy: "pocket_tap",
+  });
+  assert.equal(spendingLedger.getMerchantState("store.example.com").tier, "trusted");
 
   // 2. Drifted DOM total ($20 -> $200.00) throws 409 DOM_TOTAL_DRIFT, opens fresh critical ticket & demotes merchant
   const driftReq = await handoffQueue.requestApproval({
@@ -225,7 +228,7 @@ test("#73: Live DOM checkout total re-check blocks drift, demotes merchant & ope
     },
   );
   assert.equal(handoffQueue.getTicket(driftReq.ticket.id).executionState, "DRIFT_BLOCKED");
-  assert.equal(spendingLedger.getMerchantState("store-a").tier, "probation");
+  assert.equal(spendingLedger.getMerchantState("store.example.com").tier, "probation");
   assert.ok(caughtDetails?.reapprovalTicketId);
   const reapproval = handoffQueue.getTicket(caughtDetails.reapprovalTicketId);
   assert.equal(reapproval.status, "PAUSED_FOR_HUMAN");

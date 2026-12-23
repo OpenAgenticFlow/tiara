@@ -274,6 +274,21 @@ export class BlindCdpFirewall {
     this.#ephemeralSecrets.set(secret, expiresAt);
   }
 
+  containsEphemeralSecret(rawText) {
+    const now = Date.now();
+    const text = String(rawText ?? "");
+    const compact = text.replace(/[\s-]+/g, "");
+    for (const [secret, exp] of this.#ephemeralSecrets) {
+      if (exp <= now) {
+        this.#ephemeralSecrets.delete(secret);
+        continue;
+      }
+      if (text.includes(secret)) return true;
+      if (/^\d{4,10}$/.test(secret) && compact.includes(secret)) return true;
+    }
+    return false;
+  }
+
   evaluateCommand(cmd, { targetShielded = false, targetOrigin = "" } = {}) {
     if (!cmd || typeof cmd !== "object") {
       return { allow: true };
@@ -475,6 +490,10 @@ export class BlindCdpProxy {
 
   registerEphemeralSecret(secret, ttlMs) {
     this.#firewall.registerEphemeralSecret(secret, ttlMs);
+  }
+
+  containsEphemeralSecret(rawText) {
+    return this.#firewall.containsEphemeralSecret(rawText);
   }
 
   getStats() {
