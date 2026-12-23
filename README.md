@@ -30,9 +30,9 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/opentiara-launch-motion.gif" alt="OpenTiara real desktop and Android UI: approval pauses, phone signs with P-256, agent resumes, 0 B to the LLM" width="760"><br>
-  <sub><strong>Real Desktop Hub + Android Companion Walkthrough</strong> — <code>PAUSED_FOR_HUMAN</code> · Hardware ECDSA P-256 · <code>0 B</code> to LLM</sub><br>
-  <em>Watch: <a href="docs/assets/opentiara-demo-15s.mp4"><strong>15s Launch Cut (1080p 16:9)</strong></a> · <a href="docs/assets/opentiara-demo-9x16.mp4">14.6s Mobile Cut (9:16)</a> · <a href="docs/assets/opentiara-demo.mp4">21s Full Walkthrough</a> (<a href="docs/LAUNCH_DEMO.md">demo kit</a>)</em>
+  <img src="docs/assets/opentiara-launch-motion.gif" alt="OpenTiara Studio Launch Cut: MacBook Desktop Hub pauses in PAUSED_FOR_HUMAN, phone signs with Hardware ECDSA P-256, zero-leak handoff completes with 0 B to LLM" width="760"><br>
+  <sub><strong>Studio Launch Cut · Real Desktop Hub + Android Companion</strong> — <code>PAUSED_FOR_HUMAN</code> · Hardware ECDSA P-256 · <code>0 B</code> to LLM</sub><br>
+  <em>Watch: <a href="docs/assets/opentiara-demo-15s.mp4"><strong>15s Studio Launch Cut (1080p 16:9)</strong></a> · <a href="docs/assets/opentiara-demo-9x16.mp4">12s Mobile Cut (9:16)</a> · <a href="docs/assets/opentiara-hero-banner.png">2K Studio Hero</a> · <a href="docs/assets/opentiara-demo.mp4">21s Full Walkthrough</a> (<a href="docs/LAUNCH_DEMO.md">demo kit</a>)</em>
 </p>
 
 <details>
