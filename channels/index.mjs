@@ -63,9 +63,35 @@ export function createChannelManager({
     }
   };
 
+  const onFirewallEvent = (event) => {
+    const ev = event?.detail;
+    if (!ev || ev.decision !== "block") return;
+    if (handoffQueue?.getPolicy?.()?.firewall?.notify_phone === false) return;
+    const source = String(ev.attribution?.label || ev.toolName || ev.agent || "agent").slice(0, 100);
+    const alertTicket = {
+      id: ev.id,
+      kind: "firewall_alert",
+      status: "FIREWALL_BLOCKED",
+      agent: ev.agent || "agent",
+      action: ev.ruleId || "FW-000",
+      riskLevel: ev.severity || "critical",
+      summary: `[${ev.ruleId || "FW"}] ${ev.reason || "Blocked exfiltration"} (${source})`,
+      origin: "",
+    };
+    for (const ch of activeChannels) {
+      if (typeof ch.notify !== "function") continue;
+      Promise.resolve()
+        .then(() => ch.notify(alertTicket))
+        .catch((err) => {
+          logger?.(`[channel:${ch.name || "unknown"}] firewall notify failed: ${err?.message || "error"}`);
+        });
+    }
+  };
+
   if (handoffQueue && typeof handoffQueue.addEventListener === "function") {
     handoffQueue.addEventListener("update", onTicketUpdate);
     handoffQueue.addEventListener("escalate", onTicketEscalate);
+    handoffQueue.addEventListener("firewall", onFirewallEvent);
   }
 
   function start() {
@@ -85,6 +111,7 @@ export function createChannelManager({
     if (handoffQueue && typeof handoffQueue.removeEventListener === "function") {
       handoffQueue.removeEventListener("update", onTicketUpdate);
       handoffQueue.removeEventListener("escalate", onTicketEscalate);
+      handoffQueue.removeEventListener("firewall", onFirewallEvent);
     }
     for (const ch of activeChannels) {
       try {

@@ -676,6 +676,14 @@
           <div class="inbox-list" id="inboxList">
             <div class="log-item">No external MCP agents waiting. Run a CUJ demo or connect Claude Code via <code>opentiara mcp</code>.</div>
           </div>
+
+          <div class="pane-head" style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px;">
+            <span class="pane-kicker">🛡 Live Firewall Feed</span>
+            <span class="pill" id="firewallCountPill">0 blocked</span>
+          </div>
+          <div class="inbox-list" id="firewallFeedList" style="max-height:220px;overflow-y:auto;">
+            <div class="log-item">Firewall active — 0 blocked exfiltration attempts. Run <code>opentiara demo firewall</code> to test.</div>
+          </div>
         </aside>
       </div>
     </section>
@@ -907,6 +915,7 @@ npx -y opentiara doctor</pre>
       workflows: [],
       runs: new Map(),
       handoffs: new Map(),
+      firewallEvents: [],
       activeRunId: null,
       cdp: { connected: false, tabs: [] },
       e2e: null,
@@ -1218,10 +1227,41 @@ npx -y opentiara doctor</pre>
       }
     }
 
+    function renderFirewallFeed() {
+      const listEl = $("firewallFeedList");
+      const pillEl = $("firewallCountPill");
+      if (!listEl || !pillEl) return;
+      const items = state.firewallEvents || [];
+      pillEl.textContent = `${items.length} blocked`;
+      pillEl.className = items.length > 0 ? "pill crimson" : "pill";
+      if (items.length === 0) {
+        listEl.innerHTML = `<div class="log-item">Firewall active — 0 blocked exfiltration attempts. Run <code>opentiara demo firewall</code> to test.</div>`;
+        return;
+      }
+      listEl.innerHTML = items
+        .slice(0, 15)
+        .map((ev) => {
+          const lat = typeof ev.latencyMs === "number" ? `${ev.latencyMs.toFixed(2)}ms` : "<0.1ms";
+          const src = escapeHtml(ev.attribution?.label || ev.toolName || ev.agent || "agent");
+          const rule = escapeHtml(ev.ruleId || "FW");
+          const reason = escapeHtml(ev.reason || "Blocked");
+          return `<div class="log-item" style="border-left:3px solid #dc2626;padding-left:8px;">
+            <div style="display:flex;justify-content:space-between;gap:6px;font-weight:600;font-size:12px;">
+              <span style="color:#dc2626;">🛡 ${rule}</span>
+              <span style="opacity:0.7;">${lat}</span>
+            </div>
+            <div style="font-size:12px;margin-top:2px;"><code>${src}</code></div>
+            <div style="font-size:11px;opacity:0.8;margin-top:2px;">${reason}</div>
+          </div>`;
+        })
+        .join("");
+    }
+
     function renderAll() {
       renderNodeOptions();
       renderCujControls();
       renderInbox();
+      renderFirewallFeed();
       renderRun();
       renderConnectPanel();
       renderAuditTimeline();
@@ -2269,8 +2309,18 @@ npx -y opentiara doctor</pre>
           state.handoffs.set(h.id, h);
           checkOnboardingHandshake(h);
         }
+        if (Array.isArray(data.firewallEvents)) {
+          state.firewallEvents = data.firewallEvents;
+        }
         if (!state.activeRunId && data.runs?.length) state.activeRunId = data.runs[0].id;
         renderAll();
+      });
+      es.addEventListener("firewall", (e) => {
+        sseConnected = true;
+        lastSseAt = Date.now();
+        const ev = JSON.parse(e.data);
+        state.firewallEvents = [ev, ...(state.firewallEvents || []).filter((x) => x.id !== ev.id)].slice(0, 50);
+        renderFirewallFeed();
       });
       es.addEventListener("update", (e) => {
         sseConnected = true;

@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { SecurityInvariantError } from "../../src/guard/index.mjs";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
-const ALERT_STATUSES = new Set(["PAUSED_FOR_HUMAN", "AWAITING_OTP", "LIVE_TAKEOVER"]);
+const ALERT_STATUSES = new Set(["PAUSED_FOR_HUMAN", "AWAITING_OTP", "LIVE_TAKEOVER", "FIREWALL_BLOCKED"]);
 const MAX_ACTION_AGE_MS = 5 * 60_000;
 const MAX_CLOCK_SKEW_MS = 30_000;
 const MAX_DEDUPE_KEYS = 500;
@@ -48,6 +48,15 @@ function sanitizeTicketSummary(ticket) {
   const agent = String(ticket?.agent || "mcp-agent").slice(0, 48);
   const origin = ticket?.origin ? String(ticket.origin).slice(0, 120) : "";
 
+  if (ticket?.status === "FIREWALL_BLOCKED") {
+    const rule = String(ticket?.action || "FW").slice(0, 32);
+    const summary = String(ticket?.summary || "Blocked agent exfiltration attempt").slice(0, 180);
+    return {
+      title: `OpenTiara · Firewall Blocked [${rule}]`,
+      message: `[${agent}] ${summary} (0 B secret leaked)`,
+      tags: ["rotating_light", "shield"],
+    };
+  }
   if (ticket?.status === "AWAITING_OTP") {
     return {
       title: `OpenTiara · Blind OTP Needed (${agent})`,
