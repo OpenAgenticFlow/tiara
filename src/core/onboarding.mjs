@@ -9,6 +9,87 @@ const DEFAULT_MCP_ENTRY = Object.freeze({
   args: ["-y", "opentiara", "mcp", "--auto-connect"],
 });
 
+export const PROXY_PRESETS = Object.freeze({
+  playwright: Object.freeze({
+    id: "playwright",
+    serverName: "playwright",
+    description: "Playwright MCP wrapped by opentiara proxy + Blind CDP Proxy (hard interception)",
+    usesCdpProxy: true,
+    buildUpstreamArgs: (cdpProxyPort) => [
+      "npx",
+      "-y",
+      "@playwright/mcp@latest",
+      "--cdp-endpoint",
+      `http://127.0.0.1:${cdpProxyPort}`,
+    ],
+  }),
+  "chrome-devtools": Object.freeze({
+    id: "chrome-devtools",
+    serverName: "chrome-devtools",
+    description: "Chrome DevTools MCP wrapped by opentiara proxy + Blind CDP Proxy",
+    usesCdpProxy: true,
+    buildUpstreamArgs: (cdpProxyPort) => [
+      "npx",
+      "-y",
+      "chrome-devtools-mcp@latest",
+      "--browserUrl",
+      `http://127.0.0.1:${cdpProxyPort}`,
+    ],
+  }),
+  "playwright-raw": Object.freeze({
+    id: "playwright-raw",
+    serverName: "playwright",
+    description: "Playwright MCP wrapped by opentiara proxy without CDP proxy port (Zero-CDP / standalone)",
+    usesCdpProxy: false,
+    buildUpstreamArgs: () => ["npx", "-y", "@playwright/mcp@latest"],
+  }),
+});
+
+/**
+ * Builds matched `opentiara` + proxy-wrapped browser MCP server entries for a named preset.
+ */
+export function buildProxyPresetConfig(
+  presetId,
+  { cdpProxyPort = 9223, bridgeElicitation = null } = {},
+) {
+  const key = String(presetId || "").trim().toLowerCase();
+  if (!Object.hasOwn(PROXY_PRESETS, key)) {
+    throw new SecurityInvariantError(
+      `Unknown proxy preset "${presetId}". Supported presets: ${Object.keys(PROXY_PRESETS).join(", ")}.`,
+      { code: "INVALID_PROXY_PRESET", statusCode: 400 },
+    );
+  }
+  const port = Number(cdpProxyPort);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+    throw new SecurityInvariantError(
+      `Invalid cdpProxyPort "${cdpProxyPort}". Expected integer 1024-65535.`,
+      { code: "INVALID_CDP_PROXY_PORT", statusCode: 400 },
+    );
+  }
+
+  const preset = PROXY_PRESETS[key];
+  const proxyArgs = ["-y", "opentiara", "proxy"];
+  if (bridgeElicitation && ["auto", "always", "off"].includes(String(bridgeElicitation).toLowerCase())) {
+    proxyArgs.push("--bridge-elicitation", String(bridgeElicitation).toLowerCase());
+  }
+  proxyArgs.push("--", ...preset.buildUpstreamArgs(port));
+
+  const opentiaraArgs = ["-y", "opentiara", "mcp", "--auto-connect"];
+  if (preset.usesCdpProxy) {
+    opentiaraArgs.push("--cdp-proxy-port", String(port));
+  }
+
+  return {
+    presetId: preset.id,
+    serverName: preset.serverName,
+    description: preset.description,
+    usesCdpProxy: preset.usesCdpProxy,
+    cdpProxyPort: port,
+    opentiaraEntry: { command: "npx", args: opentiaraArgs },
+    proxyEntry: { command: "npx", args: proxyArgs },
+  };
+}
+
 function hasCli(bin, spawnSyncFn = spawnSync) {
   try {
     const res = spawnSyncFn(bin, ["--version"], { stdio: "ignore", timeout: 1500 });
@@ -289,7 +370,8 @@ export function upsertTomlMcpServerConfig(
 }
 
 /**
- * Registers OpenTiara MCP in any of the 8 supported AI coding agents.
+ * Registers OpenTiara MCP (and optional `opentiara proxy` browser preset) in any of
+ * the 9 supported AI coding agents.
  */
 export function configureAgentMcp(
   agentId,
@@ -298,55 +380,116 @@ export function configureAgentMcp(
     platform = process.platform,
     env = process.env,
     spawnSyncFn = spawnSync,
+    proxyPreset = null,
+    cdpProxyPort = 9223,
+    bridgeElicitation = null,
   } = {},
 ) {
   const paths = resolveAgentPaths({ homeDir, platform, env });
+  const preset = proxyPreset
+    ? buildProxyPresetConfig(proxyPreset, { cdpProxyPort, bridgeElicitation })
+    : null;
+
+  const entriesToWrite = preset
+    ? [
+        { serverName: "opentiara", ...preset.opentiaraEntry },
+        { serverName: preset.serverName, ...preset.proxyEntry },
+      ]
+    : [{ serverName: "opentiara", command: DEFAULT_MCP_ENTRY.command, args: [...DEFAULT_MCP_ENTRY.args] }];
+
+  const applyJsonEntries = (configPath, { rootKey = "mcpServers", extraFields = null } = {}) => {
+    let anyUpdated = false;
+    let lastBackup = null;
+    for (const entry of entriesToWrite) {
+      const res = upsertMcpServerConfig(configPath, {
+        serverName: entry.serverName,
+        command: entry.command,
+        args: entry.args,
+        rootKey,
+        extraFields,
+      });
+      if (res.updated) anyUpdated = true;
+      if (res.backupPath) lastBackup = res.backupPath;
+    }
+    return {
+      updated: anyUpdated,
+      alreadyConfigured: !anyUpdated,
+      configPath,
+      backupPath: lastBackup,
+      ...(preset ? { proxyPreset: preset.presetId, servers: entriesToWrite.map((e) => e.serverName) } : {}),
+    };
+  };
 
   if (agentId === "claude-code") {
     if (hasCli("claude", spawnSyncFn)) {
-      const res = spawnSyncFn(
-        "claude",
-        ["mcp", "add", "opentiara", "--", "npx", "-y", "opentiara", "mcp", "--auto-connect"],
-        { stdio: "pipe", encoding: "utf8", timeout: 10_000, shell: false },
-      );
-      if (res && res.status === 0) {
+      let allOk = true;
+      for (const entry of entriesToWrite) {
+        const res = spawnSyncFn(
+          "claude",
+          ["mcp", "add", entry.serverName, "--", entry.command, ...entry.args],
+          { stdio: "pipe", encoding: "utf8", timeout: 10_000, shell: false },
+        );
+        if (!res || res.status !== 0) {
+          allOk = false;
+          break;
+        }
+      }
+      if (allOk) {
         return {
           updated: true,
           alreadyConfigured: false,
           viaCli: true,
           configPath: "claude mcp",
           backupPath: null,
+          ...(preset ? { proxyPreset: preset.presetId, servers: entriesToWrite.map((e) => e.serverName) } : {}),
         };
       }
     }
-    return upsertMcpServerConfig(paths.claudeCodeConfig);
+    return applyJsonEntries(paths.claudeCodeConfig);
   }
   if (agentId === "claude-desktop") {
-    return upsertMcpServerConfig(paths.claudeDesktopConfig);
+    return applyJsonEntries(paths.claudeDesktopConfig);
   }
   if (agentId === "cursor") {
-    return upsertMcpServerConfig(paths.cursorConfig);
+    return applyJsonEntries(paths.cursorConfig);
   }
   if (agentId === "vscode") {
-    return upsertMcpServerConfig(paths.vscodeConfig, {
+    return applyJsonEntries(paths.vscodeConfig, {
       rootKey: "servers",
       extraFields: { type: "stdio" },
     });
   }
   if (agentId === "windsurf") {
-    return upsertMcpServerConfig(paths.windsurfConfig);
+    return applyJsonEntries(paths.windsurfConfig);
   }
   if (agentId === "codex") {
-    return upsertTomlMcpServerConfig(paths.codexConfig);
+    let anyUpdated = false;
+    let lastBackup = null;
+    for (const entry of entriesToWrite) {
+      const res = upsertTomlMcpServerConfig(paths.codexConfig, {
+        serverName: entry.serverName,
+        command: entry.command,
+        args: entry.args,
+      });
+      if (res.updated) anyUpdated = true;
+      if (res.backupPath) lastBackup = res.backupPath;
+    }
+    return {
+      updated: anyUpdated,
+      alreadyConfigured: !anyUpdated,
+      configPath: paths.codexConfig,
+      backupPath: lastBackup,
+      ...(preset ? { proxyPreset: preset.presetId, servers: entriesToWrite.map((e) => e.serverName) } : {}),
+    };
   }
   if (agentId === "cline") {
-    return upsertMcpServerConfig(paths.clineConfig);
+    return applyJsonEntries(paths.clineConfig);
   }
   if (agentId === "gemini-cli") {
-    return upsertMcpServerConfig(paths.geminiConfig);
+    return applyJsonEntries(paths.geminiConfig);
   }
   if (agentId === "antigravity") {
-    return upsertMcpServerConfig(paths.antigravityConfig);
+    return applyJsonEntries(paths.antigravityConfig);
   }
   throw new Error(`Unsupported agentId for auto-configuration: ${agentId}`);
 }

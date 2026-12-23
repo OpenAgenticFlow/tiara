@@ -13,11 +13,17 @@ export {
 export { SimulatorNode } from "./simulator.mjs";
 export {
   CHROME_EXTENSION_ID_RE,
+  CHROMIUM_BROWSERS,
   NATIVE_HOST_NAME,
+  createNativeHostWrapper,
   decodeNativeMessages,
   encodeNativeMessage,
   generateNativeMessagingManifest,
+  getExtensionInstallStatus,
+  installNativeMessagingHost,
+  resolveBundledExtensionDir,
   resolveNativeMessagingDir,
+  resolveNativeMessagingDirs,
 } from "./native-messaging.mjs";
 export { ExtensionBridgeNode } from "./extension-bridge.mjs";
 export { createNativeHostBridge } from "./native-host.mjs";

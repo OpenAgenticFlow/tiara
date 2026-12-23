@@ -27,6 +27,7 @@ import {
 import { HandoffQueue } from "./core/handoff-queue.mjs";
 import { isKeepAwakeSupported, startKeepAwake } from "./core/keep-awake.mjs";
 import {
+  PROXY_PRESETS,
   configureAgentMcp,
   detectInstalledAgents,
   openInDefaultBrowser,
@@ -58,7 +59,10 @@ import {
   discoverLocalChromeCdp,
   findLocalChromeBinary,
   generateNativeMessagingManifest,
+  getExtensionInstallStatus,
+  installNativeMessagingHost,
   launchIsolatedChrome,
+  resolveBundledExtensionDir,
 } from "./nodes/index.mjs";
 import { startCloudflareTunnel, startNamedCloudflareTunnel } from "./tunnel/cloudflare.mjs";
 import { renderTerminalQr } from "./tunnel/qr.mjs";
@@ -1286,8 +1290,21 @@ async function askYesNo(rl, promptText, defaultYes = true) {
 }
 
 async function cmdConnect(opts) {
+  if (opts["list-presets"]) {
+    console.log("Available `opentiara proxy` hard-interception presets:\n");
+    for (const p of Object.values(PROXY_PRESETS)) {
+      console.log(`  • ${p.id.padEnd(16)} (${p.serverName}) — ${p.description}`);
+    }
+    console.log("\nExample: npx -y opentiara connect cursor --proxy playwright");
+    console.log("         npx -y opentiara connect claude-code --proxy playwright --cdp-proxy-port 9223");
+    return;
+  }
+
   const agents = detectInstalledAgents();
   const target = opts._[1];
+  const proxyPreset = opts.proxy ? String(opts.proxy).trim() : null;
+  const cdpProxyPort = opts["cdp-proxy-port"] !== undefined ? Number(opts["cdp-proxy-port"]) : 9223;
+  const bridgeElicitation = opts["bridge-elicitation"] ? String(opts["bridge-elicitation"]).trim() : null;
 
   if (opts.list || (!target && !opts.all)) {
     console.log(`Supported AI Agents (${agents.length}):\n`);
@@ -1296,7 +1313,8 @@ async function cmdConnect(opts) {
         `  ${a.detected ? "✓" : "·"} ${a.id.padEnd(15)} ${a.name.padEnd(25)} (${a.detected ? "detected" : "not detected"})`,
       );
     }
-    console.log("\nUsage: opentiara connect <agent-id>  or  opentiara connect --all");
+    console.log("\nUsage: opentiara connect <agent-id> [--proxy playwright|chrome-devtools|playwright-raw]");
+    console.log("       opentiara connect --all | opentiara connect --list-presets");
     return;
   }
 
@@ -1313,9 +1331,14 @@ async function cmdConnect(opts) {
   }
 
   for (const agent of targets) {
-    const res = configureAgentMcp(agent.id);
+    const res = configureAgentMcp(agent.id, {
+      proxyPreset,
+      cdpProxyPort,
+      bridgeElicitation,
+    });
+    const presetTag = res.proxyPreset ? ` [preset=${res.proxyPreset}: ${(res.servers || []).join(" + ")}]` : "";
     console.log(
-      `  ✓ ${agent.name}: ${res.alreadyConfigured ? "already configured" : `configured (${res.configPath})`}`,
+      `  ✓ ${agent.name}${presetTag}: ${res.alreadyConfigured ? "already configured" : `configured (${res.configPath})`}`,
     );
   }
 }
@@ -1493,6 +1516,9 @@ async function cmdSetup(opts) {
         "  No Chrome CDP detected. Launch an isolated loopback Chrome profile now?",
         true,
       );
+      if (!launchChrome) {
+        console.log("  Zero-CDP tip: Run `npx -y opentiara extension install` to connect your daily Chrome without relaunching.");
+      }
     }
 
     if (!opts["no-tunnel"]) {
@@ -1648,13 +1674,113 @@ function cmdPolicy(opts) {
   if (exitCode !== 0) process.exit(exitCode);
 }
 
-function cmdExtension(opts) {
-  const sub = String(opts._[1] || "manifest").toLowerCase();
+async function cmdExtension(opts) {
+  const sub = String(opts._[1] || "install").toLowerCase();
+  const cliPath = fileURLToPath(import.meta.url);
+
+  if (sub === "path") {
+    const extensionDir = resolveBundledExtensionDir();
+    const ready =
+      fs.existsSync(path.join(extensionDir, "manifest.json")) &&
+      fs.existsSync(path.join(extensionDir, "background.js"));
+    if (opts.json) {
+      console.log(JSON.stringify({ extensionDir, ready }, null, 2));
+    } else {
+      console.log(extensionDir);
+    }
+    return;
+  }
+
+  if (sub === "status") {
+    const status = getExtensionInstallStatus();
+    let hubConnected = false;
+    try {
+      const running = await probeRunningHub(DEFAULT_RUNTIME_PATH);
+      if (running) {
+        const res = await fetch(`${running.baseUrl}/api/status`, {
+          headers: { Authorization: `Bearer ${running.token}` },
+          signal: AbortSignal.timeout(1500),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          hubConnected = Boolean(data?.extensionBridge?.connected);
+        }
+      }
+    } catch {
+      hubConnected = false;
+    }
+    const out = { ...status, hubConnected };
+    if (opts.json) {
+      console.log(JSON.stringify(out, null, 2));
+      return;
+    }
+    console.log("OpenTiara Zero-CDP Chrome MV3 Extension Status\n");
+    console.log(`  Bundled Extension : ${out.bundledDir} (${out.bundledReady ? "ready" : "missing"})`);
+    console.log(`  Native Host Bin   : ${out.wrapperPath} (${out.wrapperInstalled ? "installed" : "not installed"})`);
+    console.log(
+      `  Browser Manifests : ${
+        out.installedManifests.length > 0
+          ? out.installedManifests.map((m) => `${m.browser} (${m.manifestPath})`).join(", ")
+          : "none installed"
+      }`,
+    );
+    console.log(`  Live Hub Bridge   : ${out.hubConnected ? "Connected" : "Not connected"}`);
+    return;
+  }
+
+  if (sub === "install") {
+    const extensionDir = resolveBundledExtensionDir();
+    let extensionId = String(opts["extension-id"] || opts.id || "").trim();
+    const browser = String(opts.browser || "chrome").trim();
+
+    if (!extensionId && !opts.json && process.stdin.isTTY && process.stdout.isTTY) {
+      console.log("\nOpenTiara Zero-CDP Chrome MV3 Extension — 1-Click Installer\n");
+      console.log("  1. Open chrome://extensions -> enable Developer mode -> click Load unpacked");
+      console.log(`  2. Select folder: ${extensionDir}`);
+      console.log("  3. Copy the 32-character Extension ID shown on the OpenTiara Companion card.\n");
+      const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+      try {
+        extensionId = (await rl.question("Paste 32-char Chrome Extension ID: ")).trim();
+      } finally {
+        rl.close();
+      }
+    }
+
+    const installed = installNativeMessagingHost({
+      extensionId,
+      cliPath,
+      browser,
+      dryRun: Boolean(opts["dry-run"]),
+    });
+
+    if (opts.json) {
+      console.log(JSON.stringify(installed, null, 2));
+      return;
+    }
+
+    console.log(
+      `${installed.dryRun ? "[dry-run] Would install" : "Installed"} OpenTiara Native Messaging host wrapper: ${installed.wrapperPath}`,
+    );
+    for (const m of installed.manifests) {
+      console.log(`  ✓ ${m.label}: ${m.manifestPath}`);
+    }
+    if (installed.windowsRegistryHints.length > 0) {
+      console.log("\nWindows Registry registration (run once in PowerShell/CMD):");
+      for (const hint of installed.windowsRegistryHints) {
+        console.log(`  ${hint}`);
+      }
+    }
+    console.log("\nDone! Reload the extension in chrome://extensions while `opentiara start` is running.");
+    return;
+  }
+
   if (sub !== "manifest") {
-    throw new Error(`Unknown extension subcommand "${sub}". Use: opentiara extension manifest --extension-id <id>`);
+    throw new Error(
+      `Unknown extension subcommand "${sub}". Use: opentiara extension <install|manifest|path|status>`,
+    );
   }
   const extensionId = String(opts["extension-id"] || opts.id || "").trim();
-  const hostPath = String(opts["host-path"] || fileURLToPath(import.meta.url));
+  const hostPath = String(opts["host-path"] || cliPath);
   const generated = generateNativeMessagingManifest({
     hostPath,
     extensionId,
@@ -1793,6 +1919,10 @@ async function cmdProxy(rawArgv) {
 
 async function main() {
   const rawArgv = process.argv.slice(2);
+  if (typeof rawArgv[0] === "string" && rawArgv[0].startsWith("chrome-extension://")) {
+    await cmdNativeHost({});
+    return;
+  }
   if (rawArgv[0] === "proxy") {
     if (rawArgv.includes("--help") || rawArgv.includes("-h")) {
       const dd = rawArgv.indexOf("--");
@@ -1824,7 +1954,7 @@ async function main() {
   } else if (command === "policy") {
     cmdPolicy(args);
   } else if (command === "extension") {
-    cmdExtension(args);
+    await cmdExtension(args);
   } else if (command === "native-host") {
     await cmdNativeHost(args);
   } else if (command === "validate") {

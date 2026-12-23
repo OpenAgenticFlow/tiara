@@ -143,9 +143,38 @@ jobs:
           name: opentiara-python-sdk
           path: sdk/python/dist/*
 
+  build-extension:
+    name: Package Zero-CDP Chrome MV3 Extension Zip
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify invariants & package MV3 extension zip
+        run: |
+          TAG="${GITHUB_REF_NAME:-${{ inputs.tag }}}"
+          node scripts/package-extension.mjs --tag "$TAG" --out "opentiara-chrome-extension-${TAG}.zip"
+
+      - name: Generate SLSA build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: "opentiara-chrome-extension-*.zip"
+
+      - name: Upload Chrome MV3 extension archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: opentiara-chrome-extension
+          path: "opentiara-chrome-extension-*.zip"
+
   github-release:
     name: Publish GitHub Release & SHA256SUMS
-    needs: [build-rust, build-android, build-python]
+    needs: [build-rust, build-android, build-python, build-extension]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
 
