@@ -79,6 +79,7 @@ Want to run the full 20-attack red-team scorecard or stream live blocks in your 
 ```bash
 npx -y opentiara demo redteam   # 20/20 attacks blocked · 0/5 false positives (<0.5ms)
 npx -y opentiara watch          # Stream real-time Little Snitch blocks from the local Hub
+npx -y opentiara receipt        # Privacy Receipt: personal data your AI read, shared, or saved
 ```
 
 **1-Click IDE & Package Manager Install:**  
@@ -231,7 +232,7 @@ tiara-rs mcp --cdp-url http://127.0.0.1:9222     # stdio HHP v1.0 MCP server
 
 ## Docs, Roadmap & License
 
-- **Specs & Docs**: [`spec/HHP-1.0.md`](spec/HHP-1.0.md) · [`docs/SECURITY_ARCHITECTURE.md`](docs/SECURITY_ARCHITECTURE.md) · [`docs/WHAT_LEAVES_YOUR_MACHINE.md`](docs/WHAT_LEAVES_YOUR_MACHINE.md) · [`docs/LAUNCH_DEMO.md`](docs/LAUNCH_DEMO.md) · [`docs/FAQ.md`](docs/FAQ.md) · [`SECURITY.md`](SECURITY.md)
+- **Specs & Docs**: [`spec/HHP-1.0.md`](spec/HHP-1.0.md) · [`docs/SECURITY_ARCHITECTURE.md`](docs/SECURITY_ARCHITECTURE.md) · [`docs/PRIVACY_RECEIPT.md`](docs/PRIVACY_RECEIPT.md) · [`docs/WHAT_LEAVES_YOUR_MACHINE.md`](docs/WHAT_LEAVES_YOUR_MACHINE.md) · [`docs/LAUNCH_DEMO.md`](docs/LAUNCH_DEMO.md) · [`docs/FAQ.md`](docs/FAQ.md) · [`SECURITY.md`](SECURITY.md)
 - **Milestones**: `v0.1`–`v0.9.0` *Shipped* · **`v1.0` Team & Enterprise Governance** *Active* · `v1.1` Optional Mobile Companion & E2E Relay ([GitHub Milestones](https://github.com/openkeep/opentiara/milestones))
 - **Contribute**: [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`good first issue`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 - **License**: **Apache-2.0** ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)) · Report security bugs via [GitHub Security Advisories](https://github.com/openkeep/opentiara/security/advisories/new)

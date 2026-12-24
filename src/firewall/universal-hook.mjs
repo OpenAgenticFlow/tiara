@@ -5,6 +5,7 @@ import { showDetachedOfflineFirewallDialog } from "../../channels/desktop-hitl/i
 import { DEFAULT_POLICY_PATH, parsePolicyFile } from "../core/policy.mjs";
 import { formatFirewallAlertBanner, inspectAgentAction } from "./index.mjs";
 import { formatOutputFirewallBanner, inspectToolOutput } from "./egress.mjs";
+import { appendPrivacyEvents, observePreTool, observeToolOutput } from "./privacy.mjs";
 
 export const SUPPORTED_HOOK_AGENTS = Object.freeze([
   "antigravity",
@@ -623,6 +624,22 @@ export async function evaluateUniversalHook({
       output: norm.toolOutput,
       policy,
     });
+    // Phase 1 Privacy Receipt: observe personal data in tool output (never blocks).
+    try {
+      const privacy = observeToolOutput({
+        agent: norm.agent,
+        toolName: norm.toolName,
+        toolInput: norm.toolInput,
+        output: norm.toolOutput,
+        cwd: norm.cwd,
+        transcriptPath: norm.transcriptPath,
+        mcpServer: norm.mcpServer,
+        policy,
+      });
+      if (privacy.events.length > 0) appendPrivacyEvents(privacy.events);
+    } catch {
+      // observation must never break the hook
+    }
     if (scan.clean) {
       return {
         normalized: norm,
@@ -661,6 +678,22 @@ export async function evaluateUniversalHook({
         scan,
       }),
     };
+  }
+
+  // Phase 1 Privacy Receipt: observe personal data the agent is about to read/share/save (never blocks).
+  try {
+    const privacy = observePreTool({
+      agent: norm.agent,
+      toolName: norm.toolName,
+      toolInput: norm.toolInput,
+      cwd: norm.cwd,
+      transcriptPath: norm.transcriptPath,
+      mcpServer: norm.mcpServer,
+      policy,
+    });
+    if (privacy.events.length > 0) appendPrivacyEvents(privacy.events);
+  } catch {
+    // observation must never break the hook
   }
 
   // Pre-tool firewall inspection (<1ms)
