@@ -195,7 +195,7 @@ Beyond blocking secret theft, OpenTiara gives agents a **0-byte Blind Vault** so
 
 | Tier | Surface | Setup | Best For |
 | :---: | :--- | :--- | :--- |
-| **1 (Default)** | **macOS Menu Bar + Desktop Popups + 1-Click Console** | `opentiara setup --yes` · `menubar` · `open` | **Zero phone needed**: live 🛡 badge & block counter, `Pause/Resume`, `SMART/STRICT/AUDIT`, native **Approve Once / Block / Always Allow** popups & 1-click Console |
+| **1 (Default)** | **macOS Menu Bar + Cross-OS Popups + Console** | `opentiara setup --yes` · `menubar` · `open` | **Zero phone needed**: live 🛡 badge, `Pause/Resume`, `SMART/STRICT/AUDIT`, native macOS/Windows/Linux **Approve / Block / Allow** popups & 1-click Console |
 | **2 (Optional)** | **`ntfy` / Telegram / Slack / Discord** | Env vars (`OPENTIARA_NTFY_TOPIC`, etc.) | Instant firewall block alerts + HMAC-signed remote Approve/Reject |
 | **3 (Optional Mobile)** | **Zero-Install PWA & Android APK** | `opentiara setup --mobile` · [`mobile/android/`](mobile/android/README.md) | Away-from-desk 5s Live Takeover, Blind-OTP & StrongBox P-256 signing |
 

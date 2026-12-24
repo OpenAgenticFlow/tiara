@@ -430,7 +430,7 @@ export async function bootHub({
   const resolvedPolicyPath =
     policyPath || (persistRuntime ? path.join(stateDir, "policy.yaml") : DEFAULT_POLICY_PATH);
   const desktopHitlEnabled =
-    (process.platform === "darwin" || env.OPENTIARA_DESKTOP_HITL === "1") &&
+    (["darwin", "win32", "linux"].includes(process.platform) || env.OPENTIARA_DESKTOP_HITL === "1") &&
     persistRuntime !== false &&
     env.OPENTIARA_DESKTOP_HITL !== "0" &&
     env.OPENTIARA_NOTIFY_DESKTOP !== "0" &&
