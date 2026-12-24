@@ -39,9 +39,7 @@ const WEB_SW_PATH = path.join(REPO_ROOT, "src/web/sw.js");
 const ICON_PATH = path.join(REPO_ROOT, "docs/assets/opentiara-icon.png");
 
 import {
-  LOOPBACK_BIND_HOSTS,
   MAX_FAILED_PAIR_ATTEMPTS,
-  MAX_JSON_BODY_BYTES,
   PAIR_RATE_WINDOW_MS,
   applySecurityHeaders,
   assertSafeBindHost,
@@ -50,10 +48,7 @@ import {
   buildSessionCookie,
   extractBearerToken,
   extractSessionCookie,
-  isHttpsRequest,
-  isTailscaleCgnatIp,
   isTokenValid,
-  parseCookies,
   readJsonBody,
   readRawBody,
   renderPairingLockHtml,

@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
 import { SecurityInvariantError } from "../guard/index.mjs";
 import { appendJsonl } from "./jsonl.mjs";
 

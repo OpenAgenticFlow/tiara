@@ -21,7 +21,6 @@ import {
   reportFirewallEventToHub,
   resolveHubConfig,
 } from "../../src/firewall/hook-runtime.mjs";
-import { parsePolicyFile, DEFAULT_POLICY_PATH } from "../../src/core/policy.mjs";
 import { inspectAgentAction, formatFirewallAlertBanner } from "../../src/firewall/index.mjs";
 import { appendPrivacyEvents, observePreTool } from "../../src/firewall/privacy.mjs";
 
