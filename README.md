@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="#try-it-in-15-seconds"><img src="https://img.shields.io/badge/version-v0.7--dev%20%C2%B7%20Node%2022%20%2B%20Rust%20tiara--rs-141413?style=flat-square" alt="Version: v0.7-dev"></a>
+  <a href="#try-it-in-15-seconds"><img src="https://img.shields.io/badge/version-v0.8.0%20%C2%B7%20Node%2022%20%2B%20Rust%20tiara--rs-141413?style=flat-square" alt="Version: v0.8.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2563EB?style=flat-square" alt="License: Apache-2.0"></a>
   <a href="spec/HHP-1.0.md"><img src="https://img.shields.io/badge/protocol-HHP%20v1.0%20%2B%20MCP-D97706?style=flat-square" alt="Protocol: HHP v1.0 + MCP"></a>
   <a href="docs/WHAT_LEAVES_YOUR_MACHINE.md"><img src="https://img.shields.io/badge/deps-0%20npm%20deps%20%7C%200%20B%20to%20LLM-15803D?style=flat-square" alt="0 npm deps | 0 B to LLM"></a>
@@ -20,6 +20,7 @@
 </p>
 
 <p align="center">
+  <a href="#install-with-your-ai-agent">Install with AI Agent</a> ·
   <a href="#try-it-in-15-seconds">Try in 15s</a> ·
   <a href="#how-it-works">How It Works</a> ·
   <a href="#security-model">Security Model</a> ·
@@ -33,6 +34,24 @@
   <img src="docs/assets/opentiara-concept-hero.png" alt="OpenTiara — Little Snitch for Claude Code, OpenClaw & MCP: blocks .env, ~/.ssh, AWS & Keychain exfiltration in <0.1ms with SKILL.md:line attribution, 0-byte Blind Vault & Hardware P-256 phone approvals" width="100%"><br>
   <sub><strong>Little Snitch for AI Agents</strong> — <code>&lt;0.1ms</code> Exfiltration Firewall · <code>SKILL.md:line</code> Attribution · <code>0 B</code> Blind Vault · Hardware P-256</sub>
 </p>
+
+---
+
+## Install with Your AI Agent
+
+> [!TIP]
+> **Paste this into Claude Code, Codex, Cursor, OpenClaw or any coding agent — it installs OpenTiara, audits your setup, and arms the firewall for you.**
+
+```text
+Install OpenTiara (https://github.com/openkeep/opentiara), the local firewall for AI agents, and set it up for me on this machine:
+
+1. Run `npx -y opentiara scan` and summarize the findings (secret-leak, prompt-injection and MCP supply-chain risks) with exact file:line.
+2. Run `npx -y opentiara shield --dry-run` and show me exactly which agent hook and MCP config files it will change. Wait for my OK before installing anything.
+3. After I confirm, run `npx -y opentiara shield --all` and `npx -y opentiara connect --all`, then `npx -y opentiara doctor` and `npx -y opentiara shield status` to verify the firewall is active.
+4. Only modify files through the `opentiara` CLI, and ask me before running any destructive or irreversible command.
+```
+
+**What the agent runs:** `scan` audits `SKILL.md`, `CLAUDE.md`, `AGENTS.md`, `.cursorrules` & MCP configs · `shield --all` installs the real-time PreToolUse/PostToolUse firewall hooks for every detected agent and wraps third-party MCP servers in `opentiara proxy` · `shield status` + `doctor` confirm what is active. Prefer the terminal? Run the same commands yourself below.
 
 ---
 
@@ -156,7 +175,7 @@ Beyond blocking secret theft, OpenTiara gives agents a **0-byte Blind Vault** so
 
 ## Where OpenTiara Fits
 
-| Dimension | Manual Hooks / Containers | `Claude Code /rc` | `1Password + Browserbase` | **OpenTiara (`v0.7` Firewall + `HHP v1.0`)** |
+| Dimension | Manual Hooks / Containers | `Claude Code /rc` | `1Password + Browserbase` | **OpenTiara (`v0.8` Firewall + `HHP v1.0`)** |
 | :--- | :--- | :--- | :--- | :--- |
 | **Real-Time Exfiltration Firewall** | Ad-hoc regexes; easy to bypass | Terminal prompts only | None for local CLI/skills | **Sub-ms firewall (`<0.1ms`), symlink/homoglyph/quote-split proof, `SKILL.md:line` attribution** |
 | **MCP `tools/list` Poisoning Guard** | None | None | None | **`opentiara proxy` cuts poisoned tool schemas (`-32003`) before LLM sees them** |
@@ -207,6 +226,6 @@ tiara-rs mcp --cdp-url http://127.0.0.1:9222     # stdio HHP v1.0 MCP server
 ## Docs, Roadmap & License
 
 - **Specs & Docs**: [`spec/HHP-1.0.md`](spec/HHP-1.0.md) · [`docs/SECURITY_ARCHITECTURE.md`](docs/SECURITY_ARCHITECTURE.md) · [`docs/WHAT_LEAVES_YOUR_MACHINE.md`](docs/WHAT_LEAVES_YOUR_MACHINE.md) · [`docs/LAUNCH_DEMO.md`](docs/LAUNCH_DEMO.md) · [`docs/FAQ.md`](docs/FAQ.md) · [`SECURITY.md`](SECURITY.md)
-- **Milestones**: `v0.1`–`v0.6` *Shipped* · **`v0.7` Little Snitch for AI Agents** *Active* · `v0.8` Native Mobile & Dual-Runtime Parity · `v0.9` Enterprise ([GitHub Milestones](https://github.com/openkeep/opentiara/milestones))
+- **Milestones**: `v0.1`–`v0.8` *Shipped* · **`v0.9` Native Mobile Apps, E2E Relay & Rust <2ms Firewall Parity** *Active* · `v1.0` Team & Enterprise Governance ([GitHub Milestones](https://github.com/openkeep/opentiara/milestones))
 - **Contribute**: [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`good first issue`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 - **License**: **Apache-2.0** ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)) · Report security bugs via [GitHub Security Advisories](https://github.com/openkeep/opentiara/security/advisories/new)
