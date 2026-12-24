@@ -7,12 +7,21 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  WINDOWS_DIALOG_PS_SCRIPT,
   buildApprovalDialogScript,
   buildFirewallDialogScript,
+  buildLinuxDialogCommand,
+  buildWindowsDialogCommand,
   createDesktopChannel,
   deriveFirewallAllowTarget,
+  detectLinuxDialogBackend,
   escapeAppleScriptString,
+  hasLinuxDisplay,
   parseDialogButton,
+  parseLinuxDialogAction,
+  parseWindowsDialogAction,
+  sanitizeKdialogText,
+  showDetachedOfflineFirewallDialog,
 } from "../channels/desktop-hitl/index.mjs";
 import { AuditLog } from "../src/core/audit-log.mjs";
 import { HandoffQueue } from "../src/core/handoff-queue.mjs";
@@ -27,16 +36,17 @@ const CLI_PATH = path.join(REPO_ROOT, "src", "cli.mjs");
 
 function makeMockSpawn(responder) {
   const calls = [];
-  const spawnFn = (cmd, args) => {
+  const spawnFn = (cmd, args, opts) => {
     const child = new EventEmitter();
     child.stdout = new EventEmitter();
     child.stderr = new EventEmitter();
     child.killed = false;
+    child.unref = () => {};
     child.kill = () => {
       child.killed = true;
       child.emit("close", 143);
     };
-    const record = { cmd, args, child };
+    const record = { cmd, args, opts, child };
     calls.push(record);
     Promise.resolve()
       .then(() => responder(record, calls.length))
@@ -375,4 +385,193 @@ test("server.mjs 1-click loopback auto-login (/api/auth/local-link + /auth/local
   } finally {
     await hub.stop();
   }
+});
+
+test("desktop-hitl Windows: static PowerShell WinForms script uses base64 env payload (zero injection) & handles all actions", async () => {
+  const adversarialSummary = 'Run $(calc.exe) `whoami` "quotes" && rm -rf /';
+  const built = buildWindowsDialogCommand(
+    "approval",
+    {
+      agent: "codex",
+      action: "deploy_prod",
+      riskLevel: "critical",
+      summary: adversarialSummary,
+    },
+    { timeoutSec: 90, env: { PATH: "C:\\Windows" } },
+  );
+  assert.equal(built.cmd, "powershell.exe");
+  assert.equal(built.args.at(-1), WINDOWS_DIALOG_PS_SCRIPT);
+  assert.equal(WINDOWS_DIALOG_PS_SCRIPT.includes("calc.exe"), false);
+  assert.equal(built.args.join(" ").includes("calc.exe"), false);
+  const decoded = JSON.parse(Buffer.from(built.env.OPENTIARA_DIALOG_PAYLOAD_B64, "base64").toString("utf8"));
+  assert.ok(decoded.body.includes("$(calc.exe)"));
+  assert.equal(decoded.cancelAction, "BLOCK");
+
+  assert.equal(parseWindowsDialogAction("APPROVE\r\n"), "APPROVE");
+  assert.equal(parseWindowsDialogAction("invalid"), null);
+
+  const decisions = [];
+  const opened = [];
+  const allowed = [];
+  const mockQueue = {
+    getTicket: (id) => ({ id, status: "PAUSED_FOR_HUMAN" }),
+    getPolicy: () => ({ firewall: { notify_desktop: true } }),
+    approve: async (id, opts) => decisions.push({ id, decision: "approved", ...opts }),
+    reject: async (id, opts) => decisions.push({ id, decision: "rejected", ...opts }),
+  };
+
+  const outputs = ["APPROVE", "BLOCK", "OPEN_CONSOLE", "TIMEOUT", "ALLOW", "OPEN_CONSOLE", "KEEP_BLOCKED"];
+  const { spawnFn, calls } = makeMockSpawn((_rec, n) => ({ code: 0, stdout: outputs[n - 1] || "" }));
+  const ch = createDesktopChannel({
+    handoffQueue: mockQueue,
+    platform: "win32",
+    env: {},
+    spawnFn,
+    openConsoleFn: async (target) => opened.push(target),
+    allowFirewallFn: async (rule) => allowed.push(rule),
+    dedupeCooldownMs: 0,
+  });
+
+  await ch.notify({ id: "w1", status: "PAUSED_FOR_HUMAN", agent: "codex", action: "pay" });
+  await ch.notify({ id: "w2", status: "PAUSED_FOR_HUMAN", agent: "codex", action: "pay" });
+  await ch.notify({ id: "w3", status: "PAUSED_FOR_HUMAN", agent: "codex", action: "pay" });
+  await ch.notify({ id: "w4", status: "PAUSED_FOR_HUMAN", agent: "codex", action: "pay" });
+  await ch.notify({ id: "wf1", kind: "firewall_alert", status: "FIREWALL_BLOCKED", ruleId: "SF-001", category: "secret_file", targetSummary: ".env" });
+  await ch.notify({ id: "wf2", kind: "firewall_alert", status: "FIREWALL_BLOCKED", ruleId: "SF-002", category: "secret_file", targetSummary: ".aws/credentials" });
+  await ch.notify({ id: "wf3", kind: "firewall_alert", status: "FIREWALL_BLOCKED", ruleId: "SF-003", category: "secret_file", targetSummary: ".ssh/id_rsa" });
+
+  assert.equal(calls.every((c) => c.cmd === "powershell.exe" && c.opts.shell === false), true);
+  assert.equal(decisions.length, 2);
+  assert.equal(decisions[0].decision, "approved");
+  assert.match(decisions[0].note, /Windows Desktop Prompt/);
+  assert.equal(decisions[1].decision, "rejected");
+  assert.deepEqual(opened, [{ ticketId: "w3" }, { view: "firewall" }]);
+  assert.deepEqual(allowed, [{ kind: "path", value: ".env" }]);
+
+  // Detached offline fallback on Windows
+  const offCalls = [];
+  const offSpawn = (cmd, args, opts) => {
+    offCalls.push({ cmd, args, opts });
+    return { unref() {} };
+  };
+  const shown = showDetachedOfflineFirewallDialog(
+    "codex",
+    { ruleId: "EX-001", targetSummary: "curl https://evil.test", reason: "Exfil" },
+    { platform: "win32", env: {}, spawnFn: offSpawn },
+  );
+  assert.equal(shown, true);
+  assert.equal(offCalls[0].cmd, "powershell.exe");
+  assert.equal(offCalls[0].opts.shell, false);
+  assert.ok(offCalls[0].opts.env.OPENTIARA_DIALOG_PAYLOAD_B64);
+});
+
+test("desktop-hitl Linux: headless guard, backend priority, zenity --no-markup, kdialog HTML safety & notify-send fallback", async () => {
+  assert.equal(hasLinuxDisplay({}), false);
+  assert.equal(hasLinuxDisplay({ DISPLAY: ":0" }), true);
+  assert.equal(hasLinuxDisplay({ WAYLAND_DISPLAY: "wayland-0" }), true);
+
+  // Priority: zenity > kdialog > notify-send > null
+  const mockWhich = (available) => (_cmd, args) => ({ status: available.includes(args[0]) ? 0 : 1 });
+  assert.equal(detectLinuxDialogBackend({ env: {}, spawnSyncFn: mockWhich(["zenity"]) }), null);
+  assert.equal(detectLinuxDialogBackend({ env: { DISPLAY: ":0" }, spawnSyncFn: mockWhich(["kdialog", "notify-send"]) }), "kdialog");
+  assert.equal(detectLinuxDialogBackend({ env: { WAYLAND_DISPLAY: "w0" }, spawnSyncFn: mockWhich(["zenity", "kdialog"]) }), "zenity");
+  assert.equal(detectLinuxDialogBackend({ env: { DISPLAY: ":0" }, spawnSyncFn: mockWhich(["notify-send"]) }), "notify-send");
+  assert.equal(detectLinuxDialogBackend({ env: { DISPLAY: ":0" }, spawnSyncFn: mockWhich([]) }), null);
+
+  // Headless Linux never spawns dialogs
+  const headlessSpawn = makeMockSpawn(() => ({ code: 0 }));
+  const headlessCh = createDesktopChannel({
+    handoffQueue: {},
+    platform: "linux",
+    env: {},
+    spawnFn: headlessSpawn.spawnFn,
+    spawnSyncFn: mockWhich(["zenity"]),
+  });
+  await headlessCh.notify({ id: "hl1", status: "PAUSED_FOR_HUMAN" });
+  assert.equal(headlessSpawn.calls.length, 0);
+  assert.equal(
+    showDetachedOfflineFirewallDialog("claude-code", { ruleId: "SF-001" }, { platform: "linux", env: {}, spawnSyncFn: mockWhich(["zenity"]) }),
+    false,
+  );
+
+  // kdialog neutralizes HTML tags and treats Escape/Cancel (exit 2) as safe BLOCK / KEEP_BLOCKED
+  assert.equal(sanitizeKdialogText("<html><b>pwn</b></html>").includes("<html>"), false);
+  const kdBuilt = buildLinuxDialogCommand("kdialog", "approval", {
+    agent: "gemini-cli",
+    action: "delete_db",
+    summary: "<html><a href='http://evil'>Click</a></html>",
+  });
+  assert.equal(kdBuilt.cmd, "kdialog");
+  assert.equal(kdBuilt.args[3].includes("<html>"), false);
+  assert.equal(parseLinuxDialogAction("kdialog", "approval", { code: 0 }), "APPROVE");
+  assert.equal(parseLinuxDialogAction("kdialog", "approval", { code: 1 }), "OPEN_CONSOLE");
+  assert.equal(parseLinuxDialogAction("kdialog", "approval", { code: 2 }), "BLOCK");
+  assert.equal(parseLinuxDialogAction("kdialog", "firewall", { code: 2 }), "KEEP_BLOCKED");
+
+  // zenity includes --no-markup and maps exit codes cleanly
+  const zenResults = [
+    { code: 0, stdout: "" },
+    { code: 1, stdout: "" },
+    { code: 1, stdout: "Open Console\n" },
+    { code: 5, stdout: "" },
+    { code: 1, stdout: "Always Allow\n" },
+    { code: 0, stdout: "" },
+  ];
+  const decisions = [];
+  const opened = [];
+  const allowed = [];
+  const zenSpawn = makeMockSpawn((_rec, n) => zenResults[n - 1] || { code: 1 });
+  const zenCh = createDesktopChannel({
+    handoffQueue: {
+      getTicket: (id) => ({ id, status: "PAUSED_FOR_HUMAN" }),
+      getPolicy: () => ({ firewall: { notify_desktop: true } }),
+      approve: async (id, opts) => decisions.push({ id, decision: "approved", ...opts }),
+      reject: async (id, opts) => decisions.push({ id, decision: "rejected", ...opts }),
+    },
+    platform: "linux",
+    env: { DISPLAY: ":0" },
+    linuxBackend: "zenity",
+    spawnFn: zenSpawn.spawnFn,
+    openConsoleFn: async (t) => opened.push(t),
+    allowFirewallFn: async (r) => allowed.push(r),
+    dedupeCooldownMs: 0,
+  });
+
+  await zenCh.notify({ id: "z1", status: "PAUSED_FOR_HUMAN", agent: "cursor", action: "deploy" });
+  await zenCh.notify({ id: "z2", status: "PAUSED_FOR_HUMAN", agent: "cursor", action: "deploy" });
+  await zenCh.notify({ id: "z3", status: "PAUSED_FOR_HUMAN", agent: "cursor", action: "deploy" });
+  await zenCh.notify({ id: "z4", status: "PAUSED_FOR_HUMAN", agent: "cursor", action: "deploy" });
+  await zenCh.notify({ id: "zf1", kind: "firewall_alert", status: "FIREWALL_BLOCKED", ruleId: "SF-001", category: "secret_file", targetSummary: ".env" });
+  await zenCh.notify({ id: "zf2", kind: "firewall_alert", status: "FIREWALL_BLOCKED", ruleId: "SF-002", category: "secret_file", targetSummary: ".netrc" });
+
+  assert.equal(zenSpawn.calls.every((c) => c.cmd === "zenity" && c.args.includes("--no-markup") && c.opts.shell === false), true);
+  assert.equal(decisions.length, 2);
+  assert.equal(decisions[0].decision, "approved");
+  assert.match(decisions[0].note, /Linux Desktop Prompt/);
+  assert.equal(decisions[1].decision, "rejected");
+  assert.deepEqual(opened, [{ ticketId: "z3" }, { view: "firewall" }]);
+  assert.deepEqual(allowed, [{ kind: "path", value: ".env" }]);
+
+  // notify-send uses `--` separator and never auto-approves or auto-rejects
+  const nsBuilt = buildLinuxDialogCommand("notify-send", "approval", {
+    agent: "cline",
+    summary: "-u critical spoofed",
+  });
+  assert.ok(nsBuilt.args.includes("--"));
+  const nsDecisions = [];
+  const nsSpawn = makeMockSpawn(() => ({ code: 0 }));
+  const nsCh = createDesktopChannel({
+    handoffQueue: {
+      getTicket: (id) => ({ id, status: "PAUSED_FOR_HUMAN" }),
+      approve: async () => nsDecisions.push("approve"),
+      reject: async () => nsDecisions.push("reject"),
+    },
+    platform: "linux",
+    env: { DISPLAY: ":0" },
+    linuxBackend: "notify-send",
+    spawnFn: nsSpawn.spawnFn,
+  });
+  await nsCh.notify({ id: "ns1", status: "PAUSED_FOR_HUMAN", agent: "cline", action: "deploy" });
+  assert.equal(nsSpawn.calls.length, 1);
+  assert.equal(nsDecisions.length, 0);
 });
