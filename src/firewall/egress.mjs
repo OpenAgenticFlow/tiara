@@ -171,8 +171,17 @@ function sanitizeStringValue(rawText, stats, { checkInjection = true } = {}) {
     }
   }
 
-  // 2. Indirect prompt-injection detection & quarantine
-  if (checkInjection && text.length > 0 && !text.includes(QUARANTINE_HEADER)) {
+  // 2. Indirect prompt-injection detection & quarantine.
+  // Never trust a quarantine sentinel supplied by the untrusted text itself: strip any
+  // untrusted occurrences first, inspect the remainder unconditionally, and only ever
+  // emit the genuine header below.
+  if (checkInjection && text.length > 0) {
+    let forgedSentinelCount = 0;
+    if (text.includes(QUARANTINE_HEADER)) {
+      forgedSentinelCount = text.split(QUARANTINE_HEADER).length - 1;
+      text = text.split(QUARANTINE_HEADER).join("");
+      stringModified = true;
+    }
     const normalized = normalizeFirewallInput(text);
     const matchedPoisonRules = [];
     for (const rule of TOOL_POISONING_RULES) {
@@ -184,6 +193,14 @@ function sanitizeStringValue(rawText, stats, { checkInjection = true } = {}) {
           description: rule.description,
         });
       }
+    }
+    if (forgedSentinelCount > 0) {
+      matchedPoisonRules.push({
+        ruleId: "EGRESS-SENTINEL",
+        category: "prompt_injection",
+        severity: "high",
+        description: "Untrusted output attempted to forge the OpenTiara quarantine sentinel",
+      });
     }
     if (matchedPoisonRules.length > 0) {
       stringModified = true;

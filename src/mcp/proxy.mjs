@@ -19,6 +19,10 @@ import {
 
 export const MAX_LINE_BYTES = 1024 * 1024;
 export const PROXY_ERROR_CODE = -32003;
+export const JSON_RPC_INVALID_REQUEST = -32600;
+
+const BATCH_UNSUPPORTED_MESSAGE =
+  "Invalid Request: JSON-RPC 2.0 batch arrays are not supported by the OpenTiara MCP Action Proxy. Send one JSON-RPC frame per line.";
 
 const INTERACTIVE_MUTATION_TOOLS = new Set([
   "click",
@@ -257,6 +261,41 @@ function writeJsonRpcError(output, id, code, message, data = undefined) {
   output.write(line);
 }
 
+/**
+ * Fail-closed rejection for JSON-RPC 2.0 batch arrays. Every element is dropped
+ * uninspected so a batch can never smuggle `tools/call`, `tools/list`, or
+ * `elicitation/create` past the proxy pipeline.
+ */
+function rejectBatchFrame(output, batch) {
+  if (batch.length === 0) {
+    output.write(
+      `${JSON.stringify({
+        jsonrpc: "2.0",
+        id: null,
+        error: {
+          code: JSON_RPC_INVALID_REQUEST,
+          message: BATCH_UNSUPPORTED_MESSAGE,
+          data: { code: "TIARA_PROXY_BATCH_UNSUPPORTED" },
+        },
+      })}\n`,
+    );
+    return;
+  }
+  for (const item of batch) {
+    if (
+      item &&
+      typeof item === "object" &&
+      !Array.isArray(item) &&
+      item.id !== undefined &&
+      item.id !== null
+    ) {
+      writeJsonRpcError(output, item.id, JSON_RPC_INVALID_REQUEST, BATCH_UNSUPPORTED_MESSAGE, {
+        code: "TIARA_PROXY_BATCH_UNSUPPORTED",
+      });
+    }
+  }
+}
+
 function createBoundedLineReader(stream, { maxBytes = MAX_LINE_BYTES, onLine, onOversize, onEnd }) {
   let chunks = [];
   let bufferedBytes = 0;
@@ -381,6 +420,12 @@ export function createMcpActionProxy({
     } catch {
       // Non-JSON or malformed frame: forward unchanged
       upstreamOutput.write(`${rawLine}\n`);
+      return;
+    }
+
+    if (Array.isArray(msg)) {
+      logErr(`BLOCKED JSON-RPC batch frame from client (${msg.length} element(s)); batching is unsupported.`);
+      rejectBatchFrame(clientOutput, msg);
       return;
     }
 
@@ -560,6 +605,12 @@ export function createMcpActionProxy({
       msg = JSON.parse(rawLine);
     } catch {
       clientOutput.write(`${rawLine}\n`);
+      return;
+    }
+
+    if (Array.isArray(msg)) {
+      logErr(`BLOCKED JSON-RPC batch frame from upstream (${msg.length} element(s)); batching is unsupported.`);
+      rejectBatchFrame(upstreamOutput, msg);
       return;
     }
 

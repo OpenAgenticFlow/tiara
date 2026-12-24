@@ -10,6 +10,7 @@ const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 const ALLOWED_PRIMITIVE_TYPES = new Set(["string", "number", "integer", "boolean"]);
 const MAX_FORM_FIELDS = 12;
 const MAX_STRING_LENGTH = 280;
+const FORBIDDEN_PROPERTY_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 function parseSafeElicitationUrl(rawUrl, { rejectPairParam = false } = {}) {
   if (typeof rawUrl !== "string" || !rawUrl.trim()) {
@@ -141,6 +142,12 @@ export function parseElicitationRequest(params) {
 
   const cleanProperties = {};
   for (const [key, prop] of entries) {
+    if (FORBIDDEN_PROPERTY_KEYS.has(key)) {
+      throw new SecurityInvariantError(
+        `MCP Form Elicitation field "${key}" uses a forbidden prototype key.`,
+        { code: "INVALID_ELICITATION_SCHEMA", statusCode: 400 },
+      );
+    }
     if (!key || !prop || typeof prop !== "object" || Array.isArray(prop)) {
       throw new SecurityInvariantError(`Invalid schema definition for field "${key}".`, {
         code: "INVALID_ELICITATION_SCHEMA",
@@ -225,6 +232,12 @@ export function validateElicitationFormContent(requestedSchema, rawContent) {
   const required = Array.isArray(requestedSchema.required) ? requestedSchema.required : [];
 
   for (const key of Object.keys(rawContent)) {
+    if (FORBIDDEN_PROPERTY_KEYS.has(key)) {
+      throw new SecurityInvariantError(
+        `Form elicitation content field "${key}" uses a forbidden prototype key.`,
+        { code: "INVALID_ELICITATION_CONTENT", statusCode: 400 },
+      );
+    }
     if (!Object.hasOwn(props, key)) {
       throw new SecurityInvariantError(`Unexpected form elicitation field "${key}".`, {
         code: "INVALID_ELICITATION_CONTENT",
@@ -236,6 +249,12 @@ export function validateElicitationFormContent(requestedSchema, rawContent) {
 
   const out = {};
   for (const [key, prop] of Object.entries(props)) {
+    if (FORBIDDEN_PROPERTY_KEYS.has(key)) {
+      throw new SecurityInvariantError(
+        `Requested schema field "${key}" uses a forbidden prototype key.`,
+        { code: "INVALID_ELICITATION_SCHEMA", statusCode: 400 },
+      );
+    }
     assertNonSensitiveField(key, prop);
     const hasVal = Object.hasOwn(rawContent, key) && rawContent[key] !== undefined && rawContent[key] !== null;
     if (!hasVal) {
