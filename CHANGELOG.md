@@ -4,6 +4,26 @@ All notable changes to **OpenTiara** are documented in this file.
 
 ## [Unreleased]
 
+## [v0.9.0] — 2026-12-24 — Desktop-First Little Snitch (macOS Menu Bar, Zero-Touch Setup, Cross-OS Popups & Rust Parity)
+
+### Added
+- **Native macOS Menu Bar Shield Agent (`#160`, PR `#164`)**:
+  - Zero-dependency pure AppKit `NSStatusBar` app (`desktop/macos-menubar/OpenTiaraMenuBar.swift`, `LSUIElement=true`) compiled & SHA-256 cached via `/usr/bin/swiftc` with strict loopback-only host guard (`127.0.0.1` / `localhost` / `::1`).
+  - Live shield badge & block counter, pending approval submenu (`Approve Once` / `Block / Reject` / `Open in Desktop Console`), `Pause/Resume Shield`, `SMART`/`STRICT`/`AUDIT` toggle, recent blocks list, Red-Team self-test trigger, and `opentiara menubar [start|stop|status|build|install|uninstall]`.
+  - Backend live firewall summary (`firewall: { enabled, mode, blockCount, allowlistCount, recentEvents }`) on `GET /api/status?light=1`, `GET /api/status`, and SSE `/api/events` snapshot, plus `enabled` support in `POST /api/firewall/allow`.
+- **Zero-Touch One-Shot Desktop Setup & Safe Onboarding Demo (`#162`, PR `#165`)**:
+  - Overhauled `opentiara setup` into a 5-step non-blocking Desktop-First pipeline (`scan` → `shield --all` + `connect --all` + MCP proxy wrapping → background Hub daemon → macOS Menu Bar + 1-click Console → optional safe demo) so AI agents finish in one command (`npx -y opentiara setup --yes --demo`) without hanging.
+  - Added `opentiara demo onboarding [--fast] [--json]`: 100% synthetic firewall block + dummy `PAUSED_FOR_HUMAN` approval walkthrough (`0` real secrets touched).
+  - Eliminated ephemeral `_npx` cache paths from installed hooks (`src/core/onboarding.mjs`) and OS background services (`src/core/service.mjs`).
+  - Synced `README.md` (9-platform table, 1-prompt AI agent install flow, Desktop-First tiers) and `.claude-plugin/skills/opentiara-pair/SKILL.md`.
+- **Cross-OS Native HITL Approval & Firewall Dialogs (`#161`, PR `#166`)**:
+  - Extended `channels/desktop-hitl/index.mjs` to **Windows** (static PowerShell WinForms script with base64 UTF-8 JSON env payload — zero string interpolation) and **Linux** (`zenity --no-markup` → HTML-safe `kdialog` → `--` safe `notify-send`, headless auto-skip).
+  - Auto-enabled across `darwin`, `win32`, and `linux` in `bootHub()`.
+- **Pure-Rust `tiara-rs` v0.6 Parity (`#117`, PR `#167`)**:
+  - Added `tiara-rs/src/audit.rs` (`HHP-AUDIT-ANCHOR-V1` SHA-256 hash-chained `AuditLog` + IEEE-P1363/DER ECDSA P-256 co-signing) and `tiara-rs/src/binding.rs` (`HHP-PAGE-V1`, `HHP-BIND-V1`, `HHP-RECEIPT-V1` redaction) with zero new crate dependencies and `tiara-guard` unchanged at **97 LOC**.
+  - Added Rust routes `GET /api/receipts`, `GET /api/handoffs/:id/receipt`, `POST /api/handoffs/:id/verify-execution` (`409 DOM_STATE_DRIFT`), `POST /api/handoffs/:id/outcome`, `GET /api/audit`, `GET /api/audit/head`, and `POST /api/audit/anchor`.
+  - Extended `scripts/hhp-conformance.mjs` to **8 cross-runtime HHP v1.0 conformance suites** (all 8 passing on both Node.js and Rust).
+
 ## [v0.8.1] — 2026-12-24 — 9-Agent Firewall Hooks, Desktop-First Native macOS HITL, 1-Click Auto-Login & Security Hardening
 
 ### Added

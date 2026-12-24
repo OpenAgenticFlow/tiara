@@ -1267,7 +1267,7 @@ async function cmdMcp(opts) {
   );
 
   const bridge = createMcpBridge({
-    serverVersion: "0.8.1",
+    serverVersion: "0.9.0",
     executeTool: async (name, args, context) => {
       if (name === "tiara_status") {
         const status = await callHub("GET", "/api/status");

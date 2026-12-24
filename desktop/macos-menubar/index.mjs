@@ -27,9 +27,9 @@ function readPackageVersion() {
   try {
     const pkgPath = path.join(REPO_ROOT, "package.json");
     const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
-    return String(pkg.version || "0.8.1");
+    return String(pkg.version || "0.9.0");
   } catch {
-    return "0.8.1";
+    return "0.9.0";
   }
 }
 
