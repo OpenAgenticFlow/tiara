@@ -485,11 +485,11 @@ dependencies = [
 
 [[package]]
 name = "tiara-guard"
-version = "0.8.0"
+version = "0.8.1"
 
 [[package]]
 name = "tiara-rs"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "aes-gcm",
  "base64",

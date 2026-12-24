@@ -4,6 +4,24 @@ All notable changes to **OpenTiara** are documented in this file.
 
 ## [Unreleased]
 
+## [v0.8.1] — 2026-12-24 — 9-Agent Firewall Hooks, Desktop-First Native macOS HITL, 1-Click Auto-Login & Security Hardening
+
+### Added
+- **Universal Multi-Agent Firewall Hooks (9 Ecosystems, `#153`)**:
+  - Native lifecycle hooks (`integrations/universal/hook.mjs`, `src/firewall/universal-hook.mjs`) for **Antigravity**, **Claude Code**, **OpenAI Codex CLI**, **Gemini CLI**, **Cursor**, **Windsurf (Cascade)**, **GitHub Copilot / VS Code**, **Cline**, and **OpenClaw**.
+  - Added `opentiara shield --agent <id[,id2]> [--workspace <dir>]` and `opentiara hook <agent> [--event pre|post]`.
+  - Added safe local screen-recording sandbox under `examples/live-recording-demo/` (synthetic honey-token `.env`, trojan `deploy-preflight/SKILL.md`, loopback `mock-collector.mjs`, poisoned MCP server, `toggle-shield.mjs`, `RECORDING_GUIDE.md`).
+- **Desktop-First Native macOS HITL & 1-Click Auto-Login (`#155`)**:
+  - Replaced broken iconless `osascript display notification` banners (which opened Script Editor's folder dialog) with interactive native macOS dialogs (`channels/desktop-hitl/index.mjs`) using OpenTiara's cached `.icns` icon and clear **`Approve Once` / `Block` / `Open Console`** & **`Keep Blocked` / `Always Allow` / `Open Console`** buttons.
+  - Added strictly loopback-only, single-use 60s auto-login (`POST /api/auth/local-link`, `GET /auth/local`) and `opentiara open` CLI — zero manual token copy-paste or mobile app required.
+  - Added `#firewall` / `#studio` hash routing and Desktop-First wording across Web Console and MCP `tiara_request_approval` guidance.
+
+### Fixed & Hardened
+- **Antigravity Hook Dogfooding Hardening (`#154`)**: Scoped `ANTIGRAVITY_SHIELD_MATCHER`, added `META_ORCHESTRATION_TOOLS` early-allow, prevented `HHP-001` false positives on file-edit tools and benign `git checkout`, and excluded built-in Antigravity system skills from attribution.
+- **`HHP-001` Dev-CLI Prose Scoping**: Benign `gh` (`issue`/`pr`/`run`/`workflow`/`release`) and non-force `git` commands no longer false-positive on prose words (`payment`, `checkout`, `--delete-branch`) while secret reads, exfiltration, and destructive commands remain hard-blocked (`SF-001`/`EX-001`).
+- **MCP Proxy & Egress Security Hardening (`#156`, `#157`, `#158`)**: Rejected JSON-RPC batch frames in `src/mcp/proxy.mjs` and hardened egress/elicitation validation.
+- **README Onboarding (`#159`)**: Added prominent install-with-your-AI-agent prompt and fixed `v0.7` version drift.
+
 ## [v0.8.0] — 2026-12-24 — Bidirectional AI Agent Firewall, Interactive Little Snitch & Live Attack Simulator
 
 ### Killer Features (`#145`, `#146`, `#147`, `#148`)

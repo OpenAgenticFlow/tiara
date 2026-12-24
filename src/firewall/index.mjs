@@ -80,6 +80,38 @@ const META_ORCHESTRATION_TOOLS = new Set([
 ]);
 
 /**
+ * Returns true when a shell command is a standard non-destructive GitHub CLI (`gh`)
+ * or Git CLI (`git`) developer workflow command whose prose arguments (`--body`, `-m`,
+ * `--delete-branch`) must not false-positive on e-commerce `HHP-001` keywords.
+ * Secret reads, outbound exfiltration, credential dumps, and destructive CLI rules
+ * (Check 2) are ALWAYS evaluated before Check 5 and still hard-block normally.
+ */
+function isNonFinancialDevCliCommand(cmd) {
+  const raw = String(cmd || "").trim();
+  if (!raw) return false;
+  if (/\b(?:sendmail|mailx|stripe|gcloud|aws|kubectl|terraform|curl|wget)\b/i.test(raw)) {
+    return false;
+  }
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#") && !/^set\s+-[a-z]+/i.test(l));
+  const first = lines[0] || "";
+  if (
+    /^gh\s+(?:issue|pr|run|workflow|release)\s+(?:create|edit|comment|list|view|checks|merge|watch|rerun)\b/i.test(first)
+  ) {
+    return true;
+  }
+  if (
+    /^git\s+(?:checkout|switch|commit|branch|tag|merge|pull|fetch|push|status|diff|log|add)\b/i.test(first) &&
+    !/--force\b|-f\b|--hard\b/i.test(raw)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
  * Normalizes adversarial agent inputs to defeat Unicode NFKC/fullwidth,
  * zero-width/bidi controls, Cyrillic/Greek homoglyphs, ANSI-C hex escapes
  * (e.g. `$'\x2e\x65\x6e\x76'`), `$IFS` separators, shell quote-splitting
@@ -437,9 +469,8 @@ export function inspectAgentAction({
   }
 
   // Check 5: Immutable HHP v1.0 human-approval actions (payments, account delete, outbound email/SMS)
-  if (!matchedRule && !FILE_TOOLS.has(lowerTool)) {
-    const scrubGit = (s) => String(s || "").replace(/git\s+check[o]ut\b/gi, "git_branch_op");
-    const hitlCheck = requiresHumanApproval(`${normTool} ${scrubGit(normCommand)} ${scrubGit(normRaw)}`);
+  if (!matchedRule && !FILE_TOOLS.has(lowerTool) && !isNonFinancialDevCliCommand(normCommand)) {
+    const hitlCheck = requiresHumanApproval(`${normTool} ${normCommand} ${normRaw}`);
     if (hitlCheck.blocked) {
       matchedRule = {
         id: "HHP-001",
