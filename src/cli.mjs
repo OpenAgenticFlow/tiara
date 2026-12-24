@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -34,6 +34,7 @@ import {
   installAgentShield,
   installClaudeCodeShield,
   installOpenClawShield,
+  isEphemeralNpxPath,
   openInDefaultBrowser,
   uninstallAgentShield,
   uninstallClaudeCodeShield,
@@ -43,7 +44,11 @@ import {
 } from "./core/onboarding.mjs";
 import { runUniversalHookCli } from "./firewall/universal-hook.mjs";
 import { formatScanReport, scanSkillsAndMcp } from "./firewall/scanner.mjs";
-import { runFirewallDemo, printRedTeamBenchmark } from "./firewall/demo.mjs";
+import {
+  printRedTeamBenchmark,
+  runFirewallDemo,
+  runSafeOnboardingDemo,
+} from "./firewall/demo.mjs";
 import { runFirewallWatch } from "./firewall/watch.mjs";
 import { TiaraOrchestrator } from "./core/orchestrator.mjs";
 import {
@@ -175,8 +180,8 @@ Usage:
   opentiara open     [--ticket <id>] [--view live|firewall|studio] [--hub-url http://127.0.0.1:7742] [--token <TOKEN>] [--no-open] [--json]
   opentiara menubar  [start|stop|status|build|install|uninstall] [--rebuild] [--dry-run] [--json]
   opentiara watch    [--hub-url http://127.0.0.1:7742] [--token <TOKEN>] [--no-color]
-  opentiara demo     [firewall|redteam] [--fast] [--json]
-  opentiara setup    [--yes] [--launch-chrome] [--keep-awake] [--no-tunnel] [--no-open]
+  opentiara demo     [firewall|redteam|onboarding] [--fast] [--json]
+  opentiara setup    [--yes] [--dry-run] [--mode smart|strict|audit] [--demo|--skip-demo] [--no-service] [--no-menubar] [--no-open] [--mobile] [--json]
   opentiara start    [--persistent-pair] [--launch-chrome] [--auto-connect] [--keep-awake] [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel tailscale|cloudflare|cloudflare-named] [--tunnel-token <TOKEN>] [--public-url <HTTPS_URL>] [--imessage-otp] [--require-e2e] [--no-qr]
   opentiara mcp      [--launch-chrome] [--auto-connect] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel tailscale|cloudflare] [--imessage-otp] [--require-e2e] [--ephemeral] [--no-qr]
   opentiara proxy    [--server-name <name>] [--hub-url http://127.0.0.1:7742] [--token <TOKEN>] [--policy <file>] -- <cmd> [args...]
@@ -1578,153 +1583,350 @@ async function cmdAudit(opts) {
 }
 
 async function cmdSetup(opts) {
-  console.log("\nOpenTiara v0.7 — 30-Second Guided Setup");
-  console.log('("AI handles 90%. Your phone handles the last 10%.")\n');
-
-  const interactive = !opts.yes && Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  const dryRun = Boolean(opts["dry-run"]);
+  const jsonMode = Boolean(opts.json);
+  const mobileMode = Boolean(opts.mobile || opts.foreground);
+  const interactive = !opts.yes && !jsonMode && !dryRun && Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const rl = interactive
     ? readline.createInterface({ input: process.stdin, output: process.stdout })
     : null;
+  const log = (msg) => {
+    if (!jsonMode) console.log(msg);
+  };
 
-  let launchChrome = Boolean(opts["launch-chrome"]);
-  let selectedTunnel = null;
+  const cliPath = fileURLToPath(import.meta.url);
+  const hookScriptPath = path.join(REPO_ROOT, "integrations", "claude-code", "pre-tool-use-hook.mjs");
+  const postHookScriptPath = path.join(REPO_ROOT, "integrations", "claude-code", "post-tool-use-hook.mjs");
+  const openclawPluginPath = path.join(REPO_ROOT, "integrations", "openclaw", "opentiara-firewall-plugin.mjs");
+  const universalHookPath = path.join(REPO_ROOT, "integrations", "universal", "hook.mjs");
+  const multiAgentIds = ["antigravity", "codex", "gemini-cli", "cursor", "windsurf", "vscode", "cline"];
+  const mode = String(opts.mode || "smart").toLowerCase();
+  const host = String(opts.host || process.env.OPENTIARA_HOST || "127.0.0.1");
+  const port = Number(opts.port ?? process.env.OPENTIARA_PORT ?? 7742);
+  const cdpUrl = String(opts["cdp-url"] || process.env.OPENTIARA_CDP_URL || "http://127.0.0.1:9222");
+  const imessageOtp = Boolean(opts["imessage-otp"] || process.env.OPENTIARA_IMESSAGE_OTP === "1");
+  const keepAwake = Boolean(opts["keep-awake"] || process.env.OPENTIARA_KEEP_AWAKE === "1");
+  const launchChrome = Boolean(opts["launch-chrome"]);
+  const ephemeralNpx = isEphemeralNpxPath(cliPath);
+
+  const summary = {
+    ok: true,
+    dryRun,
+    ephemeralNpx,
+    scan: null,
+    detectedAgents: [],
+    shield: { claudeCode: null, openclaw: null, agents: {}, wrappedMcpCount: 0 },
+    mcpConfigured: [],
+    policy: null,
+    service: null,
+    hub: { running: false, baseUrl: `http://${host}:${port}` },
+    menubar: null,
+    consoleOpened: false,
+    demo: null,
+  };
+
+  log(`\n🛡  OpenTiara — Zero-Touch Desktop Setup${dryRun ? " (dry-run)" : ""}`);
+  log("   Little Snitch for AI Agents · <0.1ms Firewall · Native Desktop Approvals · 1-Click Console\n");
+
+  let selectedTunnel = opts.tunnel ? String(opts.tunnel) : null;
+  let runDemo = Boolean(opts.demo);
 
   try {
-    // Step 1/3: Detect and optionally register MCP across all 8 supported AI agents
+    // Step 1/5: Pre-Flight Risk Audit (read-only)
+    log("Step 1/5 · Pre-Flight Risk Audit (`opentiara scan`)");
+    const scanReport = scanSkillsAndMcp({ includeDefaults: true });
+    summary.scan = {
+      filesScanned: scanReport.summary.filesScanned,
+      critical: scanReport.summary.critical,
+      high: scanReport.summary.high,
+      medium: scanReport.summary.medium,
+      totalFindings: scanReport.summary.totalFindings,
+    };
+    log(
+      `  ✓ Scanned ${scanReport.summary.filesScanned} file(s): ${scanReport.summary.critical} critical, ${scanReport.summary.high} high, ${scanReport.summary.medium} medium risk finding(s).`,
+    );
+
+    // Step 2/5: Universal Firewall Shield + MCP Registration across all detected AI agents
+    log("\nStep 2/5 · Universal Firewall Shield & MCP Registration");
     const agents = detectInstalledAgents();
     const detected = agents.filter((a) => a.detected);
-    console.log(`Step 1/3 · AI Agent Detection (${agents.length} supported clients)`);
-    if (detected.length > 0) {
-      for (const agent of detected) {
-        const shouldConfig = await askYesNo(
-          rl,
-          `  Detected ${agent.name}. Auto-register OpenTiara MCP now?`,
-          true,
-        );
-        if (shouldConfig) {
-          try {
-            const res = configureAgentMcp(agent.id);
-            console.log(
-              `  ✓ ${agent.name}: ${res.alreadyConfigured ? "already configured" : `configured (${res.configPath})`}`,
-            );
-          } catch (err) {
-            console.log(`  ! ${agent.name} skipped: ${err.message}`);
-          }
+    const detectedMap = new Map(agents.map((a) => [a.id, a.detected]));
+    summary.detectedAgents = detected.map((a) => a.id);
+
+    const shouldArmClaude = detectedMap.get("claude-code") || fs.existsSync(path.join(os.homedir(), ".claude"));
+    if (shouldArmClaude) {
+      summary.shield.claudeCode = installClaudeCodeShield({
+        hookScriptPath,
+        postHookScriptPath,
+        dryRun,
+      });
+      log(
+        `  ✓ Claude Code Pre+Post Shield: ${dryRun ? "would configure" : summary.shield.claudeCode.alreadyConfigured ? "already active" : "installed"} (${summary.shield.claudeCode.settingsPath})`,
+      );
+    }
+
+    if (detectedMap.get("openclaw") || fs.existsSync(path.join(os.homedir(), ".openclaw"))) {
+      summary.shield.openclaw = installOpenClawShield({ pluginPath: openclawPluginPath, dryRun });
+      log(`  ✓ OpenClaw Firewall Plugin: ${dryRun ? "would configure" : "active"}`);
+    }
+
+    for (const id of multiAgentIds) {
+      if (detectedMap.get(id)) {
+        const res = installAgentShield(id, { universalHookPath, dryRun });
+        summary.shield.agents[id] = res;
+        log(`  ✓ ${id} Firewall Hook: ${dryRun ? "would configure" : res.alreadyConfigured ? "already active" : "installed"} (${res.configPath})`);
+      }
+    }
+
+    const wrapRes = wrapAgentMcpConfigs({ dryRun });
+    summary.shield.wrappedMcpCount = wrapRes.wrapped.length;
+    if (wrapRes.wrapped.length > 0) {
+      log(`  ✓ Wrapped ${wrapRes.wrapped.length} third-party MCP server(s) with opentiara proxy${dryRun ? " (dry-run)" : ""}.`);
+    }
+
+    for (const agent of detected) {
+      if (dryRun) {
+        summary.mcpConfigured.push({ id: agent.id, name: agent.name, dryRun: true });
+        log(`  • Would register OpenTiara MCP in ${agent.name}`);
+      } else {
+        try {
+          const res = configureAgentMcp(agent.id);
+          summary.mcpConfigured.push({
+            id: agent.id,
+            name: agent.name,
+            alreadyConfigured: Boolean(res.alreadyConfigured),
+            configPath: res.configPath,
+          });
+          log(
+            `  ✓ ${agent.name} MCP: ${res.alreadyConfigured ? "already configured" : `configured (${res.configPath})`}`,
+          );
+        } catch (err) {
+          summary.mcpConfigured.push({ id: agent.id, name: agent.name, error: err.message });
+          log(`  ! ${agent.name} MCP skipped: ${err.message}`);
         }
       }
+    }
+    if (detected.length === 0) {
+      log("  • No AI agent config directories detected yet. Run `npx -y opentiara shield --all` after installing an agent.");
+    }
+
+    if (!dryRun) {
+      summary.policy = updatePolicyFirewall({
+        filePath: opts.policy ? String(opts.policy) : DEFAULT_POLICY_PATH,
+        mode,
+        enabled: true,
+      });
+      log(`  ✓ Firewall Policy: mode=${summary.policy.firewall.mode}, enabled=true (${summary.policy.filePath})`);
     } else {
-      console.log("  No AI agent config detected yet. Run `npx -y opentiara connect --list` anytime.");
+      summary.policy = { dryRun: true, mode, filePath: opts.policy ? String(opts.policy) : DEFAULT_POLICY_PATH };
+      log(`  • Would ensure policy.yaml (mode=${mode}, enabled=true)`);
     }
 
-    // Step 2/3: Chrome CDP & Permanent 5G Phone Pairing (Tailscale Serve preferred, Cloudflare fallback)
-    console.log("\nStep 2/3 · Chrome CDP & 5G Phone Pairing");
-    const cdpUrl = String(opts["cdp-url"] || process.env.OPENTIARA_CDP_URL || "http://127.0.0.1:9222");
-    const probe = await new ChromeCdpNode({ cdpUrl, autoConnect: true }).probe();
-    if (probe.connected) {
-      console.log(`  ✓ Chrome CDP detected (${probe.tabs.length} tab(s) @ ${probe.cdpUrl})`);
-    } else if (!launchChrome && findLocalChromeBinary()) {
-      launchChrome = await askYesNo(
-        rl,
-        "  No Chrome CDP detected. Launch an isolated loopback Chrome profile now?",
-        true,
-      );
-      if (!launchChrome) {
-        console.log("  Zero-CDP tip: Run `npx -y opentiara extension install` to connect your daily Chrome without relaunching.");
+    // Step 3/5: Local Background Hub Daemon
+    log("\nStep 3/5 · Local Background Hub Daemon");
+    if (!dryRun) {
+      saveConfig({
+        host,
+        port,
+        cdpUrl,
+        autoConnect: true,
+        launchChrome,
+        tunnel: selectedTunnel || "none",
+        imessageOtp,
+        keepAwake,
+        persistentPair: true,
+      });
+    }
+
+    if (opts["no-service"]) {
+      summary.service = { skipped: true };
+      log("  • Skipped background Hub service (--no-service).");
+    } else if (dryRun) {
+      summary.service = installService({ cliPath, dryRun: true });
+      log(`  • Would install background service: ${summary.service.servicePath}`);
+    } else if (!mobileMode) {
+      try {
+        summary.service = installService({ cliPath, dryRun: false });
+        log(
+          `  ✓ Background Hub service installed (${summary.service.servicePath})${summary.service.loaded ? " & loaded" : ""}.`,
+        );
+      } catch (err) {
+        summary.service = { installed: false, error: err.message };
+        log(`  ! Background service registration skipped: ${err.message}`);
+      }
+
+      // Ensure Hub is actually reachable right now
+      let liveRuntime = await probeRunningHub(DEFAULT_RUNTIME_PATH);
+      if (!liveRuntime) {
+        for (let i = 0; i < 6; i += 1) {
+          await new Promise((r) => setTimeout(r, 250));
+          liveRuntime = await probeRunningHub(DEFAULT_RUNTIME_PATH);
+          if (liveRuntime) break;
+        }
+      }
+      if (!liveRuntime) {
+        try {
+          const child = spawn(
+            process.execPath,
+            [cliPath, "start", "--persistent-pair", "--no-qr", "--host", host, "--port", String(port)],
+            { detached: true, stdio: "ignore", shell: false },
+          );
+          child.unref?.();
+          for (let i = 0; i < 10; i += 1) {
+            await new Promise((r) => setTimeout(r, 250));
+            liveRuntime = await probeRunningHub(DEFAULT_RUNTIME_PATH);
+            if (liveRuntime) break;
+          }
+        } catch {
+          // best effort
+        }
+      }
+      if (liveRuntime) {
+        summary.hub = { running: true, baseUrl: liveRuntime.baseUrl, pid: liveRuntime.pid ?? null };
+        log(`  ✓ Local Hub LIVE at ${liveRuntime.baseUrl} (0 public ports).`);
+      } else {
+        log(`  • Local Hub will start automatically on next MCP call or via \`opentiara start\`.`);
       }
     }
 
-    if (!opts["no-tunnel"]) {
-      if (process.env.OPENTIARA_CLOUDFLARE_TUNNEL_TOKEN && process.env.OPENTIARA_PUBLIC_URL) {
-        const useNamed = await askYesNo(
+    // Step 4/5: Native macOS Menu Bar + 1-Click Desktop Console
+    log("\nStep 4/5 · Native Desktop Menu Bar & 1-Click Console");
+    if (process.platform === "darwin" && !opts["no-menubar"]) {
+      if (dryRun) {
+        const b = buildMacOsMenuBarApp({ dryRun: true });
+        const li = installMacOsMenuBarLoginItem({ cliPath, dryRun: true });
+        summary.menubar = { dryRun: true, appPath: b.appPath, launchAgentPath: li.launchAgentPath };
+        log(`  • Would build & launch macOS Menu Bar app (${b.appPath}) + Login Item.`);
+      } else {
+        try {
+          const li = installMacOsMenuBarLoginItem({ cliPath });
+          const started = startMacOsMenuBar({ cliPath });
+          summary.menubar = {
+            installed: li.installed,
+            loaded: li.loaded,
+            started: started.started,
+            alreadyRunning: started.alreadyRunning,
+            pid: started.pid,
+            appPath: started.appPath,
+          };
+          log(
+            `  ✓ macOS Menu Bar Shield ${started.alreadyRunning ? "already running" : "LAUNCHED"} in top-right status bar${started.pid ? ` (pid ${started.pid})` : ""} + Login Item installed.`,
+          );
+        } catch (err) {
+          summary.menubar = { installed: false, error: err.message };
+          log(`  ! macOS Menu Bar skipped: ${err.message}`);
+        }
+      }
+    } else if (opts["no-menubar"]) {
+      summary.menubar = { skipped: true };
+      log("  • Skipped macOS Menu Bar (--no-menubar).");
+    } else {
+      summary.menubar = { supported: false, platform: process.platform };
+      log(`  • Native macOS Menu Bar skipped on ${process.platform} (use \`opentiara open\` for 1-click Desktop Console).`);
+    }
+
+    if (!opts["no-open"] && !dryRun && !jsonMode && process.env.CI !== "true" && summary.hub.running) {
+      try {
+        const rt = JSON.parse(fs.readFileSync(DEFAULT_RUNTIME_PATH, "utf8"));
+        const res = await fetch(`${rt.baseUrl}/api/auth/local-link`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${rt.token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ view: "live" }),
+          signal: AbortSignal.timeout(2500),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          openInDefaultBrowser(data.url);
+          summary.consoleOpened = true;
+          log("  ✓ Opened 1-click Desktop Console in your browser (auto-signed-in, zero token paste).");
+        }
+      } catch {
+        // non-fatal
+      }
+    }
+
+    // Step 5/5: Interactive Guided Safe Onboarding Demo (#162)
+    log("\nStep 5/5 · Safe Onboarding Demo (0 Real Secrets)");
+    if (dryRun) {
+      log("  • Would offer 15-second Safe Onboarding Demo (`opentiara demo onboarding`).");
+    } else if (opts["skip-demo"]) {
+      log("  • Skipped safe demo (--skip-demo). Run anytime: `npx -y opentiara demo onboarding`");
+    } else {
+      if (interactive && !runDemo) {
+        runDemo = await askYesNo(
           rl,
-          `  Named Cloudflare Tunnel configured (${process.env.OPENTIARA_PUBLIC_URL}). Use permanent HTTPS URL (recommended)?`,
+          "  Run the 15-second Safe Demo (1 synthetic firewall block + 1 dummy approval popup, 0 real secrets)?",
           true,
         );
-        if (useNamed) selectedTunnel = "cloudflare-named";
       }
-      if (!selectedTunnel && hasCliBinary("tailscale")) {
-        const tsStatus = probeTailscaleStatus();
-        const tsHint = tsStatus.dnsName ? ` (https://${tsStatus.dnsName})` : "";
-        const useTs = await askYesNo(
-          rl,
-          `  tailscale detected${tsHint}. Use permanent Tailscale Serve HTTPS (recommended — keeps iOS/Android PWA Push valid across restarts)?`,
-          true,
-        );
-        if (useTs) selectedTunnel = "tailscale";
-      }
-      if (!selectedTunnel && hasCliBinary("cloudflared")) {
-        const useCf = await askYesNo(
-          rl,
-          "  cloudflared detected. Start an ephemeral 30s-trial Cloudflare Quick Tunnel? (Note: trycloudflare.com URL rotates on restart; use Tailscale Serve or Named Tunnel for permanent iOS PWA Push)",
-          true,
-        );
-        if (useCf) selectedTunnel = "cloudflare";
-      }
-      if (!selectedTunnel && !hasCliBinary("tailscale") && !hasCliBinary("cloudflared")) {
-        console.log("  Tip: Install `tailscale` (permanent HTTPS) or `cloudflared` for away-from-desk 5G phone access.");
+      if (runDemo) {
+        let rt = null;
+        try {
+          if (fs.existsSync(DEFAULT_RUNTIME_PATH)) {
+            rt = JSON.parse(fs.readFileSync(DEFAULT_RUNTIME_PATH, "utf8"));
+          }
+        } catch {
+          rt = null;
+        }
+        summary.demo = await runSafeOnboardingDemo({
+          fast: !interactive || Boolean(opts.yes || opts.fast),
+          json: false,
+          interactive,
+          color: !opts["no-color"] && Boolean(process.stdout.isTTY),
+          hubUrl: summary.hub.running ? rt?.baseUrl || "" : "",
+          token: summary.hub.running ? rt?.token || "" : "",
+          stdout: jsonMode ? { write: () => {} } : process.stdout,
+        });
+      } else {
+        log("  • Run anytime to test a safe synthetic block & dummy approval: `npx -y opentiara demo onboarding`");
       }
     }
   } finally {
     rl?.close();
   }
 
-  const host = String(opts.host || process.env.OPENTIARA_HOST || "127.0.0.1");
-  const port = Number(opts.port ?? process.env.OPENTIARA_PORT ?? 7742);
-  const cdpUrl = String(opts["cdp-url"] || process.env.OPENTIARA_CDP_URL || "http://127.0.0.1:9222");
-  const imessageOtp = Boolean(opts["imessage-otp"] || process.env.OPENTIARA_IMESSAGE_OTP === "1");
-
-  const keepAwake = Boolean(opts["keep-awake"] || process.env.OPENTIARA_KEEP_AWAKE === "1");
-
-  saveConfig({
-    host,
-    port,
-    cdpUrl,
-    autoConnect: true,
-    launchChrome,
-    tunnel: selectedTunnel || "none",
-    imessageOtp,
-    keepAwake,
-    persistentPair: true,
-  });
-
-  // Step 3/3: Boot Hub with Persistent Pairing + VAPID Web Push, print QR & open 10-second handshake UI
-  console.log("\nStep 3/3 · Launching Pocket Inbox & 10-Second Phone Handshake...");
-  const hub = await bootHub({
-    host,
-    port,
-    cdpUrl,
-    autoConnect: true,
-    launchChrome,
-    tunnel: selectedTunnel,
-    imessageOtp,
-    keepAwake,
-    persistentPair: true,
-    persistRuntime: true,
-    showQr: !opts["no-qr"],
-    log: console.log,
-  });
-
-  const onboardingCode = hub.tiaraServer.mintOneTimePairingCode();
-  const onboardingUrl = `${hub.localBaseUrl}/#pair=${onboardingCode}&onboarding`;
-  if (!opts["no-open"]) {
-    try {
-      openInDefaultBrowser(onboardingUrl);
-      console.log(`Opened desktop onboarding & 10s phone test in your browser: ${hub.localBaseUrl}/#onboarding`);
-    } catch {
-      // headless / non-desktop environment
-    }
+  if (mobileMode && !dryRun) {
+    // Opt-in legacy foreground Hub + QR/tunnel flow
+    log("\nLaunching foreground Hub for Mobile Pairing (`--mobile`)...");
+    const hub = await bootHub({
+      host,
+      port,
+      cdpUrl,
+      autoConnect: true,
+      launchChrome,
+      tunnel: selectedTunnel,
+      imessageOtp,
+      keepAwake,
+      persistentPair: true,
+      persistRuntime: true,
+      showQr: !opts["no-qr"],
+      log: console.log,
+    });
+    const shutdown = async () => {
+      await hub.stop();
+      process.exit(0);
+    };
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
+    return;
   }
 
-  console.log("\nNext: Scan the QR code above on your phone -> tap Enable Lock-Screen Push -> run the 10s Test Approval.");
-  console.log("Tip : Run `npx -y opentiara service install` to keep OpenTiara running in the background after closing this terminal.");
-  console.log("Press Ctrl+C to shut down cleanly.\n");
+  if (jsonMode) {
+    console.log(JSON.stringify(summary, null, 2));
+    return;
+  }
 
-  const shutdown = async () => {
-    await hub.stop();
-    process.exit(0);
-  };
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+  if (ephemeralNpx) {
+    log("\nTip: Installed via ephemeral `npx` cache — hooks & daemon use resilient `opentiara` commands.");
+    log("     For instant zero-cache startup, install globally: `npm i -g opentiara` or `brew install openkeep/tap/opentiara`");
+  }
+  log("\n✅ OpenTiara Desktop Shield is ready!");
+  log("   • Open Console anytime : `npx -y opentiara open`");
+  log("   • Check diagnostics    : `npx -y opentiara doctor`");
+  log("   • macOS Menu Bar       : `npx -y opentiara menubar status`\n");
 }
 
 function cmdPolicy(opts) {
@@ -2511,8 +2713,8 @@ async function cmdDemo(opts) {
     }
     return;
   }
-  if (target !== "firewall") {
-    throw new Error(`Unknown demo "${target}". Available: firewall | redteam`);
+  if (target !== "firewall" && target !== "onboarding") {
+    throw new Error(`Unknown demo "${target}". Available: firewall | redteam | onboarding`);
   }
   let runtime = null;
   try {
@@ -2528,6 +2730,17 @@ async function cmdDemo(opts) {
   const token = String(
     opts.token || process.env.OPENTIARA_HUB_TOKEN || process.env.OPENTIARA_TOKEN || runtime?.token || "",
   );
+  if (target === "onboarding") {
+    await runSafeOnboardingDemo({
+      fast: Boolean(opts.fast),
+      json: Boolean(opts.json),
+      interactive: !opts.fast && Boolean(process.stdin.isTTY && process.stdout.isTTY),
+      color: !opts["no-color"] && Boolean(process.stdout.isTTY),
+      hubUrl,
+      token,
+    });
+    return;
+  }
   await runFirewallDemo({
     fast: Boolean(opts.fast),
     json: Boolean(opts.json),

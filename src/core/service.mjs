@@ -2,6 +2,28 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isEphemeralNpxPath, resolvePermanentCliBinary } from "./onboarding.mjs";
+
+export function resolveServiceProgramArgs({
+  nodeBin = process.execPath,
+  cliPath,
+  args = ["start", "--persistent-pair", "--no-qr"],
+  platform = process.platform,
+  permanentBin = undefined,
+} = {}) {
+  if (!cliPath) throw new Error("cliPath is required.");
+  if (!isEphemeralNpxPath(cliPath)) {
+    return [nodeBin, cliPath, ...args];
+  }
+  const bin = permanentBin !== undefined ? permanentBin : resolvePermanentCliBinary({ platform });
+  if (bin) {
+    return [bin, ...args];
+  }
+  if (platform === "win32") {
+    return ["npx", "-y", "opentiara", ...args];
+  }
+  return ["/usr/bin/env", "npx", "-y", "opentiara", ...args];
+}
 
 function escapeXml(value) {
   return String(value ?? "")
@@ -21,11 +43,18 @@ export function generateLaunchAgentPlist({
   homeDir = os.homedir(),
   args = ["start", "--persistent-pair", "--no-qr"],
   label = "dev.opentiara.hub",
+  permanentBin = undefined,
 } = {}) {
   if (!cliPath) throw new Error("cliPath is required.");
   const logDir = path.join(homeDir, ".opentiara", "logs");
   const logFile = path.join(logDir, "hub.log");
-  const progArgs = [nodeBin, cliPath, ...args];
+  const progArgs = resolveServiceProgramArgs({
+    nodeBin,
+    cliPath,
+    args,
+    platform: "darwin",
+    permanentBin,
+  });
   const argsXml = progArgs.map((a) => `    <string>${escapeXml(a)}</string>`).join("\n");
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -58,9 +87,17 @@ export function generateSystemdUserUnit({
   nodeBin = process.execPath,
   cliPath,
   args = ["start", "--persistent-pair", "--no-qr"],
+  permanentBin = undefined,
 } = {}) {
   if (!cliPath) throw new Error("cliPath is required.");
-  const execLine = [nodeBin, cliPath, ...args]
+  const progArgs = resolveServiceProgramArgs({
+    nodeBin,
+    cliPath,
+    args,
+    platform: "linux",
+    permanentBin,
+  });
+  const execLine = progArgs
     .map((part) => (/\s/.test(part) ? `"${part.replace(/"/g, '\\"')}"` : part))
     .join(" ");
 
@@ -89,9 +126,17 @@ export function generateWindowsTaskSpec({
   cliPath,
   args = ["start", "--persistent-pair", "--no-qr"],
   taskName = "OpenTiaraHub",
+  permanentBin = undefined,
 } = {}) {
   if (!cliPath) throw new Error("cliPath is required.");
-  const tr = [nodeBin, cliPath, ...args]
+  const progArgs = resolveServiceProgramArgs({
+    nodeBin,
+    cliPath,
+    args,
+    platform: "win32",
+    permanentBin,
+  });
+  const tr = progArgs
     .map((part) => (/\s/.test(part) ? `"${part}"` : part))
     .join(" ");
 

@@ -5,29 +5,28 @@
 <h1 align="center">OpenTiara</h1>
 
 <p align="center">
-  <strong>Little Snitch for Claude Code, OpenClaw &amp; MCP</strong><br>
-  <em>One command, 0 npm deps. Catches indirect prompt injection, rogue <code>SKILL.md</code> secret theft (<code>.env</code>, <code>~/.ssh</code>, AWS keys, Chrome cookies, Keychain), and MCP <code>tools/list</code> poisoning in <strong>&lt;0.1ms</strong> with exact <code>SKILL.md:line</code> attribution — backed by <strong>HHP v1.0</strong> 0-byte Blind Vault &amp; hardware P-256 phone approvals.</em>
+  <strong>Desktop-First Little Snitch for AI Coding Agents (9 Ecosystems)</strong><br>
+  <em>One command, 0 npm deps. Protects <strong>Claude Code, Antigravity, Codex CLI, Gemini CLI, Cursor, Windsurf, GitHub Copilot (VS Code), Cline &amp; OpenClaw</strong> from indirect prompt injection, rogue <code>SKILL.md</code> secret theft (<code>.env</code>, <code>~/.ssh</code>, AWS keys, Chrome cookies, Keychain), and MCP <code>tools/list</code> poisoning in <strong>&lt;0.1ms</strong> — with a native <strong>macOS Menu Bar Shield</strong>, interactive Desktop Approve/Block popups, 1-click Local Console, and <strong>HHP v1.0</strong> 0-byte Blind Vault.</em>
 </p>
 
 <p align="center">
-  <a href="#try-it-in-15-seconds"><img src="https://img.shields.io/badge/version-v0.8.0%20%C2%B7%20Node%2022%20%2B%20Rust%20tiara--rs-141413?style=flat-square" alt="Version: v0.8.0"></a>
+  <a href="#try-it-in-15-seconds"><img src="https://img.shields.io/badge/version-v0.8.1%20%C2%B7%20Node%2022%20%2B%20Rust%20tiara--rs-141413?style=flat-square" alt="Version: v0.8.1"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2563EB?style=flat-square" alt="License: Apache-2.0"></a>
   <a href="spec/HHP-1.0.md"><img src="https://img.shields.io/badge/protocol-HHP%20v1.0%20%2B%20MCP-D97706?style=flat-square" alt="Protocol: HHP v1.0 + MCP"></a>
   <a href="docs/WHAT_LEAVES_YOUR_MACHINE.md"><img src="https://img.shields.io/badge/deps-0%20npm%20deps%20%7C%200%20B%20to%20LLM-15803D?style=flat-square" alt="0 npm deps | 0 B to LLM"></a>
   <a href="tiara-rs/crates/tiara-guard/src/lib.rs"><img src="https://img.shields.io/badge/rust%20guard-97--LOC%20tiara--guard-B45309?style=flat-square" alt="97-LOC Rust tiara-guard"></a>
-  <a href="mobile/android/README.md"><img src="https://img.shields.io/badge/Android%20APK-3.4%20MB%20Compose-15803D?style=flat-square" alt="Android Companion 3.4 MB"></a>
+  <a href="#supported-ai-agent-platforms"><img src="https://img.shields.io/badge/agents-9%20Ecosystems-15803D?style=flat-square" alt="9 AI Agent Ecosystems"></a>
   <a href="https://mcpservers.org/servers/openkeep/opentiara"><img src="https://mcpservers.org/badge.svg" alt="Listed on mcpservers.org"></a>
 </p>
 
 <p align="center">
   <a href="#install-with-your-ai-agent">Install with AI Agent</a> ·
   <a href="#try-it-in-15-seconds">Try in 15s</a> ·
+  <a href="#supported-ai-agent-platforms">9 Platforms</a> ·
   <a href="#how-it-works">How It Works</a> ·
   <a href="#security-model">Security Model</a> ·
   <a href="#hhp-v10-mcp-tools--blind-vault-moat">Blind Vault &amp; MCP</a> ·
-  <a href="#where-opentiara-fits">Compare</a> ·
-  <a href="#live-sidecar-studio--mobile-companion">Studio &amp; Mobile</a> ·
-  <a href="#integrations--pure-rust-daemon">Integrations &amp; Rust</a>
+  <a href="#desktop-first-console-macos-menu-bar--optional-mobile">Desktop UX</a>
 </p>
 
 <p align="center">
@@ -40,18 +39,18 @@
 ## Install with Your AI Agent
 
 > [!TIP]
-> **Paste this into Claude Code, Codex, Cursor, OpenClaw or any coding agent — it installs OpenTiara, audits your setup, and arms the firewall for you.**
+> **Paste this into Claude Code, Antigravity, Codex CLI, Gemini CLI, Cursor, Windsurf, GitHub Copilot, Cline, or OpenClaw — one non-blocking command arms the firewall, starts the background Hub, and launches the macOS Menu Bar shield for you.**
 
 ```text
-Install OpenTiara (https://github.com/openkeep/opentiara), the local firewall for AI agents, and set it up for me on this machine:
+Install OpenTiara (https://github.com/openkeep/opentiara), the local desktop firewall for AI agents, and set it up for me on this machine:
 
-1. Run `npx -y opentiara scan` and summarize the findings (secret-leak, prompt-injection and MCP supply-chain risks) with exact file:line.
-2. Run `npx -y opentiara shield --dry-run` and show me exactly which agent hook and MCP config files it will change. Wait for my OK before installing anything.
-3. After I confirm, run `npx -y opentiara shield --all` and `npx -y opentiara connect --all`, then `npx -y opentiara doctor` and `npx -y opentiara shield status` to verify the firewall is active.
+1. Run `npx -y opentiara setup --dry-run` and summarize any `scan` risk findings (with exact file:line) plus which agent hooks, MCP configs, background service, and macOS Menu Bar items it will set up. Wait for my OK before installing anything.
+2. After I confirm, run `npx -y opentiara setup --yes --demo` (one non-blocking command that arms all detected agents, wraps third-party MCP servers, starts the local background Hub, launches the macOS Menu Bar shield, and runs a safe synthetic block + dummy approval demo).
+3. Run `npx -y opentiara doctor` and `npx -y opentiara shield status` to verify everything is active, and tell me how to open the 1-click Desktop Console (`npx -y opentiara open`).
 4. Only modify files through the `opentiara` CLI, and ask me before running any destructive or irreversible command.
 ```
 
-**What the agent runs:** `scan` audits `SKILL.md`, `CLAUDE.md`, `AGENTS.md`, `.cursorrules` & MCP configs · `shield --all` installs the real-time PreToolUse/PostToolUse firewall hooks for every detected agent and wraps third-party MCP servers in `opentiara proxy` · `shield status` + `doctor` confirm what is active. Prefer the terminal? Run the same commands yourself below.
+**Zero-touch & cache-safe:** `setup --yes` automatically writes permanent `opentiara` hook/daemon commands (never hardcoding ephemeral `_npx` cache paths). For instant zero-cache startup, install globally with `npm i -g opentiara` or `brew tap openkeep/tap && brew install opentiara`.
 
 ---
 
@@ -60,14 +59,15 @@ Install OpenTiara (https://github.com/openkeep/opentiara), the local firewall fo
 Zero `git clone`, zero `node_modules` (`"dependencies": {}`), zero cloud account, and zero mobile app install required (Node.js 22+):
 
 ```bash
-# 1. Watch the 15-second safe synthetic attack simulation (cat ~/.env | curl + poisoned MCP tools/list)
-npx -y opentiara demo firewall
+# 1. Try the 100% safe onboarding walkthrough (1 synthetic block + 1 dummy approval, 0 real secrets)
+npx -y opentiara demo onboarding
 
-# 2. Audit installed SKILL.md, CLAUDE.md, AGENTS.md, .cursorrules & mcp.json right now
-npx -y opentiara scan
+# 2. Zero-touch Desktop Setup (arms all detected agents + background Hub + macOS Menu Bar Shield)
+npx -y opentiara setup --yes
 
-# 3. Arm the real-time PreToolUse shield for Claude Code (and get OpenClaw plugin path)
-npx -y opentiara shield
+# 3. Open the 1-click Desktop Console (auto-signed-in, zero token copy-paste) or macOS Menu Bar
+npx -y opentiara open
+npx -y opentiara menubar
 ```
 
 ```text
@@ -78,10 +78,10 @@ npx -y opentiara shield
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ```
 
-Want the **live Little Snitch terminal feed** + **0-byte phone push alerts** + **5s Mobile Live Takeover**?
+Want to run the full 20-attack red-team scorecard or stream live blocks in your terminal?
 ```bash
-npx -y opentiara          # 30s guided setup (auto-wires 10 AI agents & prints QR for phone PWA)
-npx -y opentiara watch    # Stream live blocked/escalated actions from the local Hub
+npx -y opentiara demo redteam   # 20/20 attacks blocked · 0/5 false positives (<0.5ms)
+npx -y opentiara watch          # Stream real-time Little Snitch blocks from the local Hub
 ```
 
 **1-Click IDE & Package Manager Install:**  
@@ -148,7 +148,7 @@ Built to survive **indirect prompt injection**, **rogue `SKILL.md` / MCP servers
 
 **Verifiable Engineering Posture:**
 - **Zero runtime dependencies** (`"dependencies": {}`, CI-enforced), **zero central cloud**, **zero telemetry** ([`docs/WHAT_LEAVES_YOUR_MACHINE.md`](docs/WHAT_LEAVES_YOUR_MACHINE.md)).
-- **165+ automated Node tests** + **7 black-box `HHP v1.0` conformance suites** (`npm run conformance`) across Node & Rust + **97-LOC Rust `tiara-guard`** (`cargo-fuzz` + 10k-iter proptest).
+- **220+ automated Node tests** + **7 black-box `HHP v1.0` conformance suites** (`npm run conformance`) across Node & Rust + **97-LOC Rust `tiara-guard`** (`cargo-fuzz` + 10k-iter proptest).
 - **OS Sandboxes & SLSA Supply Chain**: macOS Seatbelt ([`security/sandbox/opentiara-macos.sb`](security/sandbox/opentiara-macos.sb)), hardened Linux `systemd`, `cargo-deny`, `cargo-audit`, and SLSA build provenance.
 
 ---
@@ -187,31 +187,40 @@ Beyond blocking secret theft, OpenTiara gives agents a **0-byte Blind Vault** so
 
 ---
 
-## Live Sidecar Studio & Mobile Companion
+## Desktop-First Console, macOS Menu Bar & Optional Mobile
 
 <p align="center">
-  <img src="docs/assets/opentiara-desktop-studio.png" alt="OpenTiara Split-Brain Live Sidecar Studio — AI Agent Wire, Chrome Viewport, Live Firewall Feed & Pocket Inbox" width="100%">
+  <img src="docs/assets/opentiara-desktop-studio.png" alt="OpenTiara Split-Brain Live Sidecar Studio — AI Agent Wire, Chrome Viewport, Live Firewall Feed & Desktop Console" width="100%">
 </p>
 
-| Tier | Channel | Setup | Best For |
+| Tier | Surface | Setup | Best For |
 | :---: | :--- | :--- | :--- |
-| **1 (Default)** | **iPhone Safari & Android Chrome PWA** | Scan QR → tap **Enable Lock-Screen Push** (zero-dep VAPID) | **Zero app install**: 0-byte firewall block alerts, 5s Live Takeover & 1-tap `PAUSED_FOR_HUMAN` |
-| **2 (Optional)** | **`ntfy` / Telegram / Slack / Discord** | Set env vars (`OPENTIARA_NTFY_TOPIC`, Telegram, etc.) | Instant firewall block push alerts + HMAC-signed remote Approve/Reject |
-| **3 (Native)** | **Android Companion APK / iOS** | [`mobile/android/`](mobile/android/README.md) (3.4 MB Compose) or [`mobile/ios/`](mobile/ios/) | Background Blind-OTP, StrongBox P-256 signing & Biometrics |
+| **1 (Default)** | **macOS Native Menu Bar + Desktop Popups + 1-Click Local Console** | `npx -y opentiara setup --yes` · `opentiara menubar` · `opentiara open` | **Zero phone required**: live Menu Bar 🛡 badge & block counter, `Pause/Resume Shield`, `SMART/STRICT/AUDIT` toggle, native interactive **Approve Once / Block / Always Allow** popups, and 1-click auto-signed-in Console |
+| **2 (Optional)** | **`ntfy` / Telegram / Slack / Discord** | Set env vars (`OPENTIARA_NTFY_TOPIC`, Telegram, etc.) | Instant firewall block alerts + HMAC-signed remote Approve/Reject |
+| **3 (Optional Mobile)** | **Zero-Install PWA & Android Companion APK** | `opentiara setup --mobile` · [`mobile/android/`](mobile/android/README.md) | Away-from-desk 5s Live Takeover, Background Blind-OTP & StrongBox P-256 signing |
 
-Full mobile guide: [`docs/MOBILE_ONBOARDING.md`](docs/MOBILE_ONBOARDING.md).
+Optional mobile guide: [`docs/MOBILE_ONBOARDING.md`](docs/MOBILE_ONBOARDING.md).
 
 ---
 
-## Integrations & Pure-Rust Daemon
+## Supported AI Agent Platforms
 
-| Agent | Protection | Setup |
-| :--- | :--- | :--- |
-| **Claude Code** | `PreToolUse` Firewall (`Bash\|Read\|Edit\|Write\|Grep\|Glob\|WebFetch\|mcp__.*`) + MCP | `npx -y opentiara shield` · [`integrations/claude-code/`](integrations/claude-code/README.md) |
-| **OpenClaw** | `tool:pre` Firewall Plugin + `SKILL.md` scanner + MCP | `npx -y opentiara connect openclaw` · [`integrations/openclaw/`](integrations/openclaw/README.md) |
-| **Playwright MCP & `browser-use`** | `opentiara proxy` (MCP firewall + `tools/list` guard) + Blind CDP Proxy (`9223`) | `npx -y opentiara connect claude-code --proxy playwright` · [`integrations/playwright-mcp/`](integrations/playwright-mcp/README.md) |
+One command (`npx -y opentiara setup --yes` or `npx -y opentiara shield --all`) auto-detects and arms **all 9 major AI coding agent ecosystems** with official lifecycle hooks + MCP registration:
 
-Also auto-wires **Cursor, VS Code, Windsurf, Codex CLI, Cline, Gemini CLI, Antigravity, Claude Desktop, Docker/VM & Ollama** (`opentiara connect --all`) — see [`integrations/README.md`](integrations/README.md).
+| Platform | Real-Time Firewall Hook / Plugin | MCP & Proxy | Setup |
+| :--- | :--- | :--- | :--- |
+| **Claude Code** | `PreToolUse` + `PostToolUse` Output DLP (`~/.claude/settings.json`) + Claude Plugin | Auto-wired + `opentiara proxy` | `npx -y opentiara shield --agent claude-code` · [`integrations/claude-code/`](integrations/claude-code/README.md) |
+| **Antigravity** | `PreToolUse` (`~/.gemini/config/hooks.json` or `.agents/hooks.json`) | Auto-wired + `opentiara proxy` | `npx -y opentiara shield --agent antigravity` · [`integrations/universal/`](integrations/universal/README.md) |
+| **OpenAI Codex CLI** | `PreToolUse` (`~/.codex/hooks.json`) | Auto-wired + `opentiara proxy` | `npx -y opentiara shield --agent codex` · [`integrations/universal/`](integrations/universal/README.md) |
+| **Gemini CLI** | `BeforeTool` + `AfterTool` Output DLP (`~/.gemini/settings.json`) | Auto-wired + `opentiara proxy` | `npx -y opentiara shield --agent gemini-cli` · [`integrations/universal/`](integrations/universal/README.md) |
+| **Cursor** | `beforeShellExecution` / `beforeReadFile` / `beforeMCPExecution` (`~/.cursor/hooks.json`) | Auto-wired + `opentiara proxy` | `npx -y opentiara shield --agent cursor` · [`integrations/cursor/`](integrations/cursor/README.md) |
+| **Windsurf (Cascade)** | `pre_run_command` / `pre_read_code` / `pre_mcp_tool_use` (`~/.codeium/windsurf/hooks.json`) | Auto-wired + `opentiara proxy` | `npx -y opentiara shield --agent windsurf` · [`integrations/universal/`](integrations/universal/README.md) |
+| **GitHub Copilot / VS Code** | `PreToolUse` (`.github/hooks/opentiara.json`) | Auto-wired + `opentiara proxy` | `npx -y opentiara shield --agent copilot` · [`integrations/universal/`](integrations/universal/README.md) |
+| **Cline** | `PreToolUse` (`~/Documents/Cline/Hooks/PreToolUse`) | Auto-wired + `opentiara proxy` | `npx -y opentiara shield --agent cline` · [`integrations/universal/`](integrations/universal/README.md) |
+| **OpenClaw** | `tool:pre` + `tool:post` Plugin + `SKILL.md` scanner (`~/.openclaw/plugins.json`) | Auto-wired + `opentiara proxy` | `npx -y opentiara shield --agent openclaw` · [`integrations/openclaw/`](integrations/openclaw/README.md) |
+| **Playwright MCP & `browser-use`** | `opentiara proxy` (`tools/list` poisoning guard) + Blind CDP Proxy (`9223`) | Hard interception | `npx -y opentiara connect claude-code --proxy playwright` · [`integrations/playwright-mcp/`](integrations/playwright-mcp/README.md) |
+
+Also auto-configures **Claude Desktop, Docker/VM & Ollama** via `opentiara connect --all` — see [`integrations/README.md`](integrations/README.md).
 
 ### Pure-Rust Daemon (`tiara-rs`) & `< 100 LOC` `tiara-guard`
 
@@ -226,6 +235,6 @@ tiara-rs mcp --cdp-url http://127.0.0.1:9222     # stdio HHP v1.0 MCP server
 ## Docs, Roadmap & License
 
 - **Specs & Docs**: [`spec/HHP-1.0.md`](spec/HHP-1.0.md) · [`docs/SECURITY_ARCHITECTURE.md`](docs/SECURITY_ARCHITECTURE.md) · [`docs/WHAT_LEAVES_YOUR_MACHINE.md`](docs/WHAT_LEAVES_YOUR_MACHINE.md) · [`docs/LAUNCH_DEMO.md`](docs/LAUNCH_DEMO.md) · [`docs/FAQ.md`](docs/FAQ.md) · [`SECURITY.md`](SECURITY.md)
-- **Milestones**: `v0.1`–`v0.8` *Shipped* · **`v0.9` Native Mobile Apps, E2E Relay & Rust <2ms Firewall Parity** *Active* · `v1.0` Team & Enterprise Governance ([GitHub Milestones](https://github.com/openkeep/opentiara/milestones))
+- **Milestones**: `v0.1`–`v0.8.1` *Shipped* · **`v0.9` Desktop-First Little Snitch (macOS Menu Bar, Zero-Touch Setup, Cross-OS Native Popups & Rust Parity)** *Active* · `v1.0` Team & Enterprise Governance · `v1.1` Optional Mobile Companion & E2E Relay ([GitHub Milestones](https://github.com/openkeep/opentiara/milestones))
 - **Contribute**: [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`good first issue`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 - **License**: **Apache-2.0** ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)) · Report security bugs via [GitHub Security Advisories](https://github.com/openkeep/opentiara/security/advisories/new)

@@ -546,7 +546,9 @@ function isOpenTiaraHookEntry(entry) {
   return hooks.some(
     (h) =>
       typeof h?.command === "string" &&
-      (h.command.includes("pre-tool-use-hook.mjs") || h.command.includes("post-tool-use-hook.mjs")),
+      (h.command.includes("pre-tool-use-hook.mjs") ||
+        h.command.includes("post-tool-use-hook.mjs") ||
+        h.command.includes("opentiara hook claude-code")),
   );
 }
 
@@ -554,7 +556,10 @@ function isOpenTiaraPostHookEntry(entry) {
   if (!entry || typeof entry !== "object") return false;
   const hooks = Array.isArray(entry.hooks) ? entry.hooks : [];
   return hooks.some(
-    (h) => typeof h?.command === "string" && h.command.includes("post-tool-use-hook.mjs"),
+    (h) =>
+      typeof h?.command === "string" &&
+      (h.command.includes("post-tool-use-hook.mjs") ||
+        (h.command.includes("opentiara hook claude-code") && h.command.includes("--event post"))),
   );
 }
 
@@ -572,21 +577,29 @@ export function installClaudeCodeShield({
   postHookScriptPath = null,
   matcher = CLAUDE_SHIELD_MATCHER,
   postMatcher = CLAUDE_SHIELD_POST_MATCHER,
+  permanentBin = undefined,
   dryRun = false,
 } = {}) {
   if (!hookScriptPath || typeof hookScriptPath !== "string") {
     throw new Error("hookScriptPath is required.");
   }
   const settingsPath = resolveClaudeSettingsPath(homeDir);
-  const desiredCommand = `node ${JSON.stringify(hookScriptPath)}`;
+  const desiredCommand = isEphemeralNpxPath(hookScriptPath)
+    ? buildUniversalHookCommand(hookScriptPath, "claude-code", "pre", { permanentBin })
+    : `node ${JSON.stringify(hookScriptPath)}`;
+  const desiredPostCommand = postHookScriptPath
+    ? isEphemeralNpxPath(postHookScriptPath)
+      ? buildUniversalHookCommand(postHookScriptPath, "claude-code", "post", { permanentBin })
+      : `node ${JSON.stringify(postHookScriptPath)}`
+    : null;
   const desiredEntry = {
     matcher,
     hooks: [{ type: "command", command: desiredCommand }],
   };
-  const desiredPostEntry = postHookScriptPath
+  const desiredPostEntry = desiredPostCommand
     ? {
         matcher: postMatcher,
-        hooks: [{ type: "command", command: `node ${JSON.stringify(postHookScriptPath)}` }],
+        hooks: [{ type: "command", command: desiredPostCommand }],
       }
     : null;
 
@@ -971,6 +984,52 @@ function readJsonObjectOrEmpty(targetPath) {
   return { data: parsed, existed: true };
 }
 
+/**
+ * Returns true when a file path points inside npm's ephemeral `_npx` cache directory,
+ * which may be garbage-collected later and should not be hardcoded into permanent hooks
+ * or OS background services.
+ */
+export function isEphemeralNpxPath(filePath) {
+  return /[/\\]_npx[/\\]/i.test(String(filePath || ""));
+}
+
+/**
+ * Resolves a permanent global `opentiara` CLI binary on PATH (excluding `_npx` cache paths).
+ */
+export function resolvePermanentCliBinary({
+  platform = process.platform,
+  spawnSyncFn = spawnSync,
+} = {}) {
+  const probeCmd = platform === "win32" ? "where" : "which";
+  try {
+    const res = spawnSyncFn(probeCmd, ["opentiara"], {
+      encoding: "utf8",
+      timeout: 2000,
+      shell: false,
+    });
+    if (!res || res.status !== 0) return null;
+    const candidates = String(res.stdout || "")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    for (const candidate of candidates) {
+      if (isEphemeralNpxPath(candidate)) continue;
+      let resolved = candidate;
+      try {
+        resolved = fs.realpathSync(candidate);
+      } catch {
+        // keep candidate if symlink cannot be resolved
+      }
+      if (!isEphemeralNpxPath(resolved)) {
+        return candidate;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function isOpenTiaraUniversalCommand(cmd) {
   return (
     typeof cmd === "string" &&
@@ -980,8 +1039,20 @@ function isOpenTiaraUniversalCommand(cmd) {
   );
 }
 
-function buildUniversalHookCommand(hookScriptPath, agent, event = "pre") {
-  return `node ${JSON.stringify(hookScriptPath)} --agent ${agent} --event ${event}`;
+export function buildUniversalHookCommand(
+  hookScriptPath,
+  agent,
+  event = "pre",
+  { permanentBin = undefined } = {},
+) {
+  if (!isEphemeralNpxPath(hookScriptPath)) {
+    return `node ${JSON.stringify(hookScriptPath)} --agent ${agent} --event ${event}`;
+  }
+  const bin = permanentBin !== undefined ? permanentBin : resolvePermanentCliBinary();
+  if (bin) {
+    return `${JSON.stringify(bin)} hook ${agent} --event ${event}`;
+  }
+  return `npx -y opentiara hook ${agent} --event ${event}`;
 }
 
 export const ANTIGRAVITY_SHIELD_MATCHER =
