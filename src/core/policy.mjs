@@ -702,6 +702,7 @@ export function serializePolicyYaml(policyObj) {
  */
 export function updatePolicyFirewall({
   filePath = DEFAULT_POLICY_PATH,
+  enabled = null,
   mode = null,
   addPath = null,
   addDomain = null,
@@ -722,6 +723,9 @@ export function updatePolicyFirewall({
   }
 
   const fw = { ...basePolicy.firewall };
+  if (typeof enabled === "boolean") {
+    fw.enabled = enabled;
+  }
   if (mode !== null && mode !== undefined) {
     const cleanMode = String(mode).trim().toLowerCase();
     if (!["smart", "strict", "audit"].includes(cleanMode)) {

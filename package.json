@@ -43,6 +43,7 @@
     "src/",
     "providers/",
     "channels/",
+    "desktop/",
     "extensions/",
     "integrations/",
     "!**/__pycache__/**",

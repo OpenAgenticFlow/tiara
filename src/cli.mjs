@@ -59,6 +59,14 @@ import {
   installService,
   uninstallService,
 } from "./core/service.mjs";
+import {
+  buildMacOsMenuBarApp,
+  getMacOsMenuBarStatus,
+  installMacOsMenuBarLoginItem,
+  startMacOsMenuBar,
+  stopMacOsMenuBar,
+  uninstallMacOsMenuBarLoginItem,
+} from "../desktop/macos-menubar/index.mjs";
 import { loadWorkflowsFromDir } from "./core/yaml.mjs";
 import { loadOrCreateVapidKeys } from "./crypto/web-push.mjs";
 import { createMcpBridge } from "./mcp/stdio.mjs";
@@ -165,6 +173,7 @@ Usage:
   opentiara allow    <path|domain|tool> <value> | --remove <kind> <value> | --list [--policy <file>] [--json]
   opentiara scan     [path...] [--no-defaults] [--json]
   opentiara open     [--ticket <id>] [--view live|firewall|studio] [--hub-url http://127.0.0.1:7742] [--token <TOKEN>] [--no-open] [--json]
+  opentiara menubar  [start|stop|status|build|install|uninstall] [--rebuild] [--dry-run] [--json]
   opentiara watch    [--hub-url http://127.0.0.1:7742] [--token <TOKEN>] [--no-color]
   opentiara demo     [firewall|redteam] [--fast] [--json]
   opentiara setup    [--yes] [--launch-chrome] [--keep-awake] [--no-tunnel] [--no-open]
@@ -2373,6 +2382,91 @@ async function cmdOpen(opts) {
   );
 }
 
+async function cmdMenubar(opts) {
+  const action = String(opts._[1] || "start").toLowerCase();
+  const forceRebuild = Boolean(opts.rebuild);
+  const dryRun = Boolean(opts["dry-run"]);
+  const cliPath = fileURLToPath(import.meta.url);
+
+  let result;
+  if (action === "status") {
+    result = getMacOsMenuBarStatus();
+  } else if (action === "build") {
+    result = buildMacOsMenuBarApp({ force: forceRebuild, dryRun });
+  } else if (action === "start") {
+    result = startMacOsMenuBar({ cliPath, forceRebuild, dryRun });
+  } else if (action === "stop") {
+    result = stopMacOsMenuBar();
+  } else if (action === "install") {
+    result = installMacOsMenuBarLoginItem({ cliPath, forceRebuild, dryRun });
+  } else if (action === "uninstall") {
+    result = uninstallMacOsMenuBarLoginItem();
+  } else {
+    throw new Error(
+      `Unknown menubar subcommand "${action}". Use: start | stop | status | build | install | uninstall`,
+    );
+  }
+
+  if (opts.json) {
+    console.log(JSON.stringify(result, null, 2));
+    return;
+  }
+
+  if (action === "status") {
+    if (!result.supported) {
+      console.log(`macOS Menu Bar agent is not supported on ${result.platform}.`);
+      return;
+    }
+    console.log(
+      `OpenTiara Menu Bar: ${result.running ? `RUNNING (pid ${result.pid})` : "STOPPED"} · App: ${
+        result.built ? (result.upToDate ? "built (up-to-date)" : "built (stale)") : "not built"
+      } · Login item: ${result.loginItemInstalled ? "installed" : "off"}`,
+    );
+    return;
+  }
+  if (action === "build") {
+    console.log(
+      result.dryRun
+        ? `[dry-run] Would ${result.rebuilt ? "compile" : "reuse"} ${result.appPath}`
+        : `🛡  ${result.rebuilt ? "Compiled" : "Up-to-date"}: ${result.appPath}`,
+    );
+    return;
+  }
+  if (action === "start") {
+    if (result.dryRun) {
+      console.log(`[dry-run] Would launch ${result.appPath}`);
+    } else if (result.alreadyRunning) {
+      console.log(`🛡  OpenTiara Menu Bar is already running (pid ${result.pid}).`);
+    } else {
+      console.log(
+        `🛡  OpenTiara Menu Bar launched in the top-right status bar${result.pid ? ` (pid ${result.pid})` : ""}.`,
+      );
+    }
+    return;
+  }
+  if (action === "stop") {
+    console.log(
+      result.stopped
+        ? `Stopped OpenTiara Menu Bar (pid ${result.pid}).`
+        : "OpenTiara Menu Bar was not running.",
+    );
+    return;
+  }
+  if (action === "install") {
+    console.log(
+      result.dryRun
+        ? `[dry-run] Would install LaunchAgent at ${result.launchAgentPath}`
+        : `🛡  Installed Menu Bar Login Item: ${result.launchAgentPath}${result.loaded ? " (loaded)" : ""}`,
+    );
+    return;
+  }
+  console.log(
+    result.removed
+      ? `Removed Menu Bar Login Item: ${result.launchAgentPath}`
+      : "Menu Bar Login Item was not installed.",
+  );
+}
+
 async function cmdWatch(opts) {
   let runtime = null;
   try {
@@ -2484,6 +2578,8 @@ async function main() {
     cmdScan(args);
   } else if (command === "open") {
     await cmdOpen(args);
+  } else if (command === "menubar") {
+    await cmdMenubar(args);
   } else if (command === "watch") {
     await cmdWatch(args);
   } else if (command === "demo") {
