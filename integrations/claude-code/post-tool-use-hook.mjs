@@ -11,105 +11,17 @@
  *     MCP responses so Claude does not follow embedded malicious directives.
  */
 
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { DEFAULT_POLICY_PATH, parsePolicyFile } from "../../src/core/policy.mjs";
+import {
+  loadHookPolicy,
+  readStdin,
+  reportEgressEventToHub,
+  resolveHubConfig,
+} from "../../src/firewall/hook-runtime.mjs";
 import {
   formatOutputFirewallBanner,
   inspectToolOutput,
 } from "../../src/firewall/egress.mjs";
 import { appendPrivacyEvents, observeToolOutput } from "../../src/firewall/privacy.mjs";
-
-function readStdin() {
-  return new Promise((resolve, reject) => {
-    let data = "";
-    process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (chunk) => {
-      data += chunk;
-    });
-    process.stdin.on("end", () => resolve(data));
-    process.stdin.on("error", reject);
-  });
-}
-
-function resolveHubConfig() {
-  let hubUrl = process.env.OPENTIARA_HUB_URL || "";
-  let token = process.env.OPENTIARA_TOKEN || process.env.OPENTIARA_HUB_TOKEN || "";
-  if (!hubUrl || !token) {
-    const runtimePath =
-      process.env.OPENTIARA_RUNTIME_PATH || path.join(os.homedir(), ".opentiara/runtime.json");
-    if (fs.existsSync(runtimePath)) {
-      try {
-        const info = JSON.parse(fs.readFileSync(runtimePath, "utf8"));
-        hubUrl = hubUrl || info.baseUrl || "";
-        token = token || info.token || "";
-      } catch {
-        // ignore unreadable runtime file
-      }
-    }
-  }
-  return { hubUrl: hubUrl.replace(/\/+$/, ""), token };
-}
-
-function loadHookPolicy() {
-  try {
-    return parsePolicyFile(process.env.OPENTIARA_POLICY_PATH || DEFAULT_POLICY_PATH);
-  } catch {
-    return null;
-  }
-}
-
-async function reportEgressEventToHub({ hubUrl, token, toolName, scan }) {
-  if (!hubUrl || !token) return;
-  const primaryRule =
-    scan.secretsRedacted?.[0]?.ruleId ||
-    scan.injectionFindings?.[0]?.ruleId ||
-    "DLP-000";
-  const category = scan.secretCount > 0 ? "secret_dlp" : "indirect_injection";
-  const reasonParts = [];
-  if (scan.secretCount > 0) {
-    reasonParts.push(
-      `Redacted ${scan.secretCount} secret(s) (${scan.bytesRedacted} B -> 0 B to LLM): ${scan.secretsRedacted.map((s) => s.type).join(", ")}`,
-    );
-  }
-  if (scan.injectionDetected) {
-    reasonParts.push(`Quarantined indirect prompt injection (${scan.injectionFindings.map((f) => f.ruleId).join(", ")})`);
-  }
-
-  try {
-    await fetch(`${hubUrl}/api/firewall/events`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        agent: "claude-code",
-        toolName,
-        decision: "block",
-        severity: "critical",
-        category,
-        ruleId: primaryRule,
-        reason: reasonParts.join(" | "),
-        targetSummary: `${toolName} output (${scan.bytesRedacted} B redacted)`,
-        attribution: {
-          sourceType: "output",
-          label: `claude-code:${toolName || "output"}`,
-          file: null,
-          line: null,
-          snippet: null,
-          server: null,
-          tool: toolName || null,
-        },
-        latencyMs: scan.latencyMs,
-      }),
-      signal: AbortSignal.timeout(500),
-    });
-  } catch {
-    // best-effort telemetry
-  }
-}
 
 /**
  * Inspects a Claude Code `PostToolUse` event payload using the bidirectional egress firewall.
@@ -161,7 +73,7 @@ async function main() {
   const toolName = String(event?.tool_name || event?.toolName || "");
   const { hubUrl, token } = resolveHubConfig();
   console.error(formatOutputFirewallBanner(scan, { color: Boolean(process.stderr.isTTY) }));
-  await reportEgressEventToHub({ hubUrl, token, toolName, scan });
+  await reportEgressEventToHub({ hubUrl, token, agent: "claude-code", toolName, scan, timeoutMs: 500 });
 
   const reasons = [];
   if (scan.secretCount > 0) {

@@ -1,15 +1,12 @@
+import { ansiPalette } from "../core/ansi.mjs";
+
 /**
  * Live Little Snitch style terminal monitor (`opentiara watch`) streaming
  * real-time firewall blocks & escalations from the local OpenTiara Hub SSE feed.
  */
 
 export function formatWatchLine(event, { color = true } = {}) {
-  const red = color ? "\x1b[1;31m" : "";
-  const yellow = color ? "\x1b[1;33m" : "";
-  const green = color ? "\x1b[32m" : "";
-  const cyan = color ? "\x1b[36m" : "";
-  const dim = color ? "\x1b[2m" : "";
-  const reset = color ? "\x1b[0m" : "";
+  const { red, yellow, green, cyan, dim, reset } = ansiPalette(color, { green: "32" });
 
   const ts = event?.ts ? new Date(event.ts) : new Date();
   const timeStr = Number.isNaN(ts.getTime())

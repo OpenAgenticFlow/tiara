@@ -1,6 +1,7 @@
 import { performance } from "node:perf_hooks";
 import { assertLinearSafeRegex, sanitizeScreenOutput } from "../guard/index.mjs";
 import { normalizeFirewallInput } from "./index.mjs";
+import { ansiPalette } from "../core/ansi.mjs";
 import { TOOL_POISONING_RULES } from "./rules.mjs";
 
 const MAX_TRAVERSAL_DEPTH = 8;
@@ -310,11 +311,7 @@ export function inspectToolOutput({
  * Formats a concise terminal banner when output DLP or indirect prompt-injection quarantine fires.
  */
 export function formatOutputFirewallBanner(scan, { color = true } = {}) {
-  const magenta = color ? "\x1b[1;35m" : "";
-  const red = color ? "\x1b[1;31m" : "";
-  const cyan = color ? "\x1b[36m" : "";
-  const dim = color ? "\x1b[2m" : "";
-  const reset = color ? "\x1b[0m" : "";
+  const { magenta, red, cyan, dim, reset } = ansiPalette(color);
 
   const latency = typeof scan?.latencyMs === "number" ? `${scan.latencyMs.toFixed(2)}ms` : "<0.1ms";
   const parts = [];

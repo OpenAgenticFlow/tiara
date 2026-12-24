@@ -1,14 +1,11 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { verifyAnchorCosignature } from "./audit-anchor.mjs";
+import { appendJsonl } from "./jsonl.mjs";
+import { opentiaraStatePath } from "./paths.mjs";
 
 export const GENESIS_HASH = "0".repeat(64);
-export const DEFAULT_AUDIT_LOG_PATH = path.join(
-  process.env.OPENTIARA_HOME || path.join(os.homedir(), ".opentiara"),
-  "audit.jsonl",
-);
+export const DEFAULT_AUDIT_LOG_PATH = opentiaraStatePath("audit.jsonl");
 
 const SENSITIVE_KEY_RE = /(?:secret|password|passwd|token|otp|code|cookie|authorization|private)/i;
 const SENSITIVE_NOTE_PATTERNS = [
@@ -363,13 +360,7 @@ export class AuditLog {
     }
 
     if (this.#filePath) {
-      fs.mkdirSync(path.dirname(this.#filePath), { recursive: true, mode: 0o700 });
-      fs.appendFileSync(this.#filePath, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
-      try {
-        fs.chmodSync(this.#filePath, 0o600);
-      } catch {
-        // Ignore chmod on Windows
-      }
+      appendJsonl(this.#filePath, entry);
     }
 
     return entry;

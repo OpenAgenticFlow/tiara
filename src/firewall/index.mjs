@@ -10,6 +10,7 @@ import {
   TOOL_POISONING_RULES,
   DESTRUCTIVE_CLI_RULES,
 } from "./rules.mjs";
+import { ansiPalette } from "../core/ansi.mjs";
 import { attributeBlockedAction, redactSnippet } from "./attribution.mjs";
 
 const ZERO_WIDTH_AND_BIDI = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
@@ -601,11 +602,7 @@ export function inspectMcpToolsList(tools, { mcpServer = "upstream" } = {}) {
  * Formats a high-visibility Little Snitch style terminal alert banner for blocked/escalated actions.
  */
 export function formatFirewallAlertBanner(result, { color = true } = {}) {
-  const red = color ? "\x1b[1;31m" : "";
-  const yellow = color ? "\x1b[1;33m" : "";
-  const cyan = color ? "\x1b[36m" : "";
-  const dim = color ? "\x1b[2m" : "";
-  const reset = color ? "\x1b[0m" : "";
+  const { red, yellow, cyan, dim, reset } = ansiPalette(color);
 
   const isBlock = result.decision === "block";
   const badgeColor = isBlock ? red : yellow;

@@ -1,6 +1,6 @@
-import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT_STATE_DIR } from "./config.mjs";
+import { appendJsonl, readJsonl } from "./jsonl.mjs";
 import { SecurityInvariantError } from "../guard/index.mjs";
 
 export const DEFAULT_LEDGER_PATH = path.join(DEFAULT_STATE_DIR, "ledger.jsonl");
@@ -69,18 +69,8 @@ export class SpendingLedger {
   }
 
   #loadFromDisk() {
-    if (!this.#filePath || !fs.existsSync(this.#filePath)) return;
-    const raw = fs.readFileSync(this.#filePath, "utf8");
-    const lines = raw.split(/\r?\n/);
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      let ev;
-      try {
-        ev = JSON.parse(trimmed);
-      } catch {
-        continue;
-      }
+    if (!this.#filePath) return;
+    for (const ev of readJsonl(this.#filePath)) {
       this.#applyEvent(ev);
     }
   }
@@ -88,13 +78,7 @@ export class SpendingLedger {
   #appendEvent(ev) {
     this.#applyEvent(ev);
     if (!this.#filePath) return;
-    fs.mkdirSync(path.dirname(this.#filePath), { recursive: true, mode: 0o700 });
-    fs.appendFileSync(this.#filePath, `${JSON.stringify(ev)}\n`, { mode: 0o600 });
-    try {
-      fs.chmodSync(this.#filePath, 0o600);
-    } catch {
-      // ignore chmod errors on filesystems without POSIX perms
-    }
+    appendJsonl(this.#filePath, ev);
   }
 
   #ensureMerchant(merchantId) {

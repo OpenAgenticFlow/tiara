@@ -14,88 +14,16 @@
  *     (fail-closed exit 2 if Hub is offline or human rejects).
  */
 
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { showDetachedOfflineFirewallDialog } from "../../channels/desktop-hitl/index.mjs";
+import {
+  loadHookPolicy,
+  readStdin,
+  reportFirewallEventToHub,
+  resolveHubConfig,
+} from "../../src/firewall/hook-runtime.mjs";
 import { parsePolicyFile, DEFAULT_POLICY_PATH } from "../../src/core/policy.mjs";
 import { inspectAgentAction, formatFirewallAlertBanner } from "../../src/firewall/index.mjs";
 import { appendPrivacyEvents, observePreTool } from "../../src/firewall/privacy.mjs";
-
-function readStdin() {
-  return new Promise((resolve, reject) => {
-    let data = "";
-    process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (chunk) => {
-      data += chunk;
-    });
-    process.stdin.on("end", () => resolve(data));
-    process.stdin.on("error", reject);
-  });
-}
-
-function resolveHubConfig() {
-  let hubUrl = process.env.OPENTIARA_HUB_URL || "";
-  let token = process.env.OPENTIARA_TOKEN || process.env.OPENTIARA_HUB_TOKEN || "";
-
-  if (!hubUrl || !token) {
-    const runtimePath =
-      process.env.OPENTIARA_RUNTIME_PATH || path.join(os.homedir(), ".opentiara/runtime.json");
-    if (fs.existsSync(runtimePath)) {
-      try {
-        const info = JSON.parse(fs.readFileSync(runtimePath, "utf8"));
-        hubUrl = hubUrl || info.baseUrl || "";
-        token = token || info.token || "";
-      } catch {
-        // ignore unreadable runtime file
-      }
-    }
-  }
-
-  return {
-    hubUrl: hubUrl.replace(/\/+$/, ""),
-    token,
-  };
-}
-
-function loadHookPolicy() {
-  try {
-    const policyPath = process.env.OPENTIARA_POLICY_PATH || DEFAULT_POLICY_PATH;
-    return parsePolicyFile(policyPath);
-  } catch {
-    return null;
-  }
-}
-
-async function reportFirewallEventToHub({ hubUrl, token, agent, toolName, result }) {
-  if (!hubUrl || !token) return false;
-  try {
-    const res = await fetch(`${hubUrl}/api/firewall/events`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        agent,
-        toolName,
-        decision: result.decision,
-        severity: result.severity,
-        category: result.category,
-        ruleId: result.ruleId,
-        reason: result.reason,
-        targetSummary: result.targetSummary,
-        attribution: result.attribution,
-        latencyMs: result.latencyMs,
-      }),
-      signal: AbortSignal.timeout(500),
-    });
-    return Boolean(res && res.ok);
-  } catch {
-    // best-effort telemetry; never block or fail on Hub unavailability
-    return false;
-  }
-}
 
 /**
  * Inspects a Claude Code `PreToolUse` event payload.
@@ -193,6 +121,7 @@ async function main() {
       agent: "claude-code",
       toolName,
       result: check.firewallResult,
+      timeoutMs: 500,
     });
     if (!reportedToHub && policy?.firewall?.notify_desktop !== false) {
       showDetachedOfflineFirewallDialog("claude-code", check.firewallResult);

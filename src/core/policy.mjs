@@ -3,6 +3,7 @@ import path from "node:path";
 import { DEFAULT_STATE_DIR } from "./config.mjs";
 import { parseYaml } from "./yaml.mjs";
 import { SecurityInvariantError } from "../guard/index.mjs";
+import { originMatchesRule, parseOriginLike } from "./origin.mjs";
 
 export const DEFAULT_POLICY_PATH = path.join(DEFAULT_STATE_DIR, "policy.yaml");
 
@@ -64,46 +65,6 @@ function normalizeStringList(value) {
     .filter((item) => item.length > 0);
 }
 
-function parseOriginLike(raw) {
-  const text = String(raw || "").trim();
-  if (!text) return { origin: "", host: "" };
-  try {
-    const u = new URL(text.includes("://") ? text : `https://${text}`);
-    return {
-      origin: u.origin.toLowerCase(),
-      host: u.hostname.toLowerCase(),
-    };
-  } catch {
-    return {
-      origin: text.toLowerCase(),
-      host: text.toLowerCase().replace(/^https?:\/\//, "").split("/")[0].split(":")[0],
-    };
-  }
-}
-
-function originMatchesRule(targetOrigin, rule) {
-  const cleanedRule = String(rule || "").trim().toLowerCase();
-  if (!cleanedRule) return false;
-  const target = parseOriginLike(targetOrigin);
-  if (!target.origin && !target.host) return false;
-
-  // Wildcard host rule: *.example.com or https://*.example.com
-  const wildcardHost = cleanedRule
-    .replace(/^https?:\/\//, "")
-    .split("/")[0]
-    .split(":")[0];
-  if (wildcardHost.startsWith("*.")) {
-    const suffix = wildcardHost.slice(2);
-    return target.host === suffix || target.host.endsWith(`.${suffix}`);
-  }
-
-  if (cleanedRule.includes("://")) {
-    const parsedRule = parseOriginLike(cleanedRule);
-    return target.origin === parsedRule.origin;
-  }
-
-  return target.host === wildcardHost || target.origin === cleanedRule;
-}
 
 function parseCurrencyNumber(value) {
   if (typeof value === "number" && Number.isFinite(value)) {

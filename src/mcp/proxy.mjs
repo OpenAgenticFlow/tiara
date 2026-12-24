@@ -17,6 +17,7 @@ import {
   buildElicitationResult,
   parseElicitationRequest,
 } from "./elicitation.mjs";
+import { normalizeOriginString, originMatchesRule } from "../core/origin.mjs";
 
 export const MAX_LINE_BYTES = 1024 * 1024;
 export const PROXY_ERROR_CODE = -32003;
@@ -61,44 +62,6 @@ const TEXT_ARG_KEYS = [
   "keys",
 ];
 
-function normalizeOriginString(raw) {
-  const text = String(raw || "").trim();
-  if (!text) return "";
-  try {
-    const parsed = new URL(text);
-    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-      return parsed.origin.toLowerCase();
-    }
-    return "";
-  } catch {
-    return "";
-  }
-}
-
-function originMatchesRule(targetOrigin, rule) {
-  const cleanedRule = String(rule || "").trim().toLowerCase();
-  if (!cleanedRule || !targetOrigin) return false;
-  let targetHost = "";
-  let targetOrig = "";
-  try {
-    const u = new URL(targetOrigin.includes("://") ? targetOrigin : `https://${targetOrigin}`);
-    targetOrig = u.origin.toLowerCase();
-    targetHost = u.hostname.toLowerCase();
-  } catch {
-    targetOrig = targetOrigin.toLowerCase();
-    targetHost = targetOrig.replace(/^https?:\/\//, "").split("/")[0].split(":")[0];
-  }
-  const wildcardHost = cleanedRule.replace(/^https?:\/\//, "").split("/")[0].split(":")[0];
-  if (wildcardHost.startsWith("*.")) {
-    const suffix = wildcardHost.slice(2);
-    return targetHost === suffix || targetHost.endsWith(`.${suffix}`);
-  }
-  if (cleanedRule.includes("://")) {
-    const ruleOrig = normalizeOriginString(cleanedRule);
-    return ruleOrig ? targetOrig === ruleOrig : targetOrig === cleanedRule;
-  }
-  return targetHost === wildcardHost || targetOrig === cleanedRule;
-}
 
 function extractOriginsFromArgs(args, depth = 0, out = new Set()) {
   if (!args || typeof args !== "object" || depth > 3) return out;

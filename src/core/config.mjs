@@ -1,10 +1,9 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { opentiaraHome } from "./paths.mjs";
 
-export const DEFAULT_STATE_DIR =
-  process.env.OPENTIARA_HOME || path.join(os.homedir(), ".opentiara");
+export const DEFAULT_STATE_DIR = opentiaraHome();
 
 export const DEFAULT_CONFIG_PATH = path.join(DEFAULT_STATE_DIR, "config.json");
 export const DEFAULT_HUB_TOKEN_PATH = path.join(DEFAULT_STATE_DIR, "hub-token");

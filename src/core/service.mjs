@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isEphemeralNpxPath, resolvePermanentCliBinary } from "./onboarding.mjs";
+import { escapeXml } from "./text.mjs";
 
 export function resolveServiceProgramArgs({
   nodeBin = process.execPath,
@@ -25,14 +26,6 @@ export function resolveServiceProgramArgs({
   return ["/usr/bin/env", "npx", "-y", "opentiara", ...args];
 }
 
-function escapeXml(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
 
 /**
  * Generates a macOS LaunchAgent plist running OpenTiara Hub persistently in the background.
