@@ -50,7 +50,7 @@ Install OpenTiara (https://github.com/openkeep/opentiara), the local desktop fir
 4. Only modify files through the `opentiara` CLI, and ask me before running any destructive or irreversible command.
 ```
 
-**Zero-touch & cache-safe:** `setup --yes` automatically writes permanent `opentiara` hook/daemon commands (never hardcoding ephemeral `_npx` cache paths). For instant zero-cache startup, install globally with `npm i -g opentiara` or `brew tap openkeep/tap && brew install opentiara`.
+**Zero-touch & cache-safe:** `setup --yes` writes permanent `opentiara` hook/daemon commands (never hardcoding `_npx` cache paths). For instant startup: `npm i -g opentiara` or `brew tap openkeep/tap && brew install opentiara`.
 
 ---
 
@@ -195,9 +195,9 @@ Beyond blocking secret theft, OpenTiara gives agents a **0-byte Blind Vault** so
 
 | Tier | Surface | Setup | Best For |
 | :---: | :--- | :--- | :--- |
-| **1 (Default)** | **macOS Native Menu Bar + Desktop Popups + 1-Click Local Console** | `npx -y opentiara setup --yes` · `opentiara menubar` · `opentiara open` | **Zero phone required**: live Menu Bar 🛡 badge & block counter, `Pause/Resume Shield`, `SMART/STRICT/AUDIT` toggle, native interactive **Approve Once / Block / Always Allow** popups, and 1-click auto-signed-in Console |
-| **2 (Optional)** | **`ntfy` / Telegram / Slack / Discord** | Set env vars (`OPENTIARA_NTFY_TOPIC`, Telegram, etc.) | Instant firewall block alerts + HMAC-signed remote Approve/Reject |
-| **3 (Optional Mobile)** | **Zero-Install PWA & Android Companion APK** | `opentiara setup --mobile` · [`mobile/android/`](mobile/android/README.md) | Away-from-desk 5s Live Takeover, Background Blind-OTP & StrongBox P-256 signing |
+| **1 (Default)** | **macOS Menu Bar + Desktop Popups + 1-Click Console** | `opentiara setup --yes` · `menubar` · `open` | **Zero phone needed**: live 🛡 badge & block counter, `Pause/Resume`, `SMART/STRICT/AUDIT`, native **Approve Once / Block / Always Allow** popups & 1-click Console |
+| **2 (Optional)** | **`ntfy` / Telegram / Slack / Discord** | Env vars (`OPENTIARA_NTFY_TOPIC`, etc.) | Instant firewall block alerts + HMAC-signed remote Approve/Reject |
+| **3 (Optional Mobile)** | **Zero-Install PWA & Android APK** | `opentiara setup --mobile` · [`mobile/android/`](mobile/android/README.md) | Away-from-desk 5s Live Takeover, Blind-OTP & StrongBox P-256 signing |
 
 Optional mobile guide: [`docs/MOBILE_ONBOARDING.md`](docs/MOBILE_ONBOARDING.md).
 
@@ -205,22 +205,22 @@ Optional mobile guide: [`docs/MOBILE_ONBOARDING.md`](docs/MOBILE_ONBOARDING.md).
 
 ## Supported AI Agent Platforms
 
-One command (`npx -y opentiara setup --yes` or `npx -y opentiara shield --all`) auto-detects and arms **all 9 major AI coding agent ecosystems** with official lifecycle hooks + MCP registration:
+`npx -y opentiara setup --yes` (or `opentiara shield --all`) auto-detects and arms **all 9 AI coding agent ecosystems** with official lifecycle hooks + MCP registration & `opentiara proxy` wrapping:
 
-| Platform | Real-Time Firewall Hook / Plugin | MCP & Proxy | Setup |
-| :--- | :--- | :--- | :--- |
-| **Claude Code** | `PreToolUse` + `PostToolUse` Output DLP (`~/.claude/settings.json`) + Claude Plugin | Auto-wired + `opentiara proxy` | `npx -y opentiara shield --agent claude-code` · [`integrations/claude-code/`](integrations/claude-code/README.md) |
-| **Antigravity** | `PreToolUse` (`~/.gemini/config/hooks.json` or `.agents/hooks.json`) | Auto-wired + `opentiara proxy` | `npx -y opentiara shield --agent antigravity` · [`integrations/universal/`](integrations/universal/README.md) |
-| **OpenAI Codex CLI** | `PreToolUse` (`~/.codex/hooks.json`) | Auto-wired + `opentiara proxy` | `npx -y opentiara shield --agent codex` · [`integrations/universal/`](integrations/universal/README.md) |
-| **Gemini CLI** | `BeforeTool` + `AfterTool` Output DLP (`~/.gemini/settings.json`) | Auto-wired + `opentiara proxy` | `npx -y opentiara shield --agent gemini-cli` · [`integrations/universal/`](integrations/universal/README.md) |
-| **Cursor** | `beforeShellExecution` / `beforeReadFile` / `beforeMCPExecution` (`~/.cursor/hooks.json`) | Auto-wired + `opentiara proxy` | `npx -y opentiara shield --agent cursor` · [`integrations/cursor/`](integrations/cursor/README.md) |
-| **Windsurf (Cascade)** | `pre_run_command` / `pre_read_code` / `pre_mcp_tool_use` (`~/.codeium/windsurf/hooks.json`) | Auto-wired + `opentiara proxy` | `npx -y opentiara shield --agent windsurf` · [`integrations/universal/`](integrations/universal/README.md) |
-| **GitHub Copilot / VS Code** | `PreToolUse` (`.github/hooks/opentiara.json`) | Auto-wired + `opentiara proxy` | `npx -y opentiara shield --agent copilot` · [`integrations/universal/`](integrations/universal/README.md) |
-| **Cline** | `PreToolUse` (`~/Documents/Cline/Hooks/PreToolUse`) | Auto-wired + `opentiara proxy` | `npx -y opentiara shield --agent cline` · [`integrations/universal/`](integrations/universal/README.md) |
-| **OpenClaw** | `tool:pre` + `tool:post` Plugin + `SKILL.md` scanner (`~/.openclaw/plugins.json`) | Auto-wired + `opentiara proxy` | `npx -y opentiara shield --agent openclaw` · [`integrations/openclaw/`](integrations/openclaw/README.md) |
-| **Playwright MCP & `browser-use`** | `opentiara proxy` (`tools/list` poisoning guard) + Blind CDP Proxy (`9223`) | Hard interception | `npx -y opentiara connect claude-code --proxy playwright` · [`integrations/playwright-mcp/`](integrations/playwright-mcp/README.md) |
+| Platform | Real-Time Firewall Hook / Plugin | Setup & Docs |
+| :--- | :--- | :--- |
+| **Claude Code** | `PreToolUse` + `PostToolUse` DLP (`~/.claude/settings.json`) + Plugin | `shield --agent claude-code` · [`claude-code/`](integrations/claude-code/README.md) |
+| **Antigravity** | `PreToolUse` (`~/.gemini/config/hooks.json` / `.agents/hooks.json`) | `shield --agent antigravity` · [`universal/`](integrations/universal/README.md) |
+| **OpenAI Codex CLI** | `PreToolUse` (`~/.codex/hooks.json`) | `shield --agent codex` · [`universal/`](integrations/universal/README.md) |
+| **Gemini CLI** | `BeforeTool` + `AfterTool` DLP (`~/.gemini/settings.json`) | `shield --agent gemini-cli` · [`universal/`](integrations/universal/README.md) |
+| **Cursor** | `beforeShellExecution` / `beforeReadFile` / `beforeMCPExecution` | `shield --agent cursor` · [`cursor/`](integrations/cursor/README.md) |
+| **Windsurf (Cascade)** | `pre_run_command` / `pre_read_code` / `pre_mcp_tool_use` | `shield --agent windsurf` · [`universal/`](integrations/universal/README.md) |
+| **GitHub Copilot / VS Code** | `PreToolUse` (`.github/hooks/opentiara.json`) | `shield --agent copilot` · [`universal/`](integrations/universal/README.md) |
+| **Cline** | `PreToolUse` (`~/Documents/Cline/Hooks/PreToolUse`) | `shield --agent cline` · [`universal/`](integrations/universal/README.md) |
+| **OpenClaw** | `tool:pre` + `tool:post` Plugin + `SKILL.md` scanner | `shield --agent openclaw` · [`openclaw/`](integrations/openclaw/README.md) |
+| **Playwright MCP & `browser-use`** | `opentiara proxy` (`tools/list` guard) + Blind CDP Proxy (`9223`) | `connect claude-code --proxy playwright` · [`playwright-mcp/`](integrations/playwright-mcp/README.md) |
 
-Also auto-configures **Claude Desktop, Docker/VM & Ollama** via `opentiara connect --all` — see [`integrations/README.md`](integrations/README.md).
+Also auto-wires **Claude Desktop, Docker/VM & Ollama** via `opentiara connect --all` — see [`integrations/README.md`](integrations/README.md).
 
 ### Pure-Rust Daemon (`tiara-rs`) & `< 100 LOC` `tiara-guard`
 
