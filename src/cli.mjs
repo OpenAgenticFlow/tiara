@@ -1686,14 +1686,14 @@ async function cmdSetup(opts) {
     log("Step 1/5 · Pre-Flight Risk Audit (`opentiara scan`)");
     const scanReport = scanSkillsAndMcp({ includeDefaults: true });
     summary.scan = {
-      filesScanned: scanReport.summary.filesScanned,
+      filesScanned: scanReport.filesScanned,
       critical: scanReport.summary.critical,
       high: scanReport.summary.high,
-      medium: scanReport.summary.medium,
-      totalFindings: scanReport.summary.totalFindings,
+      info: scanReport.summary.info,
+      totalFindings: scanReport.summary.total,
     };
     log(
-      `  ✓ Scanned ${scanReport.summary.filesScanned} file(s): ${scanReport.summary.critical} critical, ${scanReport.summary.high} high, ${scanReport.summary.medium} medium risk finding(s).`,
+      `  ✓ Scanned ${scanReport.filesScanned} file(s): ${scanReport.summary.critical} critical, ${scanReport.summary.high} high, ${scanReport.summary.info} info finding(s).`,
     );
 
     // Step 2/5: Universal Firewall Shield + MCP Registration across all detected AI agents

@@ -1,0 +1,25 @@
+# OpenTiara
+
+> Desktop-First Little Snitch for AI coding agents (9 ecosystems): a local, zero-cloud firewall that blocks secret exfiltration (.env, ~/.ssh, cloud keys, browser cookies) from prompt-injected skills and poisoned MCP servers in <0.1ms. Apache-2.0, zero npm dependencies, Node.js 22+.
+
+Repository: https://github.com/openkeep/opentiara · npm: opentiara · Docs index for AI agents: this file
+
+## Start here (AI agents)
+
+- [Agent Setup Playbook](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/AGENT_SETUP.md): deterministic, environment-aware setup prompt for any coding agent (macOS, Windows, Linux; 9 agent ecosystems; verify, troubleshoot, uninstall)
+
+## Product docs
+
+- [README](https://raw.githubusercontent.com/openkeep/opentiara/main/README.md): overview, commands, supported platforms
+- [FAQ](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/FAQ.md)
+- [Comparison](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/COMPARISON.md)
+- [What Leaves Your Machine](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/WHAT_LEAVES_YOUR_MACHINE.md)
+- [Security Architecture](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/SECURITY_ARCHITECTURE.md)
+- [HHP v1.0 spec](https://raw.githubusercontent.com/openkeep/opentiara/main/spec/HHP-1.0.md)
+- [Changelog](https://raw.githubusercontent.com/openkeep/opentiara/main/CHANGELOG.md)
+
+## Optional
+
+- [Mobile onboarding (phone companion)](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/MOBILE_ONBOARDING.md)
+- [Launch demo](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/LAUNCH_DEMO.md)
+- [Universal hooks reference](https://raw.githubusercontent.com/openkeep/opentiara/main/integrations/universal/README.md)
