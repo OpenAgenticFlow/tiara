@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="#try-it-in-15-seconds"><img src="https://img.shields.io/badge/version-v0.8.1%20%C2%B7%20Node%2022%20%2B%20Rust%20tiara--rs-141413?style=flat-square" alt="Version: v0.8.1"></a>
+  <a href="#try-it-in-15-seconds"><img src="https://img.shields.io/badge/version-v0.9.0%20%C2%B7%20Node%2022%20%2B%20Rust%20tiara--rs-141413?style=flat-square" alt="Version: v0.9.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2563EB?style=flat-square" alt="License: Apache-2.0"></a>
   <a href="spec/HHP-1.0.md"><img src="https://img.shields.io/badge/protocol-HHP%20v1.0%20%2B%20MCP-D97706?style=flat-square" alt="Protocol: HHP v1.0 + MCP"></a>
   <a href="docs/WHAT_LEAVES_YOUR_MACHINE.md"><img src="https://img.shields.io/badge/deps-0%20npm%20deps%20%7C%200%20B%20to%20LLM-15803D?style=flat-square" alt="0 npm deps | 0 B to LLM"></a>
@@ -235,6 +235,6 @@ tiara-rs mcp --cdp-url http://127.0.0.1:9222     # stdio HHP v1.0 MCP server
 ## Docs, Roadmap & License
 
 - **Specs & Docs**: [`spec/HHP-1.0.md`](spec/HHP-1.0.md) · [`docs/SECURITY_ARCHITECTURE.md`](docs/SECURITY_ARCHITECTURE.md) · [`docs/WHAT_LEAVES_YOUR_MACHINE.md`](docs/WHAT_LEAVES_YOUR_MACHINE.md) · [`docs/LAUNCH_DEMO.md`](docs/LAUNCH_DEMO.md) · [`docs/FAQ.md`](docs/FAQ.md) · [`SECURITY.md`](SECURITY.md)
-- **Milestones**: `v0.1`–`v0.8.1` *Shipped* · **`v0.9` Desktop-First Little Snitch (macOS Menu Bar, Zero-Touch Setup, Cross-OS Native Popups & Rust Parity)** *Active* · `v1.0` Team & Enterprise Governance · `v1.1` Optional Mobile Companion & E2E Relay ([GitHub Milestones](https://github.com/openkeep/opentiara/milestones))
+- **Milestones**: `v0.1`–`v0.9.0` *Shipped* · **`v1.0` Team & Enterprise Governance** *Active* · `v1.1` Optional Mobile Companion & E2E Relay ([GitHub Milestones](https://github.com/openkeep/opentiara/milestones))
 - **Contribute**: [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`good first issue`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 - **License**: **Apache-2.0** ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)) · Report security bugs via [GitHub Security Advisories](https://github.com/openkeep/opentiara/security/advisories/new)
