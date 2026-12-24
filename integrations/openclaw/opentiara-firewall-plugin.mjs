@@ -10,58 +10,21 @@
  *   register(api);
  */
 
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { parsePolicyFile, DEFAULT_POLICY_PATH } from "../../src/core/policy.mjs";
 import { inspectAgentAction, formatFirewallAlertBanner } from "../../src/firewall/index.mjs";
 import { formatOutputFirewallBanner, inspectToolOutput } from "../../src/firewall/egress.mjs";
+import { reportFirewallEventToHub, resolveHubConfig } from "../../src/firewall/hook-runtime.mjs";
 
 function resolveRuntime(explicitHubUrl = "", explicitToken = "") {
-  let hubUrl = explicitHubUrl || process.env.OPENTIARA_HUB_URL || "";
-  let token = explicitToken || process.env.OPENTIARA_TOKEN || process.env.OPENTIARA_HUB_TOKEN || "";
-  if (!hubUrl || !token) {
-    const runtimePath =
-      process.env.OPENTIARA_RUNTIME_PATH || path.join(os.homedir(), ".opentiara/runtime.json");
-    if (fs.existsSync(runtimePath)) {
-      try {
-        const info = JSON.parse(fs.readFileSync(runtimePath, "utf8"));
-        hubUrl = hubUrl || info.baseUrl || "";
-        token = token || info.token || "";
-      } catch {
-        // ignore unreadable runtime file
-      }
-    }
-  }
-  return { hubUrl: hubUrl.replace(/\/+$/, ""), token };
+  const cfg = resolveHubConfig();
+  return {
+    hubUrl: (explicitHubUrl || cfg.hubUrl).replace(/\/+$/, ""),
+    token: explicitToken || cfg.token,
+  };
 }
 
 async function reportEventBestEffort({ hubUrl, token, toolName, result }) {
-  if (!hubUrl || !token) return;
-  try {
-    await fetch(`${hubUrl}/api/firewall/events`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        agent: "openclaw",
-        toolName,
-        decision: result.decision,
-        severity: result.severity,
-        category: result.category,
-        ruleId: result.ruleId,
-        reason: result.reason,
-        targetSummary: result.targetSummary,
-        attribution: result.attribution,
-        latencyMs: result.latencyMs,
-      }),
-      signal: AbortSignal.timeout(500),
-    });
-  } catch {
-    // best-effort telemetry
-  }
+  await reportFirewallEventToHub({ hubUrl, token, agent: "openclaw", toolName, result, timeoutMs: 500 });
 }
 
 /**

@@ -985,6 +985,41 @@ function readJsonObjectOrEmpty(targetPath) {
 }
 
 /**
+ * Upserts one OpenTiara hook entry into an agent hook list. The entry is located by
+ * `matches`; an identical entry leaves the list untouched (so installs are idempotent).
+ */
+function upsertHookEntry(list, desired, matches) {
+  const next = Array.isArray(list) ? [...list] : [];
+  const idx = next.findIndex(matches);
+  if (idx >= 0 && JSON.stringify(next[idx]) === JSON.stringify(desired)) {
+    return { list: next, changed: false };
+  }
+  if (idx >= 0) next[idx] = desired;
+  else next.push(desired);
+  return { list: next, changed: true };
+}
+
+/** Removes OpenTiara hook entries matching `prune` from a hook list. */
+function removeHookEntries(list, prune) {
+  const source = Array.isArray(list) ? list : [];
+  const next = source.filter((entry) => !prune(entry));
+  return { list: next, changed: next.length !== source.length };
+}
+
+/** Builds the uniform install result returned by the JSON-hook shield installers. */
+function shieldInstallResult(agent, { dryRun, configPath, backupPath = null, alreadyConfigured }) {
+  return {
+    agent,
+    installed: alreadyConfigured ? true : !dryRun,
+    updated: !alreadyConfigured,
+    alreadyConfigured,
+    dryRun: Boolean(dryRun),
+    configPath,
+    backupPath,
+  };
+}
+
+/**
  * Returns true when a file path points inside npm's ephemeral `_npx` cache directory,
  * which may be garbage-collected later and should not be hardcoded into permanent hooks
  * or OS background services.
@@ -1037,6 +1072,16 @@ function isOpenTiaraUniversalCommand(cmd) {
       cmd.includes("integrations\\universal\\hook.mjs") ||
       cmd.includes("opentiara hook "))
   );
+}
+
+/** Matches a hook list entry whose nested `hooks[].command` is an OpenTiara universal hook. */
+function matchesUniversalHookEntry(entry) {
+  return Array.isArray(entry?.hooks) && entry.hooks.some((h) => isOpenTiaraUniversalCommand(h?.command));
+}
+
+/** Matches a flat hook entry (`{ command }`) pointing at the OpenTiara universal hook. */
+function matchesUniversalHookItem(item) {
+  return isOpenTiaraUniversalCommand(item?.command);
 }
 
 export function buildUniversalHookCommand(
@@ -1167,43 +1212,19 @@ export function installGeminiCliShield({
   const matchPost = (e) =>
     Array.isArray(e?.hooks) && e.hooks.some((h) => h?.name === "opentiara-firewall-dlp" || isOpenTiaraUniversalCommand(h?.command));
 
-  const preList = Array.isArray(data.hooks.BeforeTool) ? [...data.hooks.BeforeTool] : [];
-  const postList = Array.isArray(data.hooks.AfterTool) ? [...data.hooks.AfterTool] : [];
-  const preIdx = preList.findIndex(matchPre);
-  const postIdx = postList.findIndex(matchPost);
+  const preList = data.hooks.BeforeTool;
+  const postList = data.hooks.AfterTool;
 
-  const preChanged = preIdx < 0 || JSON.stringify(preList[preIdx]) !== JSON.stringify(desiredPre);
-  const postChanged = postIdx < 0 || JSON.stringify(postList[postIdx]) !== JSON.stringify(desiredPost);
-
-  if (!preChanged && !postChanged) {
-    return {
-      agent: "gemini-cli",
-      installed: true,
-      updated: false,
-      alreadyConfigured: true,
-      dryRun: Boolean(dryRun),
-      configPath,
-      backupPath: null,
-    };
+  const pre = upsertHookEntry(preList, desiredPre, matchPre);
+  const post = upsertHookEntry(postList, desiredPost, matchPost);
+  if (!pre.changed && !post.changed) {
+    return shieldInstallResult("gemini-cli", { dryRun, configPath, alreadyConfigured: true });
   }
-
-  if (preIdx >= 0) preList[preIdx] = desiredPre;
-  else preList.push(desiredPre);
-  if (postIdx >= 0) postList[postIdx] = desiredPost;
-  else postList.push(desiredPost);
-  data.hooks.BeforeTool = preList;
-  data.hooks.AfterTool = postList;
+  data.hooks.BeforeTool = pre.list;
+  data.hooks.AfterTool = post.list;
 
   const backupPath = writeJsonWithBackup(configPath, data, { existed, dryRun });
-  return {
-    agent: "gemini-cli",
-    installed: !dryRun,
-    updated: true,
-    alreadyConfigured: false,
-    dryRun: Boolean(dryRun),
-    configPath,
-    backupPath,
-  };
+  return shieldInstallResult("gemini-cli", { dryRun, configPath, backupPath, alreadyConfigured: false });
 }
 
 export function uninstallGeminiCliShield({
@@ -1216,8 +1237,6 @@ export function uninstallGeminiCliShield({
     : path.join(homeDir, ".gemini", "settings.json");
   if (!fs.existsSync(configPath)) return { agent: "gemini-cli", removed: false, configPath };
   const { data } = readJsonObjectOrEmpty(configPath);
-  const preList = Array.isArray(data?.hooks?.BeforeTool) ? data.hooks.BeforeTool : [];
-  const postList = Array.isArray(data?.hooks?.AfterTool) ? data.hooks.AfterTool : [];
   const isOt = (e) =>
     Array.isArray(e?.hooks) &&
     e.hooks.some(
@@ -1226,13 +1245,13 @@ export function uninstallGeminiCliShield({
         h?.name === "opentiara-firewall-dlp" ||
         isOpenTiaraUniversalCommand(h?.command),
     );
-  const nextPre = preList.filter((e) => !isOt(e));
-  const nextPost = postList.filter((e) => !isOt(e));
-  if (nextPre.length === preList.length && nextPost.length === postList.length) {
+  const pre = removeHookEntries(data?.hooks?.BeforeTool, isOt);
+  const post = removeHookEntries(data?.hooks?.AfterTool, isOt);
+  if (!pre.changed && !post.changed) {
     return { agent: "gemini-cli", removed: false, configPath };
   }
-  data.hooks.BeforeTool = nextPre;
-  data.hooks.AfterTool = nextPost;
+  data.hooks.BeforeTool = pre.list;
+  data.hooks.AfterTool = post.list;
   writeJsonWithBackup(configPath, data, { existed: true, dryRun });
   return { agent: "gemini-cli", removed: true, dryRun: Boolean(dryRun), configPath };
 }
@@ -1261,35 +1280,14 @@ export function installCodexShield({
     matcher: ".*",
     hooks: [{ type: "command", command, timeout: 15 }],
   };
-  const preList = Array.isArray(data.hooks.PreToolUse) ? [...data.hooks.PreToolUse] : [];
-  const idx = preList.findIndex(
-    (e) => Array.isArray(e?.hooks) && e.hooks.some((h) => isOpenTiaraUniversalCommand(h?.command)),
-  );
-  if (idx >= 0 && JSON.stringify(preList[idx]) === JSON.stringify(desired)) {
-    return {
-      agent: "codex",
-      installed: true,
-      updated: false,
-      alreadyConfigured: true,
-      dryRun: Boolean(dryRun),
-      configPath,
-      backupPath: null,
-    };
+  const pre = upsertHookEntry(data.hooks.PreToolUse, desired, matchesUniversalHookEntry);
+  if (!pre.changed) {
+    return shieldInstallResult("codex", { dryRun, configPath, alreadyConfigured: true });
   }
-  if (idx >= 0) preList[idx] = desired;
-  else preList.push(desired);
-  data.hooks.PreToolUse = preList;
+  data.hooks.PreToolUse = pre.list;
 
   const backupPath = writeJsonWithBackup(configPath, data, { existed, dryRun });
-  return {
-    agent: "codex",
-    installed: !dryRun,
-    updated: true,
-    alreadyConfigured: false,
-    dryRun: Boolean(dryRun),
-    configPath,
-    backupPath,
-  };
+  return shieldInstallResult("codex", { dryRun, configPath, backupPath, alreadyConfigured: false });
 }
 
 export function uninstallCodexShield({
@@ -1302,12 +1300,9 @@ export function uninstallCodexShield({
     : path.join(homeDir, ".codex", "hooks.json");
   if (!fs.existsSync(configPath)) return { agent: "codex", removed: false, configPath };
   const { data } = readJsonObjectOrEmpty(configPath);
-  const preList = Array.isArray(data?.hooks?.PreToolUse) ? data.hooks.PreToolUse : [];
-  const next = preList.filter(
-    (e) => !(Array.isArray(e?.hooks) && e.hooks.some((h) => isOpenTiaraUniversalCommand(h?.command))),
-  );
-  if (next.length === preList.length) return { agent: "codex", removed: false, configPath };
-  data.hooks.PreToolUse = next;
+  const pre = removeHookEntries(data?.hooks?.PreToolUse, matchesUniversalHookEntry);
+  if (!pre.changed) return { agent: "codex", removed: false, configPath };
+  data.hooks.PreToolUse = pre.list;
   writeJsonWithBackup(configPath, data, { existed: true, dryRun });
   return { agent: "codex", removed: true, dryRun: Boolean(dryRun), configPath };
 }
@@ -1338,36 +1333,18 @@ export function installCursorShield({
 
   for (const ev of events) {
     const desired = { command, timeout: 10, failClosed: true };
-    const list = Array.isArray(data.hooks[ev]) ? [...data.hooks[ev]] : [];
-    const idx = list.findIndex((item) => isOpenTiaraUniversalCommand(item?.command));
-    if (idx >= 0 && JSON.stringify(list[idx]) === JSON.stringify(desired)) continue;
-    if (idx >= 0) list[idx] = desired;
-    else list.push(desired);
-    data.hooks[ev] = list;
-    changed = true;
+    const res = upsertHookEntry(data.hooks[ev], desired, matchesUniversalHookItem);
+    if (res.changed) {
+      data.hooks[ev] = res.list;
+      changed = true;
+    }
   }
 
   if (!changed) {
-    return {
-      agent: "cursor",
-      installed: true,
-      updated: false,
-      alreadyConfigured: true,
-      dryRun: Boolean(dryRun),
-      configPath,
-      backupPath: null,
-    };
+    return shieldInstallResult("cursor", { dryRun, configPath, alreadyConfigured: true });
   }
   const backupPath = writeJsonWithBackup(configPath, data, { existed, dryRun });
-  return {
-    agent: "cursor",
-    installed: !dryRun,
-    updated: true,
-    alreadyConfigured: false,
-    dryRun: Boolean(dryRun),
-    configPath,
-    backupPath,
-  };
+  return shieldInstallResult("cursor", { dryRun, configPath, backupPath, alreadyConfigured: false });
 }
 
 export function uninstallCursorShield({
@@ -1384,9 +1361,9 @@ export function uninstallCursorShield({
   let removed = false;
   for (const ev of events) {
     if (!Array.isArray(data?.hooks?.[ev])) continue;
-    const next = data.hooks[ev].filter((item) => !isOpenTiaraUniversalCommand(item?.command));
-    if (next.length !== data.hooks[ev].length) {
-      data.hooks[ev] = next;
+    const res = removeHookEntries(data.hooks[ev], matchesUniversalHookItem);
+    if (res.changed) {
+      data.hooks[ev] = res.list;
       removed = true;
     }
   }
@@ -1420,36 +1397,18 @@ export function installWindsurfShield({
 
   for (const ev of events) {
     const desired = { command, show_output: true };
-    const list = Array.isArray(data.hooks[ev]) ? [...data.hooks[ev]] : [];
-    const idx = list.findIndex((item) => isOpenTiaraUniversalCommand(item?.command));
-    if (idx >= 0 && JSON.stringify(list[idx]) === JSON.stringify(desired)) continue;
-    if (idx >= 0) list[idx] = desired;
-    else list.push(desired);
-    data.hooks[ev] = list;
-    changed = true;
+    const res = upsertHookEntry(data.hooks[ev], desired, matchesUniversalHookItem);
+    if (res.changed) {
+      data.hooks[ev] = res.list;
+      changed = true;
+    }
   }
 
   if (!changed) {
-    return {
-      agent: "windsurf",
-      installed: true,
-      updated: false,
-      alreadyConfigured: true,
-      dryRun: Boolean(dryRun),
-      configPath,
-      backupPath: null,
-    };
+    return shieldInstallResult("windsurf", { dryRun, configPath, alreadyConfigured: true });
   }
   const backupPath = writeJsonWithBackup(configPath, data, { existed, dryRun });
-  return {
-    agent: "windsurf",
-    installed: !dryRun,
-    updated: true,
-    alreadyConfigured: false,
-    dryRun: Boolean(dryRun),
-    configPath,
-    backupPath,
-  };
+  return shieldInstallResult("windsurf", { dryRun, configPath, backupPath, alreadyConfigured: false });
 }
 
 export function uninstallWindsurfShield({
@@ -1466,9 +1425,9 @@ export function uninstallWindsurfShield({
   let removed = false;
   for (const ev of events) {
     if (!Array.isArray(data?.hooks?.[ev])) continue;
-    const next = data.hooks[ev].filter((item) => !isOpenTiaraUniversalCommand(item?.command));
-    if (next.length !== data.hooks[ev].length) {
-      data.hooks[ev] = next;
+    const res = removeHookEntries(data.hooks[ev], matchesUniversalHookItem);
+    if (res.changed) {
+      data.hooks[ev] = res.list;
       removed = true;
     }
   }
