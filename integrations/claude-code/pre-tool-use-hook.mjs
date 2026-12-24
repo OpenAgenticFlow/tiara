@@ -20,6 +20,7 @@ import path from "node:path";
 import { showDetachedOfflineFirewallDialog } from "../../channels/desktop-hitl/index.mjs";
 import { parsePolicyFile, DEFAULT_POLICY_PATH } from "../../src/core/policy.mjs";
 import { inspectAgentAction, formatFirewallAlertBanner } from "../../src/firewall/index.mjs";
+import { appendPrivacyEvents, observePreTool } from "../../src/firewall/privacy.mjs";
 
 function readStdin() {
   return new Promise((resolve, reject) => {
@@ -115,6 +116,21 @@ export function inspectClaudeToolCall(event, { policy = null } = {}) {
     transcriptPath,
     policy,
   });
+
+  // Phase 1 Privacy Receipt: observe personal data in the tool call (never blocks).
+  try {
+    const privacy = observePreTool({
+      agent: "claude-code",
+      toolName,
+      toolInput: input,
+      cwd,
+      transcriptPath,
+      policy,
+    });
+    if (privacy.events.length > 0) appendPrivacyEvents(privacy.events);
+  } catch {
+    // observation must never break the hook
+  }
 
   if (fw.decision === "allow") {
     return {

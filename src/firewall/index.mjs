@@ -23,7 +23,7 @@ const CONFUSABLE_MAP = Object.freeze({
   "\u03BD": "v", "\u03C4": "t", "\u03C5": "u", "\u03C7": "x", "\u03B9": "i",
 });
 
-const FILE_TOOLS = new Set([
+export const FILE_TOOLS = new Set([
   "read",
   "edit",
   "write",
@@ -49,7 +49,7 @@ const FILE_TOOLS = new Set([
   "pre_read_code",
   "pre_write_code",
 ]);
-const SHELL_TOOLS = new Set([
+export const SHELL_TOOLS = new Set([
   "bash",
   "shell",
   "exec",
@@ -62,8 +62,8 @@ const SHELL_TOOLS = new Set([
   "before_shell_execution",
   "pre_run_command",
 ]);
-const NETWORK_TOOLS = new Set(["webfetch", "web_fetch", "http_request", "fetch"]);
-const META_ORCHESTRATION_TOOLS = new Set([
+export const NETWORK_TOOLS = new Set(["webfetch", "web_fetch", "http_request", "fetch"]);
+export const META_ORCHESTRATION_TOOLS = new Set([
   "exit_plan_mode",
   "enter_plan_mode",
   "update_steps",
@@ -186,7 +186,7 @@ export function resolvePathSymlinks(rawPath, cwd = process.cwd()) {
   }
 }
 
-function extractToolFields(toolInput) {
+export function extractToolFields(toolInput) {
   if (toolInput == null) {
     return { command: "", filePaths: [], urls: [], rawText: "" };
   }

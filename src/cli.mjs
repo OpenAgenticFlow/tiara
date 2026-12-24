@@ -45,6 +45,13 @@ import {
 import { runUniversalHookCli } from "./firewall/universal-hook.mjs";
 import { formatScanReport, scanSkillsAndMcp } from "./firewall/scanner.mjs";
 import {
+  buildPrivacyReceipt,
+  formatPrivacyReceipt,
+  parseSinceWindow,
+  readPrivacyEvents,
+  resolvePrivacyLogPath,
+} from "./firewall/privacy.mjs";
+import {
   printRedTeamBenchmark,
   runFirewallDemo,
   runSafeOnboardingDemo,
@@ -188,6 +195,7 @@ Usage:
   opentiara connect  [agent-id|--all|--list]
   opentiara service  <install|status|uninstall> [--tunnel tailscale|cloudflare|none] [--launch-chrome] [--imessage-otp] [--keep-awake] [--dry-run]
   opentiara audit    <verify|anchor|export> [--path <file>] [--anchor <file>] [--out <file>] [--pubkey <key>] [--format jsonl|json] [--json]
+  opentiara receipt  [--since 24h|7d|all|<ISO>] [--path <privacy-receipt.jsonl>] [--audit <audit.jsonl>] [--limit <n>] [--json] [--no-color]
   opentiara policy   check [--path <file>] [--preset <name>] [--action <act>] [--origin <url>] [--amount <num>] [--risk <level>] [--json]
   opentiara extension manifest --extension-id <32-char-id> [--dry-run] [--json]
   opentiara native-host [--hub-url http://127.0.0.1:7742] [--token <TOKEN>]
@@ -1582,6 +1590,48 @@ async function cmdAudit(opts) {
   throw new Error(`Unknown audit action "${action}". Use: verify | anchor | export`);
 }
 
+function readAuditEntriesForReceipt(auditPath) {
+  try {
+    if (!auditPath || !fs.existsSync(auditPath)) return [];
+    const raw = fs.readFileSync(auditPath, "utf8");
+    const entries = [];
+    for (const line of raw.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      try {
+        entries.push(JSON.parse(line));
+      } catch {
+        // Skip malformed lines without failing the receipt
+      }
+    }
+    return entries;
+  } catch {
+    return [];
+  }
+}
+
+async function cmdReceipt(opts) {
+  const privacyLogPath = String(opts.path || resolvePrivacyLogPath());
+  const auditPath = String(opts.audit || DEFAULT_AUDIT_LOG_PATH);
+  const sinceArg = opts.all ? "all" : String(opts.since || "24h");
+  const window = parseSinceWindow(sinceArg);
+  const limit = Math.min(10000, Math.max(1, Number(opts.limit) || 5000));
+  const events = readPrivacyEvents({ logPath: privacyLogPath, since: window.since, limit });
+  const auditEntries = readAuditEntriesForReceipt(auditPath);
+  const receipt = buildPrivacyReceipt({
+    events,
+    auditEntries,
+    since: window.since,
+    sinceLabel: window.label,
+    now: Date.now(),
+  });
+  if (opts.json) {
+    console.log(JSON.stringify({ path: privacyLogPath, auditPath, ...receipt }, null, 2));
+    return;
+  }
+  const color = !opts["no-color"] && Boolean(process.stdout.isTTY);
+  console.log(formatPrivacyReceipt(receipt, { color }));
+}
+
 async function cmdSetup(opts) {
   const dryRun = Boolean(opts["dry-run"]);
   const jsonMode = Boolean(opts.json);
@@ -2803,6 +2853,8 @@ async function main() {
     await cmdService(args);
   } else if (command === "audit") {
     await cmdAudit(args);
+  } else if (command === "receipt") {
+    await cmdReceipt(args);
   } else if (command === "policy") {
     cmdPolicy(args);
   } else if (command === "extension") {

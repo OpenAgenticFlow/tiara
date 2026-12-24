@@ -19,6 +19,7 @@ import {
   formatOutputFirewallBanner,
   inspectToolOutput,
 } from "../../src/firewall/egress.mjs";
+import { appendPrivacyEvents, observeToolOutput } from "../../src/firewall/privacy.mjs";
 
 function readStdin() {
   return new Promise((resolve, reject) => {
@@ -116,12 +117,28 @@ async function reportEgressEventToHub({ hubUrl, token, toolName, scan }) {
 export function inspectClaudeToolOutput(event, { policy = null } = {}) {
   const toolName = String(event?.tool_name || event?.toolName || "");
   const output = event?.tool_response ?? event?.tool_output ?? event?.output ?? "";
-  return inspectToolOutput({
+  const scan = inspectToolOutput({
     agent: "claude-code",
     toolName,
     output,
     policy,
   });
+  // Phase 1 Privacy Receipt: observe personal data in tool output (never blocks).
+  try {
+    const privacy = observeToolOutput({
+      agent: "claude-code",
+      toolName,
+      toolInput: event?.tool_input || event?.toolInput || null,
+      output,
+      cwd: String(event?.cwd || process.cwd()),
+      transcriptPath: String(event?.transcript_path || event?.transcriptPath || ""),
+      policy,
+    });
+    if (privacy.events.length > 0) appendPrivacyEvents(privacy.events);
+  } catch {
+    // observation must never break the hook
+  }
+  return scan;
 }
 
 async function main() {

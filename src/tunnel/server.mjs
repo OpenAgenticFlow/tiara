@@ -16,6 +16,13 @@ import {
   inspectCustomPayload,
   runFirewallSimulation,
 } from "../firewall/simulator.mjs";
+import {
+  buildPrivacyReceipt,
+  formatPrivacyReceipt,
+  parseSinceWindow,
+  readPrivacyEvents,
+  resolvePrivacyLogPath,
+} from "../firewall/privacy.mjs";
 import { DeviceKeyRegistry } from "../crypto/device-signing.mjs";
 import {
   E2eReplayCache,
@@ -1422,6 +1429,30 @@ export function createTiaraServer({
             reason: String(body.reason || "manual"),
           });
           return sendJson(res, 200, { ok: true, anchor });
+        }
+
+        if (req.method === "GET" && pathname === "/api/privacy/receipt") {
+          const sinceRaw = url.searchParams.get("since") || "24h";
+          let window;
+          try {
+            window = parseSinceWindow(sinceRaw);
+          } catch {
+            window = parseSinceWindow("24h");
+          }
+          const privacyLogPath = resolvePrivacyLogPath();
+          const events = readPrivacyEvents({ logPath: privacyLogPath, since: window.since, limit: 5000 });
+          const auditLog = activeHandoffQueue.getAuditLog();
+          const receipt = buildPrivacyReceipt({
+            events,
+            auditEntries: auditLog.list({ limit: 2000 }),
+            since: window.since,
+            sinceLabel: window.label,
+          });
+          return sendJson(res, 200, {
+            ok: true,
+            receipt,
+            text: formatPrivacyReceipt(receipt, { color: false }),
+          });
         }
 
         if (req.method === "GET" && pathname === "/api/receipts") {

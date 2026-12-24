@@ -10,6 +10,7 @@ import {
   formatOutputFirewallBanner,
   inspectToolOutput,
 } from "../firewall/egress.mjs";
+import { appendPrivacyEvents, observePreTool, observeToolOutput } from "../firewall/privacy.mjs";
 import {
   ELICITATION_ERROR_CODE,
   buildElicitationCompleteNotification,
@@ -376,6 +377,7 @@ export function createMcpActionProxy({
   serverName = "upstream",
   requestApprovalFn = null,
   onFirewallEventFn = null,
+  observePrivacyFn = null,
   bridgeElicitation = "auto",
   handleElicitationFn = null,
   stderr = process.stderr,
@@ -484,6 +486,20 @@ export function createMcpActionProxy({
     });
 
     if (inspection.verdict === "allow") {
+      // Phase 1 Privacy Receipt: observe personal data shared through this MCP tool call.
+      if (typeof observePrivacyFn === "function") {
+        try {
+          observePrivacyFn("pre", {
+            agent: "mcp-proxy",
+            toolName,
+            toolInput: toolArgs,
+            mcpServer: serverName,
+            policy,
+          });
+        } catch {
+          // observation must never break the proxy
+        }
+      }
       if (msg.id !== undefined && msg.id !== null) {
         if (pendingToolCalls.size >= 512) {
           const oldest = pendingToolCalls.keys().next().value;
@@ -686,6 +702,20 @@ export function createMcpActionProxy({
           output: msg.result,
           policy,
         });
+        // Phase 1 Privacy Receipt: observe personal data returned by the MCP server.
+        if (typeof observePrivacyFn === "function") {
+          try {
+            observePrivacyFn("output", {
+              agent: "mcp-proxy",
+              toolName: callMeta?.toolName || "unknown",
+              output: msg.result,
+              mcpServer: serverName,
+              policy,
+            });
+          } catch {
+            // observation must never break the proxy
+          }
+        }
         if (scan.modified) {
           try {
             stderr?.write?.(`${formatOutputFirewallBanner(scan, { color: Boolean(stderr?.isTTY) })}\n`);
@@ -856,6 +886,7 @@ export function spawnMcpActionProxy({
   stderr = process.stderr,
   requestApprovalFn = null,
   onFirewallEventFn = null,
+  observePrivacyFn = null,
   bridgeElicitation = "auto",
   urlElicitationKind = "approval",
   handleElicitationFn = null,
@@ -992,6 +1023,12 @@ export function spawnMcpActionProxy({
     bridgeElicitation,
     requestApprovalFn: requestApprovalFn || defaultRequestApproval,
     onFirewallEventFn: onFirewallEventFn || defaultOnFirewallEvent,
+    observePrivacyFn:
+      observePrivacyFn ||
+      ((kind, payload) => {
+        const res = kind === "output" ? observeToolOutput(payload) : observePreTool(payload);
+        if (res.events.length > 0) appendPrivacyEvents(res.events);
+      }),
     handleElicitationFn: handleElicitationFn || defaultHandleElicitation,
   });
 
