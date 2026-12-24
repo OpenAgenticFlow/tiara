@@ -1,0 +1,131 @@
+/** Audit trail & privacy receipt commands: `opentiara audit`, `receipt`. */
+import fs from "node:fs";
+import path from "node:path";
+import { AUDIT_ANCHOR_PROTOCOL } from "../../core/audit-anchor.mjs";
+import { DEFAULT_AUDIT_LOG_PATH, verifyAuditAgainstAnchor, verifyAuditChain } from "../../core/audit-log.mjs";
+import {
+  buildPrivacyReceipt,
+  formatPrivacyReceipt,
+  parseSinceWindow,
+  readPrivacyEvents,
+  resolvePrivacyLogPath,
+} from "../../firewall/privacy.mjs";
+
+export async function cmdAudit(opts) {
+  const action = opts._[1] || "verify";
+  const auditPath = String(opts.path || DEFAULT_AUDIT_LOG_PATH);
+
+  if (action === "verify") {
+    const anchorPath = opts.anchor ? String(opts.anchor) : null;
+    const pubkey = opts.pubkey ? String(opts.pubkey) : null;
+    const result = anchorPath
+      ? verifyAuditAgainstAnchor(auditPath, anchorPath, { publicKeySpki: pubkey })
+      : verifyAuditChain(auditPath);
+    if (opts.json) {
+      console.log(JSON.stringify({ path: auditPath, anchor: anchorPath, ...result }, null, 2));
+    } else if (result.valid) {
+      const suffix = anchorPath ? ` (anchored at seq ${result.anchoredSeq})` : "";
+      console.log(`Audit chain VERIFIED (${result.count} entries)${suffix} — ${auditPath}`);
+    } else {
+      console.error(`Audit chain BROKEN at seq ${result.brokenAtSeq}: ${result.reason}`);
+    }
+    if (!result.valid) process.exit(1);
+    return;
+  }
+
+  if (action === "anchor") {
+    const verifyRes = verifyAuditChain(auditPath);
+    if (!verifyRes.valid) {
+      console.error(`Cannot anchor broken audit chain at seq ${verifyRes.brokenAtSeq}: ${verifyRes.reason}`);
+      process.exit(1);
+    }
+    const anchor = {
+      protocol: AUDIT_ANCHOR_PROTOCOL,
+      seq: verifyRes.count,
+      headHash: verifyRes.headHash,
+      count: verifyRes.count,
+      anchoredAt: new Date().toISOString(),
+      reason: "cli",
+      hubId: "",
+      cosignature: null,
+    };
+    const outPath = opts.out ? String(opts.out) : null;
+    if (outPath) {
+      fs.mkdirSync(path.dirname(outPath), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(outPath, `${JSON.stringify(anchor)}\n`, { mode: 0o600 });
+      try {
+        fs.chmodSync(outPath, 0o600);
+      } catch {
+        // Ignore chmod on Windows
+      }
+    }
+    if (opts.json || !outPath) {
+      console.log(JSON.stringify(anchor, null, 2));
+    } else {
+      console.log(`Wrote audit anchor (seq=${anchor.seq}, head=${anchor.headHash.slice(0, 16)}…) → ${outPath}`);
+    }
+    return;
+  }
+
+  if (action === "export") {
+    const format = String(opts.format || "jsonl").toLowerCase();
+    const raw = fs.existsSync(auditPath) ? fs.readFileSync(auditPath, "utf8") : "";
+    if (format === "json") {
+      const entries = raw
+        .split(/\r?\n/)
+        .filter((l) => l.trim().length > 0)
+        .map((l) => JSON.parse(l));
+      console.log(JSON.stringify(entries, null, 2));
+    } else {
+      process.stdout.write(raw);
+    }
+    return;
+  }
+
+  throw new Error(`Unknown audit action "${action}". Use: verify | anchor | export`);
+}
+
+
+export function readAuditEntriesForReceipt(auditPath) {
+  try {
+    if (!auditPath || !fs.existsSync(auditPath)) return [];
+    const raw = fs.readFileSync(auditPath, "utf8");
+    const entries = [];
+    for (const line of raw.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      try {
+        entries.push(JSON.parse(line));
+      } catch {
+        // Skip malformed lines without failing the receipt
+      }
+    }
+    return entries;
+  } catch {
+    return [];
+  }
+}
+
+
+export async function cmdReceipt(opts) {
+  const privacyLogPath = String(opts.path || resolvePrivacyLogPath());
+  const auditPath = String(opts.audit || DEFAULT_AUDIT_LOG_PATH);
+  const sinceArg = opts.all ? "all" : String(opts.since || "24h");
+  const window = parseSinceWindow(sinceArg);
+  const limit = Math.min(10000, Math.max(1, Number(opts.limit) || 5000));
+  const events = readPrivacyEvents({ logPath: privacyLogPath, since: window.since, limit });
+  const auditEntries = readAuditEntriesForReceipt(auditPath);
+  const receipt = buildPrivacyReceipt({
+    events,
+    auditEntries,
+    since: window.since,
+    sinceLabel: window.label,
+    now: Date.now(),
+  });
+  if (opts.json) {
+    console.log(JSON.stringify({ path: privacyLogPath, auditPath, ...receipt }, null, 2));
+    return;
+  }
+  const color = !opts["no-color"] && Boolean(process.stdout.isTTY);
+  console.log(formatPrivacyReceipt(receipt, { color }));
+}
+

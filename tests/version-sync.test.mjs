@@ -22,7 +22,7 @@ const REQUIRED_RELEASE_MANIFESTS = [
   "tiara-rs/crates/tiara-guard/Cargo.toml",
   "tiara-rs/Cargo.lock",
   "tiara-rs/crates/tiara-guard/Cargo.lock",
-  "src/cli.mjs",
+  "src/cli/commands/mcp.mjs",
   "src/mcp/stdio.mjs",
   "src/tunnel/server.mjs",
   "packaging/homebrew/opentiara.rb",
@@ -123,8 +123,8 @@ const DRIFT_CASES = [
       ),
   },
   {
-    name: "src/cli.mjs serverVersion literal",
-    file: "src/cli.mjs",
+    name: "src/cli/commands/mcp.mjs serverVersion literal",
+    file: "src/cli/commands/mcp.mjs",
     mutate: (s) => s.replace(/serverVersion:\s*"[^"]+"/, 'serverVersion: "9.9.9"'),
   },
   {
