@@ -16,6 +16,11 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  AUDIT_ANCHOR_PROTOCOL,
+  buildAuditAnchorSigningPayload,
+} from "../src/core/audit-anchor.mjs";
+import { RECEIPT_SCHEMA_VERSION } from "../src/core/receipt.mjs";
 import { HandoffQueue } from "../src/core/handoff-queue.mjs";
 import { TiaraOrchestrator } from "../src/core/orchestrator.mjs";
 import {
@@ -289,7 +294,78 @@ async function runHhpConformance(label, baseUrl, pairToken) {
   const mcpToolsJson = await mcpTools.json();
   assert.equal(Array.isArray(mcpToolsJson.result?.tools) && mcpToolsJson.result.tools.length >= 5, true);
 
-  console.log(`  ✓ ${label} PASSED all 7 HHP v1.0 conformance suites!`);
+  // 8. HHP-RECEIPT-V1 & HHP-AUDIT-ANCHOR-V1 cross-runtime parity
+  const receiptRes = await fetch(`${baseUrl}/api/handoffs/${appTicket.id}/receipt`, { headers: bearer });
+  assert.equal(receiptRes.status, 200, `${label}: /api/handoffs/:id/receipt must return 200`);
+  const receiptBody = await receiptRes.json();
+  assert.equal(receiptBody.receipt.schema, RECEIPT_SCHEMA_VERSION);
+  assert.equal(receiptBody.receipt.ticketId, appTicket.id);
+  assert.equal(receiptBody.receipt.approved.approvalAttestation?.verified, true);
+  assert.equal(JSON.stringify(receiptBody).includes(canaryOtp), false);
+
+  const receiptsListRes = await fetch(`${baseUrl}/api/receipts`, { headers: bearer });
+  assert.equal(receiptsListRes.status, 200);
+  const receiptsList = await receiptsListRes.json();
+  assert.ok(
+    Array.isArray(receiptsList.receipts) &&
+      receiptsList.receipts.some((r) => r.ticketId === appTicket.id),
+    `${label}: /api/receipts must include approved ticket receipt`,
+  );
+
+  const headRes = await fetch(`${baseUrl}/api/audit/head`, { headers: bearer });
+  assert.equal(headRes.status, 200, `${label}: /api/audit/head must return 200`);
+  const headBody = await headRes.json();
+  assert.equal(headBody.protocol, AUDIT_ANCHOR_PROTOCOL);
+  assert.equal(headBody.head.seq >= 1, true);
+  assert.match(headBody.head.headHash, /^[0-9a-f]{64}$/);
+
+  const anchoredAt = new Date().toISOString();
+  const anchorPayload = buildAuditAnchorSigningPayload({
+    seq: headBody.head.seq,
+    headHash: headBody.head.headHash,
+    anchoredAt,
+    hubId: "",
+  });
+  const forgedAnchorSig = crypto
+    .sign("sha256", Buffer.from("forged-anchor-payload"), privateKey)
+    .toString("base64url");
+  const forgedAnchorRes = await fetch(`${baseUrl}/api/audit/anchor`, {
+    method: "POST",
+    headers: { ...bearer, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      seq: headBody.head.seq,
+      headHash: headBody.head.headHash,
+      anchoredAt,
+      deviceId: reg.keyId,
+      signature: forgedAnchorSig,
+    }),
+  });
+  assert.equal(forgedAnchorRes.status, 403, `${label}: forged audit anchor co-signature must return 403`);
+
+  const validAnchorSig = crypto.sign("sha256", anchorPayload, privateKey).toString("base64url");
+  const okAnchorRes = await fetch(`${baseUrl}/api/audit/anchor`, {
+    method: "POST",
+    headers: { ...bearer, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      seq: headBody.head.seq,
+      headHash: headBody.head.headHash,
+      anchoredAt,
+      deviceId: reg.keyId,
+      signature: validAnchorSig,
+    }),
+  });
+  assert.equal(okAnchorRes.status, 200, `${label}: valid audit anchor co-signature must return 200`);
+  const okAnchorBody = await okAnchorRes.json();
+  assert.equal(okAnchorBody.anchor.protocol, AUDIT_ANCHOR_PROTOCOL);
+  assert.equal(okAnchorBody.anchor.reason, "cosigned");
+  assert.equal(okAnchorBody.anchor.cosignature?.deviceId, reg.keyId);
+  assert.equal(okAnchorBody.anchor.cosignature?.signature, validAnchorSig);
+
+  const headAfterRes = await fetch(`${baseUrl}/api/audit/head`, { headers: bearer });
+  const headAfter = await headAfterRes.json();
+  assert.equal(headAfter.latestAnchor?.seq, headBody.head.seq);
+
+  console.log(`  ✓ ${label} PASSED all 8 HHP v1.0 conformance suites!`);
 }
 
 async function main() {

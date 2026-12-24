@@ -1,3 +1,5 @@
+pub mod audit;
+pub mod binding;
 pub mod capture;
 pub mod cdp;
 pub mod crypto;
