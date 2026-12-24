@@ -697,6 +697,32 @@ export function createTiaraServer({
     failedPairAttempts.delete(getClientKey(req));
   }
 
+  function buildFirewallSummary() {
+    let policyObj = null;
+    try {
+      if (resolvedPolicyPath && fs.existsSync(resolvedPolicyPath)) {
+        policyObj = parsePolicyFile(resolvedPolicyPath);
+      }
+    } catch {
+      policyObj = null;
+    }
+    if (!policyObj) {
+      policyObj = activeHandoffQueue.getPolicy?.() || null;
+    }
+    const fw = policyObj?.firewall || {};
+    const stats = activeHandoffQueue.getFirewallStats?.() || { blockCount: 0, recentCount: 0 };
+    return {
+      enabled: fw.enabled !== false,
+      mode: fw.mode || "smart",
+      blockCount: stats.blockCount,
+      allowlistCount:
+        (fw.allowlist_paths?.length || 0) +
+        (fw.allowlist_domains?.length || 0) +
+        (fw.allowlist_tools?.length || 0),
+      recentEvents: activeHandoffQueue.listFirewallEvents({ limit: 8 }),
+    };
+  }
+
   function broadcastSse(eventName, detail) {
     const payload = `event: ${eventName}\ndata: ${JSON.stringify(detail)}\n\n`;
     for (const client of sseClients) {
@@ -1156,6 +1182,7 @@ export function createTiaraServer({
               ok: true,
               runs: orchestrator.listRuns(),
               handoffs: activeHandoffQueue.listTickets(),
+              firewall: buildFirewallSummary(),
             });
           }
           const cdp = await chromeCdpNode.probe();
@@ -1179,6 +1206,7 @@ export function createTiaraServer({
             workflows: orchestrator.listWorkflows(),
             runs: orchestrator.listRuns(),
             handoffs: activeHandoffQueue.listTickets(),
+            firewall: buildFirewallSummary(),
           });
         }
 
@@ -1198,6 +1226,9 @@ export function createTiaraServer({
         if (req.method === "POST" && pathname === "/api/firewall/allow") {
           const body = await readJsonBody(req, apiBodyOpts);
           const patch = { filePath: resolvedPolicyPath };
+          if (typeof body.enabled === "boolean") {
+            patch.enabled = body.enabled;
+          }
           if (body.mode !== undefined && body.mode !== null && body.mode !== "") {
             patch.mode = String(body.mode);
           }
@@ -1280,6 +1311,7 @@ export function createTiaraServer({
             runs: orchestrator.listRuns(),
             handoffs: activeHandoffQueue.listTickets(),
             firewallEvents: activeHandoffQueue.listFirewallEvents({ limit: 25 }),
+            firewall: buildFirewallSummary(),
           };
           res.write(`retry: 2000\n\nevent: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`);
           sseClients.add(res);

@@ -72,6 +72,7 @@ export class HandoffQueue extends EventTarget {
   #recentBlindSelectors = new Map();
   #domRecheckAttempts = new Map();
   #firewallEvents = [];
+  #firewallBlockCount = 0;
   #approvalSecurity = {
     deviceKeyRegistry: null,
     requireDeviceSignature: false,
@@ -2681,6 +2682,10 @@ export class HandoffQueue extends EventTarget {
       latencyMs: Number.isFinite(Number(input?.latencyMs)) ? Number(input.latencyMs) : null,
     };
 
+    if (decision === "block" || decision === "require_approval") {
+      this.#firewallBlockCount += 1;
+    }
+
     this.#firewallEvents.push(event);
     if (this.#firewallEvents.length > 200) {
       this.#firewallEvents.splice(0, this.#firewallEvents.length - 200);
@@ -2697,6 +2702,13 @@ export class HandoffQueue extends EventTarget {
 
     this.#emit("firewall", event);
     return structuredClone(event);
+  }
+
+  getFirewallStats() {
+    return {
+      blockCount: this.#firewallBlockCount,
+      recentCount: this.#firewallEvents.length,
+    };
   }
 
   listFirewallEvents({ limit = 50 } = {}) {
