@@ -826,6 +826,17 @@ POST /api/otp/webhook
         </section>
       </div>
 
+      <section class="pane" style="margin-bottom:14px;">
+        <div class="pane-head">
+          <span class="pane-kicker">Privacy Receipt — what the AI read, shared, or saved</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <span class="pill emerald">Phase 1 · Local Only</span>
+            <button class="btn btn-sm btn-ghost" id="refreshPrivacyBtn" type="button">Refresh</button>
+          </div>
+        </div>
+        <pre class="code-block" id="privacyReceipt" style="white-space:pre-wrap;">No personal-data observation events yet. Install the agent hooks (<code>opentiara setup</code>) and run a tool in your coding agent, then press Refresh.</pre>
+      </section>
+
       <section class="pane">
         <div class="pane-head">
           <span class="pane-kicker">Execution Receipts (Before → Approved → After)</span>
@@ -1033,6 +1044,7 @@ npx -y opentiara doctor</pre>
       }
       if (viewName === "audit") {
         void refreshReceipts();
+        void refreshPrivacyReceipt();
       }
     }
 
@@ -1241,6 +1253,21 @@ npx -y opentiara doctor</pre>
         // Keep previous receipts list if temporarily offline
       }
     }
+
+    async function refreshPrivacyReceipt() {
+      const el = $("privacyReceipt");
+      if (!el) return;
+      try {
+        const data = await api("/api/privacy/receipt?since=24h");
+        if (typeof data?.text === "string" && data.text.trim()) {
+          el.textContent = data.text;
+        }
+      } catch {
+        // Keep previous receipt text if hub is temporarily unreachable
+      }
+    }
+    const refreshPrivacyBtn = $("refreshPrivacyBtn");
+    if (refreshPrivacyBtn) refreshPrivacyBtn.addEventListener("click", () => void refreshPrivacyReceipt());
 
     function applyTicketUpdate(ticket) {
       if (!ticket?.id) return;

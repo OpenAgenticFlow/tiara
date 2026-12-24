@@ -414,6 +414,12 @@ export function parsePolicyObject(raw) {
           : rawFirewall?.notifyPhone !== undefined
           ? Boolean(rawFirewall.notifyPhone)
           : true,
+      privacy_receipt:
+        rawFirewall?.privacy_receipt !== undefined
+          ? Boolean(rawFirewall.privacy_receipt)
+          : rawFirewall?.privacyReceipt !== undefined
+          ? Boolean(rawFirewall.privacyReceipt)
+          : true,
     },
   };
 }

@@ -4,6 +4,12 @@ All notable changes to **OpenTiara** are documented in this file.
 
 ## [Unreleased]
 
+### Added — AI Privacy Receipt & Monitoring (Phase 1, targeting v0.10.0)
+- **Observe-only PII & personal-data detection** (`src/firewall/privacy.mjs`, rules `PII-001`–`PII-008`): emails, phone numbers, US SSN, Korean resident registration numbers, Luhn-validated payment cards, street addresses, labeled dates of birth and passport numbers — all regexes compiled through `assertLinearSafeRegex`, zero raw values ever stored (masked preview + category + length + SHA-256 prefix only).
+- **Local agent memory-file write tracking**: `CLAUDE.md`, `MEMORY.md`, `.cursor/rules/**`, `~/.claude/**`, OpenClaw memory paths, `copilot-instructions.md`, `.windsurfrules` — flags writes that contain personal data.
+- **`opentiara receipt`** CLI (`--since 24h|7d|all|<ISO>`, `--json`, `--path`, `--audit`, `--limit`) + Desktop Console **Privacy Receipt** pane + `GET /api/privacy/receipt` Hub endpoint: plain-language summary of what the AI read, shared with MCP/network tools, wrote into memory, and what the firewall blocked (from the hash-chained `audit.jsonl`).
+- Hook wiring in Claude Code `PreToolUse`/`PostToolUse`, the universal hook, and the MCP proxy (`opentiara proxy`). Local-only append log `~/.opentiara/privacy-receipt.jsonl` (mode `0600`); disable with `firewall.privacy_receipt: false` or `OPENTIARA_PRIVACY_RECEIPT=0`. Docs: `docs/PRIVACY_RECEIPT.md`.
+
 ## [v0.9.0] — 2026-12-24 — Desktop-First Little Snitch (macOS Menu Bar, Zero-Touch Setup, Cross-OS Popups & Rust Parity)
 
 ### Added
