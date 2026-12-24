@@ -39,16 +39,13 @@
 ## Install with Your AI Agent
 
 > [!TIP]
-> **Paste this into Claude Code, Antigravity, Codex CLI, Gemini CLI, Cursor, Windsurf, GitHub Copilot, Cline, or OpenClaw — one non-blocking command arms the firewall, starts the background Hub, and launches the macOS Menu Bar shield for you.**
+> **Paste this into Claude Code, Antigravity, Codex CLI, Gemini CLI, Cursor, Windsurf, GitHub Copilot, Cline, or OpenClaw — the agent detects your OS and installed agents, previews the plan in plain language, and asks once before changing anything.**
 
 ```text
-Install OpenTiara (https://github.com/openkeep/opentiara), the local desktop firewall for AI agents, and set it up for me on this machine:
-
-1. Run `npx -y opentiara setup --dry-run` and summarize any `scan` risk findings (with exact file:line) plus which agent hooks, MCP configs, background service, and macOS Menu Bar items it will set up. Wait for my OK before installing anything.
-2. After I confirm, run `npx -y opentiara setup --yes --demo` (one non-blocking command that arms all detected agents, wraps third-party MCP servers, starts the local background Hub, launches the macOS Menu Bar shield, and runs a safe synthetic block + dummy approval demo).
-3. Run `npx -y opentiara doctor` and `npx -y opentiara shield status` to verify everything is active, and tell me how to open the 1-click Desktop Console (`npx -y opentiara open`).
-4. Only modify files through the `opentiara` CLI, and ask me before running any destructive or irreversible command.
+Read https://raw.githubusercontent.com/openkeep/opentiara/main/docs/AGENT_SETUP.md and set up OpenTiara on this machine for me, following it exactly. Detect my OS and my AI agents first, show me a plain-language plan, and ask once before changing anything.
 ```
+
+**Can't fetch the URL?** Run `npx -y opentiara scan` and `npx -y opentiara setup --dry-run`, explain the plan in plain words and ask once — then `npx -y opentiara setup --yes --demo`, verify with `npx -y opentiara doctor` and `npx -y opentiara shield status`, and open the Console with `npx -y opentiara open` (macOS Menu Bar: `npx -y opentiara menubar status`). [Full playbook →](docs/AGENT_SETUP.md)
 
 **Zero-touch & cache-safe:** `setup --yes` writes permanent `opentiara` hook/daemon commands (never hardcoding `_npx` cache paths). For instant startup: `npm i -g opentiara` or `brew tap openkeep/tap && brew install opentiara`.
 
