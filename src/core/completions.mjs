@@ -38,8 +38,8 @@ const SUBCOMMAND_ARGS = Object.freeze({
   open: ["--ticket", "--view", "--hub-url", "--token", "--no-open", "--json"],
   menubar: ["start", "stop", "status", "build", "install", "uninstall", "--rebuild", "--dry-run", "--json"],
   watch: ["--hub-url", "--token", "--no-color"],
-  demo: ["firewall", "redteam", "--fast", "--json", "--no-color"],
-  setup: ["--yes", "--launch-chrome", "--keep-awake", "--no-tunnel", "--no-open", "--no-qr", "--cdp-url", "--port", "--host"],
+  demo: ["firewall", "redteam", "onboarding", "--fast", "--json", "--no-color"],
+  setup: ["--yes", "--dry-run", "--mode", "--demo", "--skip-demo", "--no-service", "--no-menubar", "--no-open", "--mobile", "--json"],
   start: [
     "--persistent-pair",
     "--launch-chrome",
