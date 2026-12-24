@@ -337,6 +337,7 @@ pub struct ApprovalAttestation {
 #[derive(Clone)]
 struct RegisteredDevice {
     meta: DeviceKeyPublic,
+    spki_b64u: String,
     verifying_key: VerifyingKey,
 }
 
@@ -416,10 +417,19 @@ impl DeviceKeyRegistry {
             key_id,
             RegisteredDevice {
                 meta: meta.clone(),
+                spki_b64u: public_key_spki_b64u.trim().to_string(),
                 verifying_key,
             },
         );
         Ok(meta)
+    }
+
+    pub fn get_spki_b64u(&self, key_id: &str) -> Option<String> {
+        self.devices
+            .lock()
+            .unwrap()
+            .get(key_id.trim())
+            .map(|d| d.spki_b64u.clone())
     }
 
     pub fn list(&self) -> Vec<DeviceKeyPublic> {

@@ -236,7 +236,10 @@ fn handle_connection(
     }
     let method = parts[0].to_ascii_uppercase();
     let raw_target = parts[1];
-    let pathname = raw_target.split('?').next().unwrap_or("/");
+    let (pathname, query_str) = match raw_target.split_once('?') {
+        Some((p, q)) => (p, q),
+        None => (raw_target, ""),
+    };
 
     let mut headers: HashMap<String, String> = HashMap::new();
     let mut header_bytes = 0usize;
@@ -545,6 +548,96 @@ fn handle_connection(
             return send_json(&mut stream, 200, &json!(client.probe()), None);
         }
 
+        if method == "GET" && pathname == "/api/audit" {
+            let limit = query_usize(query_str, "limit").unwrap_or(100);
+            return send_json(
+                &mut stream,
+                200,
+                &json!({
+                    "ok": true,
+                    "verification": store.audit_log.verify(),
+                    "entries": store.audit_log.list(limit),
+                }),
+                None,
+            );
+        }
+
+        if method == "GET" && pathname == "/api/audit/head" {
+            return send_json(
+                &mut stream,
+                200,
+                &json!({
+                    "ok": true,
+                    "protocol": crate::audit::AUDIT_ANCHOR_PROTOCOL,
+                    "head": store.audit_log.get_head(),
+                    "latestAnchor": store.audit_log.latest_anchor(),
+                }),
+                None,
+            );
+        }
+
+        if method == "POST" && pathname == "/api/audit/anchor" {
+            let body = match parse_api_body(&method, pathname, &headers, &body_bytes, e2e_hub) {
+                Ok(v) => v,
+                Err(err) => return send_vault_error(&mut stream, &err),
+            };
+            let sig = body
+                .get("signature")
+                .and_then(|v| v.as_str())
+                .or_else(|| body.get("deviceSignature").and_then(|v| v.as_str()))
+                .unwrap_or("");
+            if !sig.is_empty() {
+                let seq = body.get("seq").and_then(|v| v.as_u64()).unwrap_or(0);
+                let head_hash = str_field(&body, "headHash", "head_hash").unwrap_or("");
+                let anchored_at = str_field(&body, "anchoredAt", "anchored_at");
+                let hub_id = str_field(&body, "hubId", "hub_id").unwrap_or("");
+                let device_id = body
+                    .get("deviceId")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| body.get("deviceKeyId").and_then(|v| v.as_str()))
+                    .or_else(|| headers.get("x-tiara-key-id").map(|s| s.as_str()))
+                    .unwrap_or("");
+                let Some(spki) = device_registry.get_spki_b64u(device_id) else {
+                    return send_vault_error(
+                        &mut stream,
+                        &VaultError::new(
+                            "UNKNOWN_DEVICE_KEY",
+                            403,
+                            "Unknown or unregistered device signing keyId for audit anchoring.",
+                        ),
+                    );
+                };
+                return match store.audit_log.record_cosigned_anchor(
+                    seq,
+                    head_hash,
+                    anchored_at,
+                    device_id,
+                    &spki,
+                    sig,
+                    hub_id,
+                ) {
+                    Ok(anchor) => send_json(&mut stream, 200, &json!({ "ok": true, "anchor": anchor }), None),
+                    Err(err) => send_vault_error(&mut stream, &err),
+                };
+            }
+            let reason = body.get("reason").and_then(|v| v.as_str()).unwrap_or("manual");
+            let anchor = store.audit_log.anchor_manual(reason);
+            return send_json(&mut stream, 200, &json!({ "ok": true, "anchor": anchor }), None);
+        }
+
+        if method == "GET" && pathname == "/api/receipts" {
+            let limit = query_usize(query_str, "limit").unwrap_or(50);
+            return send_json(
+                &mut stream,
+                200,
+                &json!({
+                    "ok": true,
+                    "receipts": store.list_receipts(limit),
+                }),
+                None,
+            );
+        }
+
         if method == "GET" && pathname == "/api/handoffs" {
             return send_json(
                 &mut stream,
@@ -584,7 +677,18 @@ fn handle_connection(
                     let origin = body.get("origin").and_then(|v| v.as_str());
                     let risk = str_field(&body, "riskLevel", "risk_level");
                     let timeout = u64_field(&body, "timeoutSec", "timeout_sec");
-                    store.request_approval(agent, action, summary, origin, risk, timeout)
+                    let bound_params = body.get("boundParams").or_else(|| body.get("bound_params"));
+                    let page_state = body.get("pageState").or_else(|| body.get("page_state"));
+                    store.request_approval_with_binding(
+                        agent,
+                        action,
+                        summary,
+                        origin,
+                        risk,
+                        timeout,
+                        bound_params,
+                        page_state,
+                    )
                 }
                 "takeover" => {
                     let reason = body.get("reason").and_then(|v| v.as_str()).unwrap_or("");
@@ -651,6 +755,42 @@ fn handle_connection(
             }
 
             match (method.as_str(), action) {
+                ("GET", Some("receipt")) => {
+                    return match store.get_receipt(ticket_id) {
+                        Some(receipt) => send_json(&mut stream, 200, &json!({ "ok": true, "receipt": receipt }), None),
+                        None => send_json(&mut stream, 404, &json!({ "error": "Handoff receipt not found" }), None),
+                    };
+                }
+                ("POST", Some("verify-execution")) => {
+                    let body = match parse_api_body(&method, pathname, &headers, &body_bytes, e2e_hub) {
+                        Ok(v) => v,
+                        Err(err) => return send_vault_error(&mut stream, &err),
+                    };
+                    let act = body.get("action").and_then(|v| v.as_str());
+                    let orig = body.get("origin").and_then(|v| v.as_str());
+                    let params = body.get("params");
+                    let live_ps = body.get("pageState").or_else(|| body.get("page_state"));
+                    let live_psd = str_field(&body, "pageStateDigest", "page_state_digest");
+                    return match store.verify_approved_execution(
+                        ticket_id, act, orig, params, live_ps, live_psd,
+                    ) {
+                        Ok(res) => send_json(&mut stream, 200, &res, None),
+                        Err(err) => send_vault_error(&mut stream, &err),
+                    };
+                }
+                ("POST", Some("outcome")) => {
+                    let body = match parse_api_body(&method, pathname, &headers, &body_bytes, e2e_hub) {
+                        Ok(v) => v,
+                        Err(err) => return send_vault_error(&mut stream, &err),
+                    };
+                    let status = body.get("status").and_then(|v| v.as_str()).unwrap_or("");
+                    let ext_ref = str_field(&body, "externalRef", "external_ref").unwrap_or("");
+                    let summary = body.get("summary").and_then(|v| v.as_str()).unwrap_or("");
+                    return match store.record_execution_outcome(ticket_id, status, ext_ref, summary) {
+                        Ok(res) => send_json(&mut stream, 200, &res, None),
+                        Err(err) => send_vault_error(&mut stream, &err),
+                    };
+                }
                 ("GET", None) => {
                     return match store.get_ticket(ticket_id) {
                         Some(t) => send_json(&mut stream, 200, &json!({ "ticket": t }), None),
@@ -860,6 +1000,17 @@ fn u64_field(obj: &Value, camel: &str, snake: &str) -> Option<u64> {
     obj.get(camel)
         .and_then(|v| v.as_u64())
         .or_else(|| obj.get(snake).and_then(|v| v.as_u64()))
+}
+
+fn query_usize(query: &str, key: &str) -> Option<usize> {
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            if k == key {
+                return v.parse::<usize>().ok();
+            }
+        }
+    }
+    None
 }
 
 fn is_https_headers(headers: &HashMap<String, String>) -> bool {

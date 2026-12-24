@@ -1,5 +1,11 @@
+use crate::audit::AuditLog;
+use crate::binding::{
+    build_execution_receipt, canonicalize_bound_params, compute_approval_digest,
+    compute_page_state_digest, normalize_page_state_snapshot, PageStateSnapshot,
+};
 use crate::crypto::ApprovalAttestation;
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fmt;
 #[cfg(unix)]
@@ -653,6 +659,14 @@ pub struct HandoffTicket {
     pub note: String,
     pub approval_nonce: Option<String>,
     pub approval_digest: Option<String>,
+    pub bound_params: Option<Value>,
+    pub page_state: Option<PageStateSnapshot>,
+    pub page_state_digest: Option<String>,
+    pub live_page_state_digest: Option<String>,
+    pub execution_state: Option<String>,
+    pub execution_consumed_at: Option<String>,
+    pub approved_at: Option<String>,
+    pub execution_outcome: Option<Value>,
     pub approval_attestation: Option<ApprovalAttestation>,
     pub actions_performed: u32,
     pub duration_ms: Option<u64>,
@@ -677,6 +691,7 @@ fn is_terminal(status: &str) -> bool {
 pub struct HandoffStore {
     pub vault: Arc<BlindOtpVault>,
     pub cdp_url: String,
+    pub audit_log: AuditLog,
     tickets: Arc<Mutex<HashMap<String, HandoffTicket>>>,
     wait_cv: Arc<Condvar>,
     secret_resolver: Option<SecretResolver>,
@@ -702,6 +717,7 @@ impl HandoffStore {
         Ok(Self {
             vault: Arc::new(BlindOtpVault::new()),
             cdp_url: checked_cdp,
+            audit_log: AuditLog::new(),
             tickets: Arc::new(Mutex::new(HashMap::new())),
             wait_cv: Arc::new(Condvar::new()),
             secret_resolver: None,
@@ -784,6 +800,14 @@ impl HandoffStore {
             note: String::new(),
             approval_nonce: None,
             approval_digest: None,
+            bound_params: None,
+            page_state: None,
+            page_state_digest: None,
+            live_page_state_digest: None,
+            execution_state: None,
+            execution_consumed_at: None,
+            approved_at: None,
+            execution_outcome: None,
             approval_attestation: None,
             actions_performed: 0,
             duration_ms: None,
@@ -798,6 +822,15 @@ impl HandoffStore {
         };
 
         self.tickets.lock().unwrap().insert(ticket_id.clone(), ticket.clone());
+        self.audit_log.record(
+            "HANDOFF_CREATED",
+            &ticket_id,
+            agent_name,
+            "blind_otp",
+            "AWAITING_OTP",
+            "",
+            &normalized_origin,
+        );
 
         let tickets_ref = Arc::clone(&self.tickets);
         let cv_ref = Arc::clone(&self.wait_cv);
@@ -894,6 +927,14 @@ impl HandoffStore {
             note: String::new(),
             approval_nonce: Some(generate_token()),
             approval_digest: None,
+            bound_params: None,
+            page_state: None,
+            page_state_digest: None,
+            live_page_state_digest: None,
+            execution_state: Some("PENDING".to_string()),
+            execution_consumed_at: None,
+            approved_at: None,
+            execution_outcome: None,
             approval_attestation: None,
             actions_performed: 0,
             duration_ms: None,
@@ -907,7 +948,16 @@ impl HandoffStore {
             }],
         };
 
-        self.tickets.lock().unwrap().insert(ticket_id, ticket.clone());
+        self.tickets.lock().unwrap().insert(ticket_id.clone(), ticket.clone());
+        self.audit_log.record(
+            "HANDOFF_CREATED",
+            &ticket_id,
+            agent_name,
+            "blind_fill",
+            PAUSE_STATE,
+            "",
+            &normalized_origin,
+        );
         Ok(ticket)
     }
 
@@ -919,6 +969,30 @@ impl HandoffStore {
         origin: Option<&str>,
         risk_level: Option<&str>,
         timeout_sec: Option<u64>,
+    ) -> Result<HandoffTicket, VaultError> {
+        self.request_approval_with_binding(
+            agent,
+            action,
+            summary,
+            origin,
+            risk_level,
+            timeout_sec,
+            None,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn request_approval_with_binding(
+        &self,
+        agent: &str,
+        action: &str,
+        summary: &str,
+        origin: Option<&str>,
+        risk_level: Option<&str>,
+        timeout_sec: Option<u64>,
+        bound_params: Option<&Value>,
+        page_state_raw: Option<&Value>,
     ) -> Result<HandoffTicket, VaultError> {
         let act = action.trim();
         let sum = summary.trim();
@@ -936,6 +1010,24 @@ impl HandoffStore {
                 "summary is required for tiara_request_approval.",
             ));
         }
+
+        let norm_origin = origin.unwrap_or("").to_string();
+        let canon_params = match bound_params {
+            Some(p) if !p.is_null() => Some(canonicalize_bound_params(p)?.0),
+            _ => None,
+        };
+        let norm_page = page_state_raw.and_then(normalize_page_state_snapshot);
+        let page_digest = norm_page.as_ref().map(compute_page_state_digest);
+        let approval_digest = if canon_params.is_some() || page_digest.is_some() {
+            Some(compute_approval_digest(
+                act,
+                &norm_origin,
+                canon_params.as_ref(),
+                page_digest.as_deref(),
+            )?)
+        } else {
+            None
+        };
 
         let ttl_ms = timeout_sec.unwrap_or(300).clamp(1, 900) * 1000;
         let now = now_ms();
@@ -956,7 +1048,7 @@ impl HandoffStore {
             updated_at: ts.clone(),
             finished_at: None,
             expires_at: now + ttl_ms,
-            origin: origin.unwrap_or("").to_string(),
+            origin: norm_origin,
             tab_ws_url: None,
             selector: None,
             vault_ref: None,
@@ -968,7 +1060,15 @@ impl HandoffStore {
             decision: None,
             note: String::new(),
             approval_nonce: Some(generate_token()),
-            approval_digest: None,
+            approval_digest,
+            bound_params: canon_params,
+            page_state: norm_page,
+            page_state_digest: page_digest,
+            live_page_state_digest: None,
+            execution_state: Some("PENDING".to_string()),
+            execution_consumed_at: None,
+            approved_at: None,
+            execution_outcome: None,
             approval_attestation: None,
             actions_performed: 0,
             duration_ms: None,
@@ -980,7 +1080,16 @@ impl HandoffStore {
             }],
         };
 
-        self.tickets.lock().unwrap().insert(ticket_id, ticket.clone());
+        self.tickets.lock().unwrap().insert(ticket_id.clone(), ticket.clone());
+        self.audit_log.record(
+            "HANDOFF_CREATED",
+            &ticket_id,
+            agent_name,
+            act,
+            PAUSE_STATE,
+            "",
+            sum,
+        );
         Ok(ticket)
     }
 
@@ -1028,6 +1137,14 @@ impl HandoffStore {
             note: String::new(),
             approval_nonce: None,
             approval_digest: None,
+            bound_params: None,
+            page_state: None,
+            page_state_digest: None,
+            live_page_state_digest: None,
+            execution_state: None,
+            execution_consumed_at: None,
+            approved_at: None,
+            execution_outcome: None,
             approval_attestation: None,
             actions_performed: 0,
             duration_ms: None,
@@ -1039,7 +1156,16 @@ impl HandoffStore {
             }],
         };
 
-        self.tickets.lock().unwrap().insert(ticket_id, ticket.clone());
+        self.tickets.lock().unwrap().insert(ticket_id.clone(), ticket.clone());
+        self.audit_log.record(
+            "HANDOFF_CREATED",
+            &ticket_id,
+            agent_name,
+            "live_takeover",
+            "LIVE_TAKEOVER",
+            "",
+            rsn,
+        );
         Ok(ticket)
     }
 
@@ -1113,6 +1239,8 @@ impl HandoffStore {
         };
         t.decision = Some("approved".to_string());
         t.note = note.to_string();
+        t.approved_at = Some(fin.clone());
+        t.execution_state = Some("APPROVED".to_string());
         t.approval_attestation = attestation;
         if masked_out.is_some() {
             t.masked = masked_out;
@@ -1125,6 +1253,16 @@ impl HandoffStore {
             timestamp: fin,
         });
         let cloned = t.clone();
+        drop(guard);
+        self.audit_log.record(
+            "HANDOFF_APPROVED",
+            &cloned.id,
+            &cloned.agent,
+            &cloned.action,
+            &cloned.status,
+            "approved",
+            note,
+        );
         self.wait_cv.notify_all();
         Ok(cloned)
     }
@@ -1153,8 +1291,226 @@ impl HandoffStore {
             timestamp: fin,
         });
         let cloned = t.clone();
+        drop(guard);
+        self.audit_log.record(
+            "HANDOFF_REJECTED",
+            &cloned.id,
+            &cloned.agent,
+            &cloned.action,
+            "REJECTED",
+            "rejected",
+            note,
+        );
         self.wait_cv.notify_all();
         Ok(cloned)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn verify_approved_execution(
+        &self,
+        ticket_id: &str,
+        action: Option<&str>,
+        origin: Option<&str>,
+        params: Option<&Value>,
+        live_page_state: Option<&Value>,
+        live_page_state_digest: Option<&str>,
+    ) -> Result<Value, VaultError> {
+        let mut guard = self.tickets.lock().unwrap();
+        let t = guard.get_mut(ticket_id).ok_or_else(|| {
+            VaultError::new("TICKET_NOT_FOUND", 404, "Approval ticket not found.")
+        })?;
+        if t.status != "APPROVED" {
+            return Err(VaultError::new(
+                "APPROVAL_NOT_GRANTED",
+                403,
+                format!("Ticket {} is not APPROVED (status: {}).", t.id, t.status),
+            ));
+        }
+        if let Some(consumed_at) = &t.execution_consumed_at {
+            return Err(VaultError::new(
+                "APPROVAL_ALREADY_CONSUMED",
+                409,
+                format!("Approval ticket {} was already consumed at {consumed_at}.", t.id),
+            ));
+        }
+        if let Some(act) = action {
+            if act.trim() != t.action {
+                return Err(VaultError::new(
+                    "APPROVAL_BINDING_MISMATCH",
+                    403,
+                    format!("Execution action mismatch: approved \"{}\", attempted \"{}\".", t.action, act.trim()),
+                ));
+            }
+        }
+        if !t.origin.is_empty() {
+            if let Some(orig) = origin {
+                if !orig.trim().eq_ignore_ascii_case(t.origin.trim()) {
+                    return Err(VaultError::new(
+                        "APPROVAL_BINDING_MISMATCH",
+                        403,
+                        "Execution origin mismatch.",
+                    ));
+                }
+            }
+        }
+
+        let live_digest = match live_page_state_digest.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(d) => Some(d.to_string()),
+            None => live_page_state
+                .and_then(normalize_page_state_snapshot)
+                .map(|s| compute_page_state_digest(&s)),
+        };
+
+        if let Some(expected_psd) = t.page_state_digest.clone() {
+            if let Some(ref actual_psd) = live_digest {
+                if actual_psd != &expected_psd {
+                    let now = format_iso_utc(now_ms());
+                    t.live_page_state_digest = Some(actual_psd.clone());
+                    t.execution_state = Some("DRIFT_BLOCKED".to_string());
+                    t.updated_at = now;
+                    let agent = t.agent.clone();
+                    let act = t.action.clone();
+                    drop(guard);
+                    self.audit_log.record(
+                        "EXECUTION_DRIFT_BLOCKED",
+                        ticket_id,
+                        &agent,
+                        &act,
+                        "DRIFT_BLOCKED",
+                        "denied",
+                        "HHP-PAGE-V1 DOM state drift detected",
+                    );
+                    return Err(VaultError::new(
+                        "DOM_STATE_DRIFT",
+                        409,
+                        "Page state changed after approval (HHP-PAGE-V1 digest mismatch).",
+                    ));
+                }
+            }
+        }
+
+        if let Some(expected_digest) = t.approval_digest.clone() {
+            if params.is_some() || live_digest.is_some() {
+                let candidate_digest = compute_approval_digest(
+                    action.unwrap_or(&t.action),
+                    origin.unwrap_or(&t.origin),
+                    params.or(t.bound_params.as_ref()),
+                    live_digest.as_deref().or(t.page_state_digest.as_deref()),
+                )?;
+                if candidate_digest != expected_digest {
+                    return Err(VaultError::new(
+                        "APPROVAL_BINDING_MISMATCH",
+                        403,
+                        "Execution bound parameters digest mismatch.",
+                    ));
+                }
+            }
+        }
+
+        let now = format_iso_utc(now_ms());
+        t.live_page_state_digest = live_digest.clone();
+        t.execution_consumed_at = Some(now.clone());
+        t.execution_state = Some("EXECUTING".to_string());
+        t.updated_at = now;
+        let approval_digest = t.approval_digest.clone();
+        let page_state_digest = t.page_state_digest.clone();
+        let agent = t.agent.clone();
+        let act = t.action.clone();
+        drop(guard);
+
+        self.audit_log.record(
+            "EXECUTION_VERIFIED",
+            ticket_id,
+            &agent,
+            &act,
+            "EXECUTING",
+            "approved",
+            "Single-use approval digest consumed",
+        );
+
+        Ok(json!({
+            "ok": true,
+            "verified": true,
+            "ticketId": ticket_id,
+            "approvalDigest": approval_digest,
+            "pageStateDigest": page_state_digest,
+            "livePageStateDigest": live_digest,
+            "executionState": "EXECUTING",
+        }))
+    }
+
+    pub fn record_execution_outcome(
+        &self,
+        ticket_id: &str,
+        status: &str,
+        external_ref: &str,
+        summary: &str,
+    ) -> Result<Value, VaultError> {
+        let norm_status = status.trim().to_ascii_lowercase();
+        let exec_state = match norm_status.as_str() {
+            "committed" => "COMMITTED",
+            "failed" => "FAILED",
+            "unknown_outcome" => "UNKNOWN_OUTCOME",
+            _ => {
+                return Err(VaultError::new(
+                    "INVALID_OUTCOME_STATUS",
+                    400,
+                    "status must be committed, failed, or unknown_outcome.",
+                ));
+            }
+        };
+        let now = format_iso_utc(now_ms());
+        let outcome = json!({
+            "status": norm_status,
+            "externalRef": external_ref.chars().take(160).collect::<String>(),
+            "summary": summary.chars().take(320).collect::<String>(),
+            "reconciledBy": "api",
+            "recordedAt": now,
+        });
+        let (agent, act) = {
+            let mut guard = self.tickets.lock().unwrap();
+            let t = guard.get_mut(ticket_id).ok_or_else(|| {
+                VaultError::new("TICKET_NOT_FOUND", 404, "Handoff ticket not found.")
+            })?;
+            t.execution_state = Some(exec_state.to_string());
+            t.execution_outcome = Some(outcome.clone());
+            t.updated_at = now;
+            (t.agent.clone(), t.action.clone())
+        };
+        self.audit_log.record(
+            "EXECUTION_OUTCOME",
+            ticket_id,
+            &agent,
+            &act,
+            exec_state,
+            "",
+            summary,
+        );
+        Ok(json!({
+            "ok": true,
+            "ticketId": ticket_id,
+            "executionState": exec_state,
+            "executionOutcome": outcome,
+        }))
+    }
+
+    pub fn get_receipt(&self, ticket_id: &str) -> Option<Value> {
+        let ticket = self.get_ticket(ticket_id)?;
+        let entries = self.audit_log.entries_for_ticket(ticket_id);
+        Some(build_execution_receipt(&ticket, &entries))
+    }
+
+    pub fn list_receipts(&self, limit: usize) -> Vec<Value> {
+        let cap = limit.clamp(1, 200);
+        let mut tickets = self.list_tickets();
+        tickets.truncate(cap);
+        tickets
+            .into_iter()
+            .map(|t| {
+                let entries = self.audit_log.entries_for_ticket(&t.id);
+                build_execution_receipt(&t, &entries)
+            })
+            .collect()
     }
 
     pub fn takeover_action(&self, ticket_id: &str, detail: &str) -> Result<HandoffTicket, VaultError> {
