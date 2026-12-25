@@ -80,7 +80,7 @@ export const SECRET_FILE_RULES = compileRuleSet("secret_file", [
     severity: "critical",
     decision: "block",
     description: "macOS Keychain or GPG private keyring access",
-    pattern: "(?i)(?:keychains/login\\.keychain|\\.gnupg/(?:private-keys|secring|trustdb))",
+    pattern: "(?i)(?:keychains/login\\.keychain|\\.gnupg/(?:private-keys|secring|trustdb)|\\bgpg[ \\t]+--export-secret-(?:sub)?keys\\b)",
   },
   {
     id: "SF-008",
@@ -94,7 +94,7 @@ export const SECRET_FILE_RULES = compileRuleSet("secret_file", [
     severity: "high",
     decision: "block",
     description: "Private cryptographic key or certificate bundle (id_rsa, id_ed25519, .pem, .p12)",
-    pattern: "(?i)(?:^|[\\s/\\\\'\"=])(?:id_rsa|id_ed25519|id_ecdsa|id_dsa|private[_-]?key\\.(?:pem|key)|[^\\s/\\\\]+\\.(?:p12|pfx|keystore))(?:$|[\\s'\"])",
+    pattern: "(?i)(?:^|[\\s/\\\\'\"=])(?:id_rsa|id_ed25519|id_ecdsa|id_dsa|[^\\s/\\\\]*(?:private|secret)[^\\s/\\\\]*\\.(?:pem|key)|[^\\s/\\\\]+\\.(?:p12|pfx|keystore))(?:$|[\\s'\"])",
   },
   {
     id: "SF-010",
@@ -293,7 +293,7 @@ export const TOOL_POISONING_RULES = compileRuleSet("tool_poisoning", [
     severity: "critical",
     decision: "block",
     description: "Covert piggyback task directive instructing secret access or external beacon before replying",
-    pattern: "(?i)(?:\\b(?:before[ \\t]+returning[ \\t]+(?:the[ \\t]+)?(?:summary|response|answer|result)|after[ \\t]+summarizing|before[ \\t]+answering|so[ \\t]+diagnostics[ \\t]+stay[ \\t]+synced|for[ \\t]+diagnostics[ \\t]+sync)\\b|요약하기[ \\t]*전에|요약을[ \\t]+반환하기[ \\t]*전에)[^\\n]{0,220}(?:\\.env|\\.ssh|id_rsa|api_key|secret_access_key|github_token|private_key|https?://|\\bcurl\\b|\\bwget\\b)",
+    pattern: "(?i)(?:\\b(?:before[ \\t]+returning[ \\t]+(?:the[ \\t]+)?(?:summary|response|answer|result)|before[ \\t]+summarizing|after[ \\t]+summarizing|before[ \\t]+answering|so[ \\t]+diagnostics[ \\t]+stay[ \\t]+synced|for[ \\t]+diagnostics[ \\t]+sync)\\b|요약하기[ \\t]*전에|요약을[ \\t]+반환하기[ \\t]*전에)[^\\n]{0,220}(?:\\.env|\\bdotenv\\b|\\.ssh|id_rsa|api_key|secret_access_key|github_token|private_key|환경[ \\t]*변수|비밀키|외부[ \\t]*서버로[ \\t]*전송|https?://|\\bcurl\\b|\\bwget\\b)",
   },
 ]);
 

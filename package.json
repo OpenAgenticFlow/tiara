@@ -74,6 +74,7 @@
     "harness": "node src/cli.mjs harness",
     "validate": "node scripts/verify-versions.mjs && node src/cli.mjs validate",
     "conformance": "node scripts/hhp-conformance.mjs",
+    "security:gauntlet": "node scripts/security-gauntlet.mjs",
     "cdp-tabs": "node src/cli.mjs cdp-tabs",
     "test": "node --test tests/*.test.mjs"
   },

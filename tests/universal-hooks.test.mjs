@@ -28,11 +28,14 @@ const OPENCLAW_PLUGIN = path.join(REPO_ROOT, "integrations", "openclaw", "openti
 const DEMO_DIR = path.join(REPO_ROOT, "examples", "live-recording-demo");
 
 function runHookSubprocess(agent, payload, { event = "pre", env = {} } = {}) {
+  const isoHome = path.join(os.tmpdir(), "nonexistent-opentiara-home");
   return spawnSync(process.execPath, [UNIVERSAL_HOOK, "--agent", agent, "--event", event], {
     input: JSON.stringify(payload),
     encoding: "utf8",
     env: {
       ...process.env,
+      HOME: isoHome,
+      OPENTIARA_HOME: path.join(isoHome, ".opentiara"),
       OPENTIARA_NOTIFY_DESKTOP: "0",
       OPENTIARA_HUB_URL: "",
       OPENTIARA_TOKEN: "",

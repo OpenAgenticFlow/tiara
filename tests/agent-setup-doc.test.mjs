@@ -25,6 +25,7 @@ const CLI_SUBCOMMANDS = new Set([
   "lock",
   "yolo",
   "cloak",
+  "score",
   "receipt",
   "open",
   "menubar",

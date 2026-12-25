@@ -43,8 +43,11 @@ test("Claude Code PreToolUse hook: instant offline block for exfil & secret read
   assert.equal(exfil.decision, "block");
 
   // Spawn real hook CLI with no Hub configured -> benign exits 0, secret exfil exits 2 immediately
+  const isoHome = path.join(os.tmpdir(), "nonexistent-opentiara-home");
   const env = {
     ...process.env,
+    HOME: isoHome,
+    OPENTIARA_HOME: path.join(isoHome, ".opentiara"),
     OPENTIARA_HUB_URL: "",
     OPENTIARA_TOKEN: "",
     OPENTIARA_RUNTIME_PATH: "/nonexistent/runtime.json",
@@ -79,6 +82,7 @@ test("OpenClaw firewall plugin: hooks tool:pre, blocks exfiltration, allows beni
 
   registerOpenClawPlugin(fakeApi, {
     stderr: { write() {} },
+    policy: { firewall: { enabled: true, mode: "smart" } },
   });
   assert.ok(handlers.has("tool:pre"));
 

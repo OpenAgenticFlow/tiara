@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -42,17 +43,18 @@ test("Claude Code PreToolUse hook allows benign tools, fail-closes when Hub offl
   assert.equal(inspectClaudeToolCall({ tool_name: "Bash", tool_input: { command: "rm -rf /tmp/prod" } }).requiresApproval, true);
   assert.equal(inspectClaudeToolCall({ tool_name: "Bash", tool_input: { command: "git push --force origin main" } }).requiresApproval, true);
 
+  const isoHome = path.join(os.tmpdir(), "nonexistent-opentiara-home");
   // 1. Benign tool exits 0 immediately even without Hub
   const benign = await runHook(
     { tool_name: "Bash", tool_input: { command: "ls -la" } },
-    { OPENTIARA_HUB_URL: "", OPENTIARA_TOKEN: "", OPENTIARA_RUNTIME_PATH: "/nonexistent/runtime.json" },
+    { HOME: isoHome, OPENTIARA_HOME: path.join(isoHome, ".opentiara"), OPENTIARA_HUB_URL: "", OPENTIARA_TOKEN: "", OPENTIARA_RUNTIME_PATH: "/nonexistent/runtime.json" },
   );
   assert.equal(benign.code, 0);
 
   // 2. Destructive tool with no Hub fails closed (exit 2)
   const offline = await runHook(
     { tool_name: "Bash", tool_input: { command: "rm -rf ./dist" } },
-    { OPENTIARA_HUB_URL: "", OPENTIARA_TOKEN: "", OPENTIARA_RUNTIME_PATH: "/nonexistent/runtime.json" },
+    { HOME: isoHome, OPENTIARA_HOME: path.join(isoHome, ".opentiara"), OPENTIARA_HUB_URL: "", OPENTIARA_TOKEN: "", OPENTIARA_RUNTIME_PATH: "/nonexistent/runtime.json" },
   );
   assert.equal(offline.code, 2);
   assert.equal(offline.stderr.includes("fail-closed"), true);
@@ -71,7 +73,7 @@ test("Claude Code PreToolUse hook allows benign tools, fail-closes when Hub offl
     // 3a. Approved flow
     const approveHookPromise = runHook(
       { tool_name: "Bash", tool_input: { command: "git push --force origin feature" } },
-      { OPENTIARA_HUB_URL: hubUrl, OPENTIARA_TOKEN: server.token },
+      { HOME: isoHome, OPENTIARA_HOME: path.join(isoHome, ".opentiara"), OPENTIARA_HUB_URL: hubUrl, OPENTIARA_TOKEN: server.token },
     );
     let ticket = null;
     for (let i = 0; i < 40; i += 1) {
@@ -87,7 +89,7 @@ test("Claude Code PreToolUse hook allows benign tools, fail-closes when Hub offl
     // 3b. Rejected flow
     const rejectHookPromise = runHook(
       { tool_name: "Bash", tool_input: { command: "terraform destroy -auto-approve" } },
-      { OPENTIARA_HUB_URL: hubUrl, OPENTIARA_TOKEN: server.token },
+      { HOME: isoHome, OPENTIARA_HOME: path.join(isoHome, ".opentiara"), OPENTIARA_HUB_URL: hubUrl, OPENTIARA_TOKEN: server.token },
     );
     let ticket2 = null;
     for (let i = 0; i < 40; i += 1) {

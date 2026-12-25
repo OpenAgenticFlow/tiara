@@ -4,6 +4,7 @@ import { DEFAULT_STATE_DIR } from "./config.mjs";
 import { parseYaml } from "./yaml.mjs";
 import { SecurityInvariantError } from "../guard/index.mjs";
 import { originMatchesRule, parseOriginLike } from "./origin.mjs";
+import { isOrgPolicyLocked } from "./policy-signing.mjs";
 
 export const DEFAULT_POLICY_PATH = path.join(DEFAULT_STATE_DIR, "policy.yaml");
 
@@ -321,6 +322,10 @@ export function parsePolicyObject(raw) {
   const fwModeRaw = String(rawFirewall?.mode || "smart").trim().toLowerCase();
   const fwMode = ["smart", "strict", "audit"].includes(fwModeRaw) ? fwModeRaw : "smart";
 
+  const rawQuorum = raw.quorum || null;
+  const critQuorum = Math.max(1, Math.min(10, Math.floor(Number(rawQuorum?.critical_approvals ?? rawQuorum?.criticalApprovals ?? 1) || 1)));
+  const highQuorum = Math.max(1, Math.min(10, Math.floor(Number(rawQuorum?.high_approvals ?? rawQuorum?.highApprovals ?? 1) || 1)));
+
   return {
     preset: presetName || null,
     blocked_origins: normalizeStringList(raw.blocked_origins || raw.blockedOrigins),
@@ -350,6 +355,10 @@ export function parsePolicyObject(raw) {
       interval_sec: Number.isFinite(anchorIntervalRaw) && anchorIntervalRaw >= 10 ? anchorIntervalRaw : 300,
       file_path: rawAnchor?.file_path || rawAnchor?.filePath || null,
       webhook_url: rawAnchor?.webhook_url || rawAnchor?.webhookUrl || null,
+    },
+    quorum: {
+      critical_approvals: critQuorum,
+      high_approvals: highQuorum,
     },
     firewall: {
       enabled: rawFirewall?.enabled !== undefined ? Boolean(rawFirewall.enabled) : true,
@@ -711,6 +720,9 @@ export function serializePolicyYaml(policyObj) {
   if (norm.audit_anchoring && norm.audit_anchoring.mode !== "off") {
     out.audit_anchoring = norm.audit_anchoring;
   }
+  if (norm.quorum && (norm.quorum.critical_approvals > 1 || norm.quorum.high_approvals > 1)) {
+    out.quorum = norm.quorum;
+  }
   out.firewall = norm.firewall;
 
   const lines = [];
@@ -739,8 +751,18 @@ export function updatePolicyFirewall({
   removePath = null,
   removeDomain = null,
   removeTool = null,
+  bypassOrgLock = false,
 } = {}) {
   const existed = Boolean(filePath && fs.existsSync(filePath));
+  if (existed && !bypassOrgLock) {
+    const lock = isOrgPolicyLocked(filePath);
+    if (lock.locked) {
+      throw new SecurityInvariantError(
+        `Policy file is locked by org signature (${lock.orgId || "org"}). Update policy.yaml through your signed org release pipeline.`,
+        { code: "ORG_POLICY_LOCKED", statusCode: 403 },
+      );
+    }
+  }
   let isJson = false;
   let existingRaw = "";
   let basePolicy = parsePolicyObject({});
