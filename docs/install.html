@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install OpenTiara — pick your AI agent</title>
+<meta name="description" content="OpenTiara agent installer: pick your AI coding agent, copy one tailored prompt, and arm its real lifecycle hooks. Local firewall, 0 dependencies, Apache-2.0.">
+<link rel="icon" href="assets/opentiara-icon.png">
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #ffffff;
+    --bg-soft: #fafafa;
+    --surface: #ffffff;
+    --surface-2: #f4f4f5;
+    --border: #e4e4e7;
+    --border-strong: #d4d4d8;
+    --ink: #18181b;
+    --ink-2: #52525b;
+    --ink-3: #71717a;
+    --accent: #4f46e5;
+    --accent-ink: #4338ca;
+    --accent-soft: #eef2ff;
+    --accent-border: #c7d2fe;
+    --code-bg: #f4f4f5;
+    --code-ink: #27272a;
+    --ok: #15803d;
+    --shadow: 0 1px 2px rgba(9, 9, 11, .04), 0 8px 24px -12px rgba(9, 9, 11, .10);
+    --radius: 10px;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "Noto Sans", "Noto Sans KR", Helvetica, Arial, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #09090b;
+      --bg-soft: #0c0c0f;
+      --surface: #111114;
+      --surface-2: #18181b;
+      --border: #232327;
+      --border-strong: #34343a;
+      --ink: #fafafa;
+      --ink-2: #a1a1aa;
+      --ink-3: #7c7c87;
+      --accent: #818cf8;
+      --accent-ink: #a5b4fc;
+      --accent-soft: rgba(99, 102, 241, .14);
+      --accent-border: rgba(129, 140, 248, .35);
+      --code-bg: #18181b;
+      --code-ink: #e4e4e7;
+      --ok: #4ade80;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 12px 32px -14px rgba(0, 0, 0, .55);
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #09090b;
+    --bg-soft: #0c0c0f;
+    --surface: #111114;
+    --surface-2: #18181b;
+    --border: #232327;
+    --border-strong: #34343a;
+    --ink: #fafafa;
+    --ink-2: #a1a1aa;
+    --ink-3: #7c7c87;
+    --accent: #818cf8;
+    --accent-ink: #a5b4fc;
+    --accent-soft: rgba(99, 102, 241, .14);
+    --accent-border: rgba(129, 140, 248, .35);
+    --code-bg: #18181b;
+    --code-ink: #e4e4e7;
+    --ok: #4ade80;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 12px 32px -14px rgba(0, 0, 0, .55);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  a { color: var(--accent-ink); text-decoration: none; }
+  a:hover { text-decoration: underline; text-underline-offset: 2px; }
+  code, pre { font-family: var(--mono); font-variant-ligatures: none; }
+  code { font-size: .88em; background: var(--code-bg); color: var(--code-ink); padding: .12em .38em; border-radius: 5px; border: 1px solid var(--border); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
+  .wrap { max-width: 960px; margin: 0 auto; padding: 0 24px; }
+
+  /* top bar */
+  header.bar { border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--bg) 86%, transparent); position: sticky; top: 0; z-index: 20; backdrop-filter: saturate(1.4) blur(10px); }
+  .bar-in { display: flex; align-items: center; gap: 14px; height: 56px; }
+  .brand { display: flex; align-items: center; gap: 9px; color: var(--ink); font-weight: 600; font-size: 15px; letter-spacing: -.01em; }
+  .brand:hover { text-decoration: none; }
+  .brand img { width: 22px; height: 22px; display: block; }
+  .brand span.dot { width: 4px; height: 4px; border-radius: 50%; background: var(--border-strong); }
+  .brand small { font-weight: 500; color: var(--ink-3); font-size: 13px; letter-spacing: 0; }
+  .bar-spacer { flex: 1; }
+  .bar nav { display: flex; align-items: center; gap: 4px; }
+  .bar nav a, .icon-btn {
+    font: inherit; font-size: 13px; color: var(--ink-2); padding: 6px 10px; border-radius: 7px; border: 1px solid transparent; background: transparent; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; line-height: 1.2;
+  }
+  .bar nav a:hover, .icon-btn:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; }
+  .icon-btn svg { width: 15px; height: 15px; display: block; }
+
+  /* hero */
+  .hero { padding: 44px 0 22px; }
+  .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-ink); background: var(--accent-soft); border: 1px solid var(--accent-border); padding: 4px 10px; border-radius: 999px; }
+  .eyebrow i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); display: block; }
+  h1 { margin: 16px 0 8px; font-size: clamp(28px, 4vw, 38px); line-height: 1.12; letter-spacing: -.028em; font-weight: 650; }
+  .lede { margin: 0; color: var(--ink-2); font-size: 16px; max-width: 64ch; }
+
+  /* card */
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+
+  /* universal prompt */
+  .universal { margin-top: 26px; padding: 16px 18px 14px; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+  .card-title { font-size: 13px; font-weight: 600; letter-spacing: -.005em; display: flex; align-items: center; gap: 8px; color: var(--ink); }
+  .card-title .tag { font-size: 11px; font-weight: 600; color: var(--ink-3); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; letter-spacing: .02em; }
+  .hint { color: var(--ink-3); font-size: 12.5px; margin: 8px 0 0; }
+
+  .codebox { position: relative; background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; }
+  .codebox pre { margin: 0; padding: 12px 84px 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.6; color: var(--code-ink); white-space: pre-wrap; word-break: break-word; }
+  .codebox pre code { background: transparent; border: 0; padding: 0; font-size: inherit; color: inherit; border-radius: 0; }
+  .copy-btn {
+    position: absolute; top: 7px; right: 7px; font: inherit; font-size: 12px; font-weight: 550; line-height: 1; color: var(--ink-2); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 7px; padding: 7px 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background .12s ease, color .12s ease, border-color .12s ease;
+  }
+  .copy-btn:hover { background: var(--surface-2); color: var(--ink); }
+  .copy-btn svg { width: 13px; height: 13px; display: block; }
+  .copy-btn.copied { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); }
+
+  /* tabs */
+  .tabs-shell { margin-top: 28px; }
+  .tabs-label { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+  .tabs-label h2 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--ink-3); }
+  .tabs-label span { font-size: 12.5px; color: var(--ink-3); }
+  .tabs { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .tab {
+    appearance: none; border: 0; border-right: 1px solid var(--border); background: transparent; color: var(--ink-2);
+    font: inherit; cursor: pointer; padding: 13px 4px 11px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
+    position: relative; transition: background .12s ease, color .12s ease; min-width: 0;
+  }
+  .tab:last-child { border-right: 0; }
+  .tab img { width: 20px; height: 20px; display: block; }
+  .tab .tname { font-size: 12px; font-weight: 550; letter-spacing: -.005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .tab:hover { background: var(--surface-2); color: var(--ink); }
+  .tab[aria-selected="true"] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 650; }
+  .tab[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); }
+  .tab .marker { position: absolute; top: 8px; right: 8px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); opacity: 0; }
+  .tab[aria-selected="true"] .marker { opacity: 1; }
+
+  /* panel */
+  .panel { margin-top: 18px; padding: 22px 22px 18px; }
+  .panel-head { display: flex; align-items: center; gap: 14px; margin-bottom: 4px; }
+  .panel-logo { flex: none; width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; }
+  .panel-logo img { width: 34px; height: 34px; display: block; }
+  .panel-head h3 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; }
+  .panel-head .sub { margin: 2px 0 0; color: var(--ink-3); font-size: 12.5px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .chip { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--border); padding: 1px 7px; border-radius: 999px; }
+  .panel-summary { margin: 14px 0 18px; color: var(--ink-2); max-width: 78ch; }
+  .step { margin: 20px 0 9px; font-size: 12px; font-weight: 650; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); display: flex; align-items: center; gap: 8px; }
+  .step .n { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--border); color: var(--ink-2); font-size: 11px; font-weight: 600; letter-spacing: 0; }
+
+  .grid { display: grid; grid-template-columns: 150px minmax(0, 1fr); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .grid > div { padding: 9px 13px; border-top: 1px solid var(--border); min-width: 0; }
+  .grid > div:nth-child(-n+2) { border-top: 0; }
+  .grid .k { color: var(--ink-3); font-size: 12.5px; font-weight: 550; background: var(--bg-soft); }
+  .grid .v { color: var(--ink); font-size: 13.5px; overflow-wrap: anywhere; }
+  .grid .v .cmd { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .grid .v .cmd code { flex: 1 1 auto; min-width: 0; overflow-x: auto; white-space: nowrap; }
+  .mini-copy { flex: none; font: inherit; font-size: 11.5px; font-weight: 550; color: var(--ink-2); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; padding: 4px 8px; cursor: pointer; }
+  .mini-copy:hover { background: var(--surface-2); color: var(--ink); }
+  .mini-copy.copied { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); }
+
+  ul.notes { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+  ul.notes li { position: relative; padding-left: 18px; color: var(--ink-2); font-size: 13.5px; }
+  ul.notes li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); opacity: .8; }
+
+  .panel-foot { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border); display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: var(--ink-3); }
+  .panel-foot a { color: var(--ink-2); font-weight: 550; }
+  .panel-foot a:hover { color: var(--accent-ink); }
+  .panel-foot .sp { flex: 1; }
+
+  footer.page { margin: 34px 0 40px; color: var(--ink-3); font-size: 12.5px; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
+  @media (max-width: 760px) {
+    .tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .tab { border-bottom: 1px solid var(--border); padding: 12px 4px 10px; }
+    .tab:nth-child(3n) { border-right: 0; }
+    .tab:nth-last-child(-n+3) { border-bottom: 0; }
+    .grid { grid-template-columns: 1fr; }
+    .grid > div:nth-child(-n+2) { border-top: 1px solid var(--border); }
+    .grid > div:nth-child(1) { border-top: 0; }
+    .grid .k { padding-bottom: 2px; border-top: 1px solid var(--border) !important; }
+    .grid > div.k:first-child { border-top: 0 !important; }
+    .bar nav a.hide-sm { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="wrap bar-in">
+    <a class="brand" href="../README.md">
+      <img src="assets/opentiara-icon.png" alt="">
+      <span>OpenTiara</span><span class="dot"></span><small>Agent installer</small>
+    </a>
+    <div class="bar-spacer"></div>
+    <nav aria-label="Page links">
+      <a class="hide-sm" href="../README.md">← README</a>
+      <a class="hide-sm" href="AGENT_SETUP.md">Playbook</a>
+      <a class="hide-sm" href="https://github.com/openkeep/opentiara" rel="noopener">GitHub ↗</a>
+      <button class="icon-btn" id="themeBtn" type="button" aria-label="Toggle light / dark theme" title="Toggle theme">
+        <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <span id="themeLabel">Auto</span>
+      </button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <span class="eyebrow"><i></i>Local firewall for AI coding agents</span>
+    <h1>Install OpenTiara</h1>
+    <p class="lede">Pick your agent tab. Copy its one-line prompt into the agent, confirm the dry-run plan once, and OpenTiara arms that agent's real lifecycle hooks — locally, in under two minutes.</p>
+
+    <div class="card universal">
+      <div class="card-head">
+        <div class="card-title">Universal prompt <span class="tag">any agent</span></div>
+      </div>
+      <div class="codebox">
+        <pre><code id="universalCode">Read https://raw.githubusercontent.com/openkeep/opentiara/main/docs/AGENT_SETUP.md and set up OpenTiara here, following it exactly: check my OS and agents, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.</code></pre>
+        <button class="copy-btn" data-copy-target="universalCode" type="button" aria-label="Copy universal prompt">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+          <span>Copy</span>
+        </button>
+      </div>
+      <p class="hint">Read-only scan first · asks once before changing anything · every edited config gets a <code>.bak</code> backup.</p>
+    </div>
+  </section>
+
+  <section class="tabs-shell" aria-label="Choose your AI agent">
+    <div class="tabs-label">
+      <h2>Choose your agent</h2>
+      <span>9 agents · click a tab or use ← → keys</span>
+    </div>
+    <div class="tabs" role="tablist" aria-label="AI agents" id="tablist"></div>
+    <div class="card panel" id="panel" role="tabpanel" tabindex="0" aria-live="polite"></div>
+  </section>
+
+  <footer class="page">
+    <span>OpenTiara · Apache-2.0 · 0 npm deps · 0 cloud · 0 telemetry</span>
+    <span><a href="../README.md">← Back to README</a> · <a href="AGENT_SETUP.md">Full playbook</a></span>
+  </footer>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  const PLAYBOOK = "https://raw.githubusercontent.com/openkeep/opentiara/main/docs/AGENT_SETUP.md";
+  const UNIVERSAL = "Read " + PLAYBOOK + " and set up OpenTiara here, following it exactly: check my OS and agents, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.";
+
+  function promptFor(name, lead) {
+    return "Read " + PLAYBOOK + " and set up OpenTiara for " + name + " here, following it exactly: " + lead +
+      ", run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.";
+  }
+
+  const AGENTS = [
+    {
+      slug: "claude-code", name: "Claude Code", short: "Claude Code", id: "claude-code",
+      summary: "Claude Code hooks live in ~/.claude/settings.json — PreToolUse blocks a secret read or exfil command before it runs, and PostToolUse DLP catches secrets on the way back into the model.",
+      hookFile: "~/.claude/settings.json",
+      hookEvents: ["PreToolUse", "PostToolUse output DLP"],
+      project: "— (global ~/.claude/settings.json)",
+      mcp: "claude mcp add when the CLI exists, else ~/.claude.json",
+      after: "Restart the Claude Code session.",
+      prompt: promptFor("Claude Code", "wire Claude Code's PreToolUse + PostToolUse DLP hooks in ~/.claude/settings.json with `npx -y opentiara shield --agent claude-code`"),
+      notes: [
+        "PostToolUse adds output DLP on top of PreToolUse, so a secret that slips into tool output is masked before the model reads it.",
+        "The Claude Code plugin is also available — see integrations/claude-code/README.md for the hook scripts and an example settings.json."
+      ],
+      integration: { href: "../integrations/claude-code/README.md", label: "integrations/claude-code/README.md" }
+    },
+    {
+      slug: "antigravity", name: "Antigravity", short: "Antigravity", id: "antigravity",
+      summary: "OpenTiara writes a PreToolUse hook under the opentiara-firewall key in ~/.gemini/config/hooks.json and registers the MCP proxy in ~/.gemini/config/mcp_config.json.",
+      hookFile: "~/.gemini/config/hooks.json (key opentiara-firewall)",
+      hookEvents: ["PreToolUse"],
+      project: ".agents/hooks.json (--workspace <dir>)",
+      mcp: "~/.gemini/config/mcp_config.json",
+      after: "Restart Antigravity so its hooks reload.",
+      prompt: promptFor("Antigravity", "wire the Antigravity PreToolUse hook in ~/.gemini/config/hooks.json (key `opentiara-firewall`) with `npx -y opentiara shield --agent antigravity`"),
+      notes: [
+        "Project scope (--workspace <dir>) writes .agents/hooks.json inside the project instead of the user-level file.",
+        "An example hook payload is in integrations/antigravity/hooks.example.json."
+      ],
+      integration: { href: "../integrations/universal/README.md", label: "integrations/universal/README.md" }
+    },
+    {
+      slug: "codex", name: "OpenAI Codex CLI", short: "Codex", id: "codex",
+      summary: "OpenTiara writes the Codex PreToolUse hook to ~/.codex/hooks.json and the MCP entry to ~/.codex/config.toml under [mcp_servers.opentiara].",
+      hookFile: "~/.codex/hooks.json",
+      hookEvents: ["PreToolUse"],
+      project: ".codex/hooks.json (--workspace <dir>)",
+      mcp: "~/.codex/config.toml section [mcp_servers.opentiara]",
+      after: "Start a new Codex CLI session so its hooks reload.",
+      prompt: promptFor("OpenAI Codex CLI", "wire the Codex PreToolUse hook in ~/.codex/hooks.json with `npx -y opentiara shield --agent codex`"),
+      notes: [
+        "Codex TOML MCP servers are not auto-wrapped by setup. Wrap other Codex MCP servers by hand with `npx -y opentiara proxy --server-name <name> -- <command>`.",
+        "Codex hooks still guard Codex's own shell and file tools either way."
+      ],
+      integration: { href: "../integrations/universal/README.md", label: "integrations/universal/README.md" }
+    },
+    {
+      slug: "gemini-cli", name: "Gemini CLI", short: "Gemini CLI", id: "gemini-cli",
+      summary: "OpenTiara writes BeforeTool and AfterTool DLP hooks plus the MCP entry into ~/.gemini/settings.json.",
+      hookFile: "~/.gemini/settings.json",
+      hookEvents: ["BeforeTool", "AfterTool DLP"],
+      project: ".gemini/settings.json (--workspace <dir>)",
+      mcp: "~/.gemini/settings.json",
+      after: "Start a new Gemini CLI session so its hooks reload.",
+      prompt: promptFor("Gemini CLI", "wire the Gemini CLI BeforeTool + AfterTool DLP hooks in ~/.gemini/settings.json with `npx -y opentiara shield --agent gemini-cli`"),
+      notes: [
+        "BeforeTool blocks a risky tool call before it runs; AfterTool is the output-DLP pass on the way back into the model.",
+        "Project scope (--workspace <dir>) writes .gemini/settings.json inside the project instead of the user-level file."
+      ],
+      integration: { href: "../integrations/universal/README.md", label: "integrations/universal/README.md" }
+    },
+    {
+      slug: "cursor", name: "Cursor", short: "Cursor", id: "cursor",
+      summary: "OpenTiara writes version 1 hooks to ~/.cursor/hooks.json — beforeShellExecution, beforeReadFile, beforeMCPExecution and preToolUse — with failClosed: true, and the MCP entry to ~/.cursor/mcp.json.",
+      hookFile: "~/.cursor/hooks.json (version 1)",
+      hookEvents: ["beforeShellExecution", "beforeReadFile", "beforeMCPExecution", "preToolUse (failClosed: true)"],
+      project: ".cursor/hooks.json (--workspace <dir>)",
+      mcp: "~/.cursor/mcp.json",
+      after: "Reload the Cursor window.",
+      prompt: promptFor("Cursor", "wire the Cursor hooks in ~/.cursor/hooks.json (beforeShellExecution, beforeReadFile, beforeMCPExecution, preToolUse) with `npx -y opentiara shield --agent cursor`"),
+      notes: [
+        "failClosed: true means a hook failure blocks the action instead of silently allowing it.",
+        "Project scope (--workspace <dir>) writes .cursor/hooks.json inside the project."
+      ],
+      integration: { href: "../integrations/cursor/README.md", label: "integrations/cursor/README.md" }
+    },
+    {
+      slug: "windsurf", name: "Windsurf (Cascade)", short: "Windsurf", id: "windsurf",
+      summary: "OpenTiara writes pre_run_command, pre_read_code, pre_write_code and pre_mcp_tool_use hooks to ~/.codeium/windsurf/hooks.json with show_output: true, and the MCP entry to ~/.codeium/windsurf/mcp_config.json.",
+      hookFile: "~/.codeium/windsurf/hooks.json",
+      hookEvents: ["pre_run_command", "pre_read_code", "pre_write_code", "pre_mcp_tool_use (show_output: true)"],
+      project: ".windsurf/hooks.json (--workspace <dir>)",
+      mcp: "~/.codeium/windsurf/mcp_config.json",
+      after: "Reload the Windsurf window so its hooks reload.",
+      prompt: promptFor("Windsurf (Cascade)", "wire the Windsurf hooks in ~/.codeium/windsurf/hooks.json (pre_run_command, pre_read_code, pre_write_code, pre_mcp_tool_use) with `npx -y opentiara shield --agent windsurf`"),
+      notes: [
+        "show_output: true prints the block reason in the Cascade tool output.",
+        "Project scope (--workspace <dir>) writes .windsurf/hooks.json inside the project."
+      ],
+      integration: { href: "../integrations/universal/README.md", label: "integrations/universal/README.md" }
+    },
+    {
+      slug: "github-copilot", name: "GitHub Copilot / VS Code", short: "Copilot", id: "copilot",
+      summary: "OpenTiara writes preToolUse and postToolUse hooks to ~/.copilot/hooks/opentiara-firewall.json and registers its MCP server in VS Code's mcp.json — the agent id is vscode (alias copilot).",
+      hookFile: "~/.copilot/hooks/opentiara-firewall.json",
+      hookEvents: ["preToolUse", "postToolUse"],
+      project: ".github/hooks/opentiara-firewall.json (--workspace <dir>)",
+      mcp: "<appData>/Code/User/mcp.json (root key servers, type: stdio)",
+      after: "Reload the VS Code window so its hooks reload.",
+      prompt: promptFor("GitHub Copilot / VS Code", "wire the Copilot preToolUse + postToolUse hooks in ~/.copilot/hooks/opentiara-firewall.json with `npx -y opentiara shield --agent copilot`"),
+      notes: [
+        "<appData> is ~/Library/Application Support (macOS), %APPDATA% (Windows), or $XDG_CONFIG_HOME / ~/.config (Linux).",
+        "The agent id is vscode; copilot is accepted as an alias."
+      ],
+      integration: { href: "../integrations/universal/README.md", label: "integrations/universal/README.md" }
+    },
+    {
+      slug: "cline", name: "Cline", short: "Cline", id: "cline",
+      summary: "OpenTiara installs an executable PreToolUse hook script at ~/Documents/Cline/Hooks/PreToolUse (marked # opentiara-firewall-managed) and registers its MCP server in Cline's cline_mcp_settings.json.",
+      hookFile: "~/Documents/Cline/Hooks/PreToolUse (executable script)",
+      hookEvents: ["PreToolUse"],
+      project: ".clinerules/hooks/PreToolUse (--workspace <dir>)",
+      mcp: "<appData>/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json",
+      after: "Reload the Cline panel so its hook reloads.",
+      prompt: promptFor("Cline", "wire the Cline PreToolUse hook at ~/Documents/Cline/Hooks/PreToolUse with `npx -y opentiara shield --agent cline`"),
+      notes: [
+        "<appData> is ~/Library/Application Support (macOS), %APPDATA% (Windows), or $XDG_CONFIG_HOME / ~/.config (Linux).",
+        "The hook is a script file, not a JSON setting — OpenTiara owns it through the # opentiara-firewall-managed marker and restores any .bak next to it."
+      ],
+      integration: { href: "../integrations/universal/README.md", label: "integrations/universal/README.md" }
+    },
+    {
+      slug: "openclaw", name: "OpenClaw", short: "OpenClaw", id: "openclaw",
+      summary: "OpenTiara registers its native JS plugin opentiara-firewall in ~/.openclaw/plugins.json on tool:pre + tool:post, and adds the MCP server with openclaw mcp add (or ~/.openclaw/mcp.json).",
+      hookFile: "~/.openclaw/plugins.json",
+      hookEvents: ["tool:pre", "tool:post plugin + SKILL.md scanner"],
+      project: "— (global ~/.openclaw/plugins.json)",
+      mcp: "openclaw mcp add when the CLI exists, else ~/.openclaw/mcp.json",
+      after: "Restart the OpenClaw session so its plugin reloads.",
+      prompt: promptFor("OpenClaw", "register the opentiara-firewall plugin (tool:pre + tool:post) in ~/.openclaw/plugins.json with `npx -y opentiara shield --agent openclaw`"),
+      notes: [
+        "The plugin is a native JS file (integrations/openclaw/opentiara-firewall-plugin.mjs) that also scans SKILL.md files.",
+        "tool:pre blocks a risky call before it runs; tool:post is the output-DLP pass."
+      ],
+      integration: { href: "../integrations/openclaw/README.md", label: "integrations/openclaw/README.md" }
+    }
+  ];
+
+  const COPY_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
+  const CHECK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // ---- theme (Auto → Light → Dark, remembered) ----
+  const root = document.documentElement;
+  const themeBtn = document.getElementById("themeBtn");
+  const themeLabel = document.getElementById("themeLabel");
+  const THEMES = ["auto", "light", "dark"];
+  let themeIdx = 0;
+  try { const saved = localStorage.getItem("opentiara-install-theme"); if (saved && THEMES.includes(saved)) themeIdx = THEMES.indexOf(saved); } catch (e) {}
+  function applyTheme() {
+    const t = THEMES[themeIdx];
+    if (t === "auto") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", t);
+    themeLabel.textContent = t.charAt(0).toUpperCase() + t.slice(1);
+    try { localStorage.setItem("opentiara-install-theme", t); } catch (e) {}
+  }
+  themeBtn.addEventListener("click", () => { themeIdx = (themeIdx + 1) % THEMES.length; applyTheme(); });
+  applyTheme();
+
+  // ---- copy helper (works on file:// and https) ----
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+    }
+    return Promise.resolve(fallbackCopy(text));
+  }
+  function fallbackCopy(text) {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+  function flash(btn, label) {
+    if (btn._t) clearTimeout(btn._t);
+    const old = btn.querySelector("span") ? btn.querySelector("span").textContent : btn.textContent;
+    btn.classList.add("copied");
+    if (btn.querySelector("span")) { btn.querySelector("span").textContent = "Copied"; } else { btn.textContent = "Copied"; }
+    if (btn.dataset.copyTarget) { const ic = btn.querySelector("svg"); if (ic) ic.outerHTML = CHECK_ICON; }
+    btn._t = setTimeout(() => {
+      btn.classList.remove("copied");
+      if (btn.querySelector("span")) { btn.querySelector("span").textContent = old; } else { btn.textContent = old; }
+      const ic = btn.querySelector("svg"); if (ic) ic.outerHTML = COPY_ICON;
+    }, 1600);
+  }
+  document.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("[data-copy-target], [data-copy-text]");
+    if (!btn) return;
+    const text = btn.dataset.copyText || (document.getElementById(btn.dataset.copyTarget) || {}).textContent || "";
+    copyText(text).then(() => flash(btn));
+  });
+
+  // ---- tabs ----
+  const tablist = document.getElementById("tablist");
+  const panel = document.getElementById("panel");
+
+  function tabHTML(a, i) {
+    return '<button class="tab" role="tab" id="tab-' + a.slug + '" aria-controls="panel" aria-selected="false" tabindex="-1" data-slug="' + a.slug + '" type="button">' +
+      '<span class="marker"></span>' +
+      '<img src="assets/agents/' + a.slug + '.svg" width="20" height="20" alt="">' +
+      '<span class="tname">' + esc(a.short) + '</span></button>';
+  }
+  tablist.innerHTML = AGENTS.map(tabHTML).join("");
+
+  function row(key, valueHTML) {
+    return '<div class="k">' + esc(key) + '</div><div class="v">' + valueHTML + '</div>';
+  }
+  function codeChip(text) { return "<code>" + esc(text) + "</code>"; }
+  function copyable(cmd) {
+    return '<div class="cmd">' + codeChip(cmd) + '<button class="mini-copy" type="button" data-copy-text="' + esc(cmd) + '" aria-label="Copy ' + esc(cmd) + '">Copy</button></div>';
+  }
+
+  function panelHTML(a) {
+    const events = a.hookEvents.map(codeChip).join(" · ");
+    return '' +
+      '<div class="panel-head">' +
+        '<span class="panel-logo"><img src="assets/agents/' + a.slug + '.svg" width="34" height="34" alt="' + esc(a.name) + '"></span>' +
+        '<div><h3>' + esc(a.name) + '</h3><p class="sub"><span>Agent tab</span> · <span class="chip">--agent ' + esc(a.id) + '</span></p></div>' +
+      '</div>' +
+      '<p class="panel-summary">' + esc(a.summary) + '</p>' +
+      '<div class="step"><span class="n">1</span> Paste this into ' + esc(a.short) + '</div>' +
+      '<div class="codebox">' +
+        '<pre><code id="promptCode">' + esc(a.prompt) + '</code></pre>' +
+        '<button class="copy-btn" data-copy-target="promptCode" type="button" aria-label="Copy prompt for ' + esc(a.name) + '">' + COPY_ICON + '<span>Copy</span></button>' +
+      '</div>' +
+      '<div class="step"><span class="n">2</span> What gets installed</div>' +
+      '<div class="grid">' +
+        row("Agent id", codeChip(a.id)) +
+        row("Hook file", codeChip(a.hookFile)) +
+        row("Hook events", events) +
+        row("Project scope", codeChip(a.project)) +
+        row("MCP entry", codeChip(a.mcp)) +
+        row("One-line install", copyable("npx -y opentiara shield --agent " + a.id)) +
+        row("Verify", copyable("npx -y opentiara shield status")) +
+        row("Remove", copyable("npx -y opentiara shield uninstall --agent " + a.id)) +
+        row("After installing", esc(a.after)) +
+      '</div>' +
+      '<div class="step"><span class="n">3</span> Good to know</div>' +
+      '<ul class="notes">' + a.notes.map((n) => "<li>" + esc(n) + "</li>").join("") + '</ul>' +
+      '<div class="panel-foot">' +
+        '<a href="install/' + a.slug + '.md">Markdown page ↗</a>' +
+        '<a href="' + a.integration.href + '">Integration details ↗</a>' +
+        '<a href="AGENT_SETUP.md">Full playbook ↗</a>' +
+        '<span class="sp"></span>' +
+        '<a href="../README.md">← Back to README</a>' +
+      '</div>';
+  }
+
+  let current = 0;
+  function select(idx, opts) {
+    const o = opts || {};
+    current = (idx + AGENTS.length) % AGENTS.length;
+    const a = AGENTS[current];
+    const tabs = tablist.querySelectorAll(".tab");
+    tabs.forEach((t, i) => {
+      const sel = i === current;
+      t.setAttribute("aria-selected", sel ? "true" : "false");
+      t.tabIndex = sel ? 0 : -1;
+    });
+    panel.setAttribute("aria-labelledby", "tab-" + a.slug);
+    panel.innerHTML = panelHTML(a);
+    panel.scrollTop = 0;
+    document.title = "Install OpenTiara for " + a.name + " — agent installer";
+    if (o.focus) tabs[current].focus();
+    if (o.hash !== false) {
+      try { history.replaceState(null, "", "#" + a.slug); } catch (e) { location.hash = a.slug; }
+    }
+  }
+
+  tablist.addEventListener("click", (ev) => {
+    const t = ev.target.closest(".tab");
+    if (t) select(AGENTS.findIndex((a) => a.slug === t.dataset.slug));
+  });
+  tablist.addEventListener("keydown", (ev) => {
+    const k = ev.key;
+    if (k === "ArrowRight" || k === "ArrowDown") { ev.preventDefault(); select(current + 1, { focus: true }); }
+    else if (k === "ArrowLeft" || k === "ArrowUp") { ev.preventDefault(); select(current - 1, { focus: true }); }
+    else if (k === "Home") { ev.preventDefault(); select(0, { focus: true }); }
+    else if (k === "End") { ev.preventDefault(); select(AGENTS.length - 1, { focus: true }); }
+  });
+  window.addEventListener("hashchange", () => {
+    const slug = location.hash.replace(/^#/, "");
+    const i = AGENTS.findIndex((a) => a.slug === slug);
+    if (i >= 0 && i !== current) select(i, { hash: false });
+  });
+
+  const fromHash = AGENTS.findIndex((a) => a.slug === (location.hash || "").replace(/^#/, ""));
+  select(fromHash >= 0 ? fromHash : 0, { hash: false });
+})();
+</script>
+</body>
+</html>
