@@ -34,6 +34,8 @@ OpenTiara enforces a strict zero-knowledge trust boundary across **five layers**
 | **Hardened `< 100 LOC` Guard & Fuzzing** | `tiara-rs/crates/tiara-guard/` · `tests/adversarial-guard.test.mjs` | Unicode NFKC, zero-width/bidi & homoglyph defense + 10k-iter property fuzzing + `cargo-fuzz` |
 | **OS Sandboxing & SLSA CI** | `security/sandbox/` · `.github/workflows/security.yml` | macOS Seatbelt + Linux `systemd` firewall + `cargo-deny` + `cargo-audit` + SLSA provenance |
 | **Cross-Runtime Conformance** | `spec/HHP-1.0.md` · `scripts/hhp-conformance.mjs` | Identical black-box HHP v1.0 verification against both Node.js Hub and Rust `tiara-rs` in CI |
+| **Safe YOLO OS-Kernel Sandbox & Zero-Cert LLM Cloak** | `src/sandbox/yolo.mjs` · `src/firewall/cloak-proxy.mjs` | macOS Seatbelt / Linux Bubblewrap confinement (`opentiara yolo`) + loopback-only RAM vault `{{TIARA_*_N}}` placeholder proxy (`opentiara cloak`, `docs/CLOAK_AND_YOLO.md`) |
+| **Team Governance & Adversarial Gauntlet (`v1.0.0`)** | `src/core/policy-signing.mjs` · `src/core/siem-export.mjs` · `src/firewall/gauntlet.mjs` | Ed25519 org policy lock (`403 ORG_POLICY_LOCKED`), M-of-N quorum (`#119`), keyless `UNKNOWN_OUTCOME` lock, OTLP/CEF SIEM export (`#118`), and reproducible 5-suite gauntlet (`docs/SECURITY_GAUNTLET.md`) |
 
 ---
 

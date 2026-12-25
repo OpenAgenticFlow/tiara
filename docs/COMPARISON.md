@@ -6,7 +6,7 @@ OpenTiara is **not** another LLM or browser runtime — it is **Little Snitch fo
 
 ## 2026 Landscape Comparison
 
-| Dimension | Manual Hooks / Containers | `Claude Code /rc` | `Playwright MCP --extension` | `1Password + Browserbase` | **OpenTiara (`v0.7` Firewall + `HHP v1.0`)** |
+| Dimension | Manual Hooks / Containers | `Claude Code /rc` | `Playwright MCP --extension` | `1Password + Browserbase` | **OpenTiara (`v1.0.0` GA · `HHP v1.0`)** |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Primary Role** | Ad-hoc regexes or heavy VM sandboxes | Remote terminal/IDE session control | Connects MCP agents to local Chrome tabs | Commercial vault inside a hosted cloud browser | **Real-time `<0.1ms` AI agent exfiltration firewall + local-first Human Sidecar** |
 | **Rogue `SKILL.md` & Exfiltration Defense** | Fragile shell regexes; no symlink/homoglyph defense | Terminal prompts only; no secret-read cut | None | None for local CLI/skills | **5 linear-safe rule sets, symlink/Unicode/quote-split normalization, exact `SKILL.md:line` attribution + `opentiara scan`** |

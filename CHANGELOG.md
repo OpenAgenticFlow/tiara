@@ -2,6 +2,24 @@
 
 All notable changes to **OpenTiara** are documented in this file.
 
+## [v1.0.0] — 2026-12-25 — GA: Repo Trust Scorecards, Team Governance & Adversarial Security Gauntlet
+
+### Added
+- **Viral Repo Trust Scorecard (`src/firewall/scorecard.mjs`, `opentiara score`, PR `#186`)**: Deterministic 0–100 score (`A+`..`F`) across 5 weighted dimensions (instruction hygiene, MCP posture, secret/dotenv hygiene, hook integrity, active shield & OS sandbox readiness), Shields.io badge (`--badge`), and CI gate (`--fail-under`).
+- **Signed Org `policy.yaml` (`src/core/policy-signing.mjs`, `opentiara policy keygen|sign|verify`, `#118`, `#119`, PR `#186`)**: Zero-dep Ed25519/ES256 detached policy signature (`TIARA-POLICY-SIG-V1`) locking `/api/firewall/allow` and `updatePolicyFirewall` with `403 ORG_POLICY_LOCKED` and detecting 1-byte tampering.
+- **M-of-N Quorum Approvals (`#119`, PR `#186`)**: Configurable `quorum.critical_approvals` / `high_approvals`, tracking distinct actors and blocking duplicate approvals (`409 DUPLICATE_QUORUM_APPROVER`).
+- **Post-Approval `UNKNOWN_OUTCOME` Retry Lock & Checkout Risk Warnings (PR `#186`)**: Automatic expired `EXECUTING` lease sweep, keyless `(origin, action)` retry lock (`409 UNKNOWN_OUTCOME_RECONCILIATION_REQUIRED`), and EN/KR risk term extraction (`FINAL_SALE`, `NON_REFUNDABLE`, `AUTO_RENEWAL`) surfaced on Desktop HITL approval cards with byte-identical `HHP-PAGE-V1` backward compatibility.
+- **Multi-Host Tailscale Sidecar Mesh & SIEM Export (`src/core/siem-export.mjs`, `#118`, PR `#186`)**: `OPENTIARA_MESH_NODE_ID` attribution on audit logs and `/api/status`, plus `opentiara audit export --format otlp|cef`.
+- **Reusable 5-Suite Adversarial Security Gauntlet (`src/firewall/gauntlet.mjs`, `scripts/security-gauntlet.mjs`, `opentiara audit security`, `npm run security:gauntlet`, PR `#186`)**: 62 attack vectors, 10 benign controls (0 false positives), 2,000-iteration seeded PRNG fuzzer, 64 KB ReDoS timing gate across all 61 rules, session threat intel / MCP rug-pull / batch-frame smuggling, zero-leak secret & PII canaries, crypto/quorum/signed-policy/audit-chain checks, and live OS-kernel sandbox + supply-chain hygiene invariants.
+
+### Security Fixes Found by the Gauntlet
+- Hardened `SF-007` (`gpg --export-secret-keys`), `SF-009` (`*-private.pem` / `*secret*.pem`), and `TP-007` (EN/KR supply-chain phrasing).
+- Fixed `PII-001` quadratic backtracking on 64 KB non-email input (**14.63ms → 0.23ms, 63× faster**).
+- Isolated `HOME` / `OPENTIARA_HOME` in hook tests so developer local policy modes never affect test determinism.
+
+### Docs
+- Added [`docs/SECURITY_GAUNTLET.md`](docs/SECURITY_GAUNTLET.md) and [`docs/TEAM_GOVERNANCE.md`](docs/TEAM_GOVERNANCE.md) (bundled in `package.json#files` and indexed in `llms.txt`); updated `README.md`, `docs/SECURITY_ARCHITECTURE.md`, and `docs/COMPARISON.md`.
+
 ## [v0.11.0] — 2026-12-25 — OS-Kernel Safe YOLO Sandbox & Zero-Cert Local LLM Cloak Proxy
 
 ### Added

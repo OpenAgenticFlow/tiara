@@ -82,7 +82,7 @@ npx -y opentiara menubar           # or live in the macOS menu bar
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ```
 
-More: `npx -y opentiara demo redteam` (20/20 attacks blocked · 0/5 false positives) · `npx -y opentiara watch` (live block stream) · `npx -y opentiara receipt` (what your agent read, shared, or saved) · `npx -y opentiara yolo --cloak -- claude --dangerously-skip-permissions` (OS-kernel Safe YOLO + zero-cert LLM Cloak, [`docs/CLOAK_AND_YOLO.md`](docs/CLOAK_AND_YOLO.md)).
+More: `npx -y opentiara demo redteam` (20/20 attacks blocked · 0/5 false positives) · `npx -y opentiara watch` (live block stream) · `npx -y opentiara score . --badge` (0–100 trust scorecard) · `npx -y opentiara audit security` (5-suite adversarial gauntlet, [`docs/SECURITY_GAUNTLET.md`](docs/SECURITY_GAUNTLET.md)) · `npx -y opentiara yolo --cloak -- claude --dangerously-skip-permissions` ([`docs/CLOAK_AND_YOLO.md`](docs/CLOAK_AND_YOLO.md)).
 
 **1-click MCP install:** [<img src="https://img.shields.io/badge/Cursor-Install%20MCP-111827?style=flat-square" alt="Install in Cursor">](cursor://anysphere.cursor-deeplink/mcp/install?name=opentiara&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIm9wZW50aWFyYSIsIm1jcCIsIi0tYXV0by1jb25uZWN0Il19) [<img src="https://img.shields.io/badge/VS%20Code-Install%20MCP-007ACC?style=flat-square" alt="Install in VS Code">](https://insiders.vscode.dev/redirect/mcp/install?name=opentiara&config=%7B%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22opentiara%22%2C%22mcp%22%2C%22--auto-connect%22%5D%7D) · **Claude Code**: `claude mcp add opentiara -- npx -y opentiara mcp --auto-connect` · **OpenClaw**: `openclaw mcp add opentiara -- npx -y opentiara mcp --auto-connect`
 
@@ -164,9 +164,9 @@ Optional add-ons: **ntfy / Telegram / Slack / Discord** alerts (`OPENTIARA_NTFY_
 | Price/target changes after approval (TOCTOU) | Page-State Binding (`HHP-PAGE-V1`) | Re-checks live DOM non-secret amounts/buttons; aborts with `409 DOM_STATE_DRIFT` |
 | Tunnel edge inspects OTP or approval | App-Layer E2E (`tiara-e2e-v1`) | ECDH P-256 + HKDF-SHA256 + AES-256-GCM, method/path/ts AAD, 120 s replay cache — Node, Rust, Android |
 | Forged human approval | Hardware Signing (`HHP-APPROVE-V1`) | Android StrongBox/TEE ECDSA P-256 over canonical challenge + single-use `approvalNonce` |
-| Tampered audit log | `HHP-RECEIPT-V1` + `opentiara audit verify` | SHA-256 `audit.jsonl` + opt-in co-signed webhook/phone anchor |
+| Tampered audit log | `HHP-RECEIPT-V1` + `opentiara audit verify` | SHA-256 `audit.jsonl`, OTLP/CEF SIEM export, Ed25519 org policy lock & M-of-N quorum ([`docs/TEAM_GOVERNANCE.md`](docs/TEAM_GOVERNANCE.md)) |
 
-**Local-first by design:** 0 runtime deps (`"dependencies": {}`, CI-enforced) · 0 cloud · 0 telemetry ([what leaves your machine](docs/WHAT_LEAVES_YOUR_MACHINE.md)) · secrets never enter LLM context · 240+ Node tests, 8 HHP v1.0 conformance suites, Rust + Android parity, SLSA provenance ([`docs/SECURITY_ARCHITECTURE.md`](docs/SECURITY_ARCHITECTURE.md)).
+**Local-first by design:** 0 runtime deps (`"dependencies": {}`, CI-enforced) · 0 cloud · 0 telemetry ([what leaves your machine](docs/WHAT_LEAVES_YOUR_MACHINE.md)) · secrets never enter LLM context · 265+ Node tests, 5-suite [Adversarial Security Gauntlet](docs/SECURITY_GAUNTLET.md) (2,000 fuzz iters, 62/62 catch, 0 FP, `0.27ms` max ReDoS), 8 dual-runtime HHP v1.0 suites, Rust + Android parity, SLSA provenance ([`docs/SECURITY_ARCHITECTURE.md`](docs/SECURITY_ARCHITECTURE.md)).
 
 ---
 
@@ -204,7 +204,7 @@ Full comparison and capped virtual-card recipes: [`docs/COMPARISON.md`](docs/COM
 
 ## Docs, Roadmap & License
 
-- **Docs**: [`spec/HHP-1.0.md`](spec/HHP-1.0.md) · [`docs/CLOAK_AND_YOLO.md`](docs/CLOAK_AND_YOLO.md) · [`docs/SECURITY_ARCHITECTURE.md`](docs/SECURITY_ARCHITECTURE.md) · [`docs/PRIVACY_RECEIPT.md`](docs/PRIVACY_RECEIPT.md) · [`docs/WHAT_LEAVES_YOUR_MACHINE.md`](docs/WHAT_LEAVES_YOUR_MACHINE.md) · [`docs/LAUNCH_DEMO.md`](docs/LAUNCH_DEMO.md) · [`docs/FAQ.md`](docs/FAQ.md) · [`SECURITY.md`](SECURITY.md)
-- **Roadmap**: `v0.1`–`v0.9.0` shipped · **`v1.0` Team & Enterprise Governance** active · `v1.1` Optional Mobile Companion & E2E Relay ([Milestones](https://github.com/openkeep/opentiara/milestones))
+- **Docs**: [`spec/HHP-1.0.md`](spec/HHP-1.0.md) · [`docs/CLOAK_AND_YOLO.md`](docs/CLOAK_AND_YOLO.md) · [`docs/TEAM_GOVERNANCE.md`](docs/TEAM_GOVERNANCE.md) · [`docs/SECURITY_GAUNTLET.md`](docs/SECURITY_GAUNTLET.md) · [`docs/SECURITY_ARCHITECTURE.md`](docs/SECURITY_ARCHITECTURE.md) · [`docs/PRIVACY_RECEIPT.md`](docs/PRIVACY_RECEIPT.md) · [`docs/WHAT_LEAVES_YOUR_MACHINE.md`](docs/WHAT_LEAVES_YOUR_MACHINE.md) · [`docs/FAQ.md`](docs/FAQ.md) · [`SECURITY.md`](SECURITY.md)
+- **Roadmap**: **`v1.0.0` GA shipped** (Trust Scorecard, Signed Org Policy, M-of-N Quorum, SIEM, Safe YOLO, LLM Cloak, Security Gauntlet) · `v1.1` Optional Mobile Companion & E2E Relay ([Milestones](https://github.com/openkeep/opentiara/milestones))
 - **Contribute**: [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`good first issue`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 - **License**: Apache-2.0 ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)) · Report vulnerabilities via [GitHub Security Advisories](https://github.com/openkeep/opentiara/security/advisories/new)
