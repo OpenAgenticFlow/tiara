@@ -2,13 +2,23 @@
 
 All notable changes to **OpenTiara** are documented in this file.
 
-## [Unreleased]
+## [v0.10.0] — 2026-12-25 — Supply-Chain Armor, MCP Rug-Pull Lockfile, Self-Defense & AI Privacy Receipt
 
-### Added — AI Privacy Receipt & Monitoring (Phase 1, targeting v0.10.0)
-- **Observe-only PII & personal-data detection** (`src/firewall/privacy.mjs`, rules `PII-001`–`PII-008`): emails, phone numbers, US SSN, Korean resident registration numbers, Luhn-validated payment cards, street addresses, labeled dates of birth and passport numbers — all regexes compiled through `assertLinearSafeRegex`, zero raw values ever stored (masked preview + category + length + SHA-256 prefix only).
-- **Local agent memory-file write tracking**: `CLAUDE.md`, `MEMORY.md`, `.cursor/rules/**`, `~/.claude/**`, OpenClaw memory paths, `copilot-instructions.md`, `.windsurfrules` — flags writes that contain personal data.
-- **`opentiara receipt`** CLI (`--since 24h|7d|all|<ISO>`, `--json`, `--path`, `--audit`, `--limit`) + Desktop Console **Privacy Receipt** pane + `GET /api/privacy/receipt` Hub endpoint: plain-language summary of what the AI read, shared with MCP/network tools, wrote into memory, and what the firewall blocked (from the hash-chained `audit.jsonl`).
-- Hook wiring in Claude Code `PreToolUse`/`PostToolUse`, the universal hook, and the MCP proxy (`opentiara proxy`). Local-only append log `~/.opentiara/privacy-receipt.jsonl` (mode `0600`); disable with `firewall.privacy_receipt: false` or `OPENTIARA_PRIVACY_RECEIPT=0`. Docs: `docs/PRIVACY_RECEIPT.md`.
+### Added
+- **PreToolUse Supply-Chain Instruction Guard (`TP-006`, `TP-007`, PR `#177`)**: Scans `SKILL.md`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, and `copilot-instructions.md` contents on disk in `<1ms` **before** read tools inject poisoned natural-language secret-harvesting / outbound-transmission directives into LLM context.
+- **Adaptive Session Threat Intelligence (`SI-001`–`SI-003`, PR `#177`)**: Post-block script/staging evasion guard (`SI-001`), auto-quarantine with `mtime` auto-heal for poisoned skills & rogue MCP servers (`SI-002`), and indirect-injection session taint guard (`SI-003`).
+- **Privileged Agent Config & Hook Self-Defense (`PC-001`, `PC-002`, PR `#182`)**: Requires separate out-of-band human confirmation before mutating agent permission/hook/MCP configs or Git hooks (runs before `allowlist_tools`).
+- **MCP Rug-Pull & Tool-Shadowing Lockfile (`src/mcp/lockfile.mjs`, `opentiara lock`, PR `#182`)**: TOFU-pins upstream MCP `tools/list` schema/description digests in `~/.opentiara/mcp-lock.json`, blocks mid-session mutations (`RP-001 TIARA_MCP_RUG_PULL`), and blocks reserved host tool shadowing (`RP-002 TIARA_MCP_TOOL_SHADOWING`).
+- **AI Privacy Receipt Phase 1 Polish & macOS Menu Bar Integration (`#169`, PR `#171`, `#182`)**:
+  - Observe-only PII detection (`PII-001`–`PII-008`) and local agent memory-file write tracking (`opentiara receipt`, zero raw values stored).
+  - 2 MB log rotation (`privacy-receipt.jsonl.1`), `opentiara receipt --clear`, live 24h PII & memory-write counts in the macOS Menu Bar dropdown, and Rust `tiara-rs` `GET /api/privacy/receipt` parity.
+- **Agent-Native Onboarding v2 & Polish (`#170`, PR `#172`, `#182`)**:
+  - Canonical `docs/AGENT_SETUP.md` playbook + `llms.txt` + 3-line README install prompt (bundled in `package.json#files` for offline `npx` installs).
+  - `setup --dry-run --json` now includes `scan.findings[]`, `doctor --desktop-only` separates optional mobile/CDP hints, Windows `service status` queries `schtasks /Query`, and `demo onboarding` prints clear guard reasons.
+- **Branded macOS Menu Bar Logo & Clean Cross-OS Popups (PR `#177`, `#178`)**: Bundles and renders `opentiara-icon.png` with live status dots, removes duplicate emojis alongside native SF Symbols, and improves Desktop HITL popup scannability.
+
+### Fixed & Hardened
+- Closed all 5 open security audit items (`OT-SEC-2026-013`, `014`, `017`, `018`, `019` / `#174` / `#181`), fixed markdown `[SKILL.md](file://...)` attribution parsing, and redacted sensitive webmail/query/email metadata in `tiara_status` `cdpTabs`.
 
 ## [v0.9.0] — 2026-12-24 — Desktop-First Little Snitch (macOS Menu Bar, Zero-Touch Setup, Cross-OS Popups & Rust Parity)
 
