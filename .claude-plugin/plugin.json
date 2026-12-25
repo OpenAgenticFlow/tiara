@@ -1,6 +1,6 @@
 {
   "name": "opentiara",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Little Snitch for Claude Code — <0.1ms secret-leak firewall (PreToolUse), SKILL.md:line tracing, and 0-byte Blind Vault (MCP).",
   "author": {
     "name": "OpenKeep Contributors",

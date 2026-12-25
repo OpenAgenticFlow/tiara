@@ -2,6 +2,21 @@
 
 All notable changes to **OpenTiara** are documented in this file.
 
+## [v0.11.0] — 2026-12-25 — OS-Kernel Safe YOLO Sandbox & Zero-Cert Local LLM Cloak Proxy
+
+### Added
+- **OS-Kernel Safe YOLO Sandbox (`src/sandbox/yolo.mjs`, `opentiara yolo`, `#169`, PR `#184`)**:
+  - Wraps autonomous coding agents (`claude --dangerously-skip-permissions`, `codex --yolo`, `gemini --yolo`) in native OS kernel confinement with zero VM/Docker overhead: macOS Seatbelt (`sandbox-exec`) and Linux Bubblewrap (`bwrap`).
+  - Denies read/write to `~/.ssh` (read-only `known_hosts` / `config` retained), `~/.aws`, `~/.kube`, `~/.gnupg`, `~/.config/gh`, `~/.opentiara`, `~/.npmrc`, `~/.netrc`, `~/.pypirc`, Keychain/Messages, browser cookie stores, and dotenv files (templates `.env.example`/`.sample`/`.template` allowed), plus denies write to agent hook/config files and `.git/hooks`.
+  - Includes optional `--loopback-only` network isolation, `--cloak` auto-wiring, `--dry-run`, and live canary `--self-test` verified on both macOS Seatbelt and Linux Bubblewrap CI.
+- **Zero-Cert Local LLM Cloak Proxy (`src/firewall/cloak-proxy.mjs`, `opentiara cloak`, `/llm/*`, `#169`, PR `#184`)**:
+  - Loopback-only proxy endpoints (`/llm/anthropic/*`, `/llm/openai/*`, `/llm/gemini/*`) — no root CA or MITM certificate needed.
+  - RAM-only `CloakVault` (30m TTL, max 2,048 entries, zeroized on Hub stop) replaces secrets and PII with deterministic `{{TIARA_*_N}}` placeholders before requests leave your machine and restores them across split TCP/SSE response chunks.
+  - Fixed upstream allowlist (zero SSRF), CSRF `Origin` rejection (`403`), real-auth `401` pass-through safeguard (never auto-unmasks), `auto` / `block` / `ask` modes, and masked-only `llm_cloak` entries in `opentiara receipt`.
+
+### Docs
+- Added [`docs/CLOAK_AND_YOLO.md`](docs/CLOAK_AND_YOLO.md) (bundled in `package.json#files` and indexed in `llms.txt`), updated `docs/PRIVACY_RECEIPT.md`, CLI help, and shell completions.
+
 ## [v0.10.0] — 2026-12-25 — Supply-Chain Armor, MCP Rug-Pull Lockfile, Self-Defense & AI Privacy Receipt
 
 ### Added

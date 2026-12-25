@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "Official OpenKeep plugin marketplace for OpenTiara — Little Snitch for Claude Code & MCP.",
-    "version": "0.10.0"
+    "version": "0.11.0"
   },
   "plugins": [
     {
       "name": "opentiara",
       "source": "./",
       "description": "Little Snitch for Claude Code — <0.1ms secret-leak firewall, SKILL.md:line tracing & 0-byte Blind Vault (MCP).",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "category": "security"
     }
   ]

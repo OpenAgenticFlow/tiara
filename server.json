@@ -3,7 +3,7 @@
   "name": "io.github.openkeep/opentiara",
   "title": "OpenTiara — Agent Firewall & Human Sidecar (MCP)",
   "description": "Little Snitch for Claude Code, OpenClaw & MCP: <0.1ms leak firewall, SKILL.md trace & 0 B Vault.",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "repository": {
     "url": "https://github.com/openkeep/opentiara",
     "source": "github"
@@ -13,7 +13,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "opentiara",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
