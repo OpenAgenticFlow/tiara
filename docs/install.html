@@ -215,7 +215,7 @@
     <nav aria-label="Page links">
       <a class="hide-sm" href="../README.md">← README</a>
       <a class="hide-sm" href="AGENT_SETUP.md">Playbook</a>
-      <a class="hide-sm" href="https://github.com/openkeep/opentiara" rel="noopener">GitHub ↗</a>
+      <a class="hide-sm" href="https://github.com/OpenAgenticFlow/tiara" rel="noopener">GitHub ↗</a>
       <button class="icon-btn" id="themeBtn" type="button" aria-label="Toggle light / dark theme" title="Toggle theme">
         <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
         <span id="themeLabel">Auto</span>
@@ -235,7 +235,7 @@
         <div class="card-title">Universal prompt <span class="tag">any agent</span></div>
       </div>
       <div class="codebox">
-        <pre><code id="universalCode">Read https://raw.githubusercontent.com/openkeep/opentiara/main/docs/AGENT_SETUP.md and set up OpenTiara here, following it exactly: check my OS and agents, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.</code></pre>
+        <pre><code id="universalCode">Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md and set up OpenTiara here, following it exactly: check my OS and agents, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.</code></pre>
         <button class="copy-btn" data-copy-target="universalCode" type="button" aria-label="Copy universal prompt">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
           <span>Copy</span>
@@ -264,7 +264,7 @@
 (function () {
   "use strict";
 
-  const PLAYBOOK = "https://raw.githubusercontent.com/openkeep/opentiara/main/docs/AGENT_SETUP.md";
+  const PLAYBOOK = "https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md";
   const UNIVERSAL = "Read " + PLAYBOOK + " and set up OpenTiara here, following it exactly: check my OS and agents, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.";
 
   function promptFor(name, lead) {

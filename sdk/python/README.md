@@ -1,4 +1,4 @@
-<!-- mcp-name: io.github.openkeep/opentiara -->
+<!-- mcp-name: io.github.OpenAgenticFlow/tiara -->
 
 # `opentiara` — Zero-Dependency Python SDK (`HHP v1.0`)
 

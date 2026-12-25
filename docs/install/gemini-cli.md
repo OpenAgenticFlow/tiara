@@ -23,7 +23,7 @@
 ### 1 · Paste this into Gemini CLI
 
 ```text
-Read https://raw.githubusercontent.com/openkeep/opentiara/main/docs/AGENT_SETUP.md and set up OpenTiara for Gemini CLI here, following it exactly: wire the Gemini CLI BeforeTool + AfterTool DLP hooks in ~/.gemini/settings.json with `npx -y opentiara shield --agent gemini-cli`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
+Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md and set up OpenTiara for Gemini CLI here, following it exactly: wire the Gemini CLI BeforeTool + AfterTool DLP hooks in ~/.gemini/settings.json with `npx -y opentiara shield --agent gemini-cli`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
 ```
 
 **No URL fetch?** `npx -y opentiara shield --agent gemini-cli` → `npx -y opentiara doctor` → `npx -y opentiara shield status` → `npx -y opentiara open`

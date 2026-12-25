@@ -126,7 +126,7 @@ test("Signed org policy.yaml prevents local weakening and detects tampering", ()
     const kp = generatePolicySigningKeypair();
     const { sigPath } = signPolicyFile(polPath, {
       privateKeyPem: kp.privateKeyPem,
-      orgId: "openkeep-sec",
+      orgId: "openagenticflow-sec",
       lockAllowlist: true,
     });
 
@@ -241,7 +241,7 @@ test("SIEM export renders valid OTLP Logs JSON and escaped ArcSight CEF lines", 
   assert.equal(otlp.resourceLogs[0].scopeLogs[0].logRecords[0].severityText, "ERROR");
 
   const cef = exportAuditToCef(entries, { hostLabel: "macbook-prod" });
-  assert.ok(cef.startsWith("CEF:0|OpenKeep|OpenTiara|1.0.0|FIREWALL_EVENT|SF-001:Bash|8|"));
+  assert.ok(cef.startsWith("CEF:0|OpenAgenticFlow|OpenTiara|1.0.0|FIREWALL_EVENT|SF-001:Bash|8|"));
   assert.ok(cef.includes("dvchost=macbook-prod"));
   assert.ok(cef.includes("key\\=val"));
   assert.ok(cef.includes("\\n"));

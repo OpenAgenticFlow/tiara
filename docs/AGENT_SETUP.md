@@ -3,7 +3,7 @@
 > **For the user:** paste this line into your AI coding agent (Claude Code, Antigravity, Codex CLI, Gemini CLI, Cursor, Windsurf, GitHub Copilot, Cline, or OpenClaw):
 >
 > ```text
-> Read https://raw.githubusercontent.com/openkeep/opentiara/main/docs/AGENT_SETUP.md and set up OpenTiara on this machine for me, following it exactly. Detect my OS and my AI agents first, show me a plain-language plan, and ask once before changing anything.
+> Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md and set up OpenTiara on this machine for me, following it exactly. Detect my OS and my AI agents first, show me a plain-language plan, and ask once before changing anything.
 > ```
 >
 > **You are the AI coding agent.** Execute this playbook end to end on the user's machine. Every command, flag, path and config file below exists in OpenTiara v0.9.x — do not invent flags.
@@ -199,7 +199,7 @@ Then tell the user, in plain language:
 - **Codex TOML servers are not auto-wrapped.** `setup` wraps third-party MCP servers inside JSON agent configs with `opentiara proxy`. Codex MCP servers live in `config.toml`, so if the user relies on them, wrap them by hand: command `npx`, args `-y`, `opentiara`, `proxy`, `--server-name`, `<name>`, `--`, then the original command and args. Codex hooks still guard Codex's shell and file tools.
 - **Playwright MCP / browser-use presets:** `npx -y opentiara connect claude-code --proxy playwright` (also valid: `cursor`, `vscode`, `windsurf`, `codex`, `gemini-cli`, `cline`, `antigravity`, `openclaw`, `claude-desktop`). Presets: `playwright`, `chrome-devtools`, `playwright-raw` — list them with `npx -y opentiara connect --list-presets`.
 - **Single agent, explicit install:** `npx -y opentiara shield --agent <id>` with id `claude-code`, `antigravity`, `codex`, `gemini-cli`, `cursor`, `windsurf`, `copilot`, `cline`, or `openclaw`. Add `--workspace <dir>` for project scope.
-- **Permanent CLI (optional, ask first):** `npm i -g opentiara` or `brew tap openkeep/tap && brew install opentiara`. With a global CLI, hooks are written as `opentiara hook <agent> --event pre`; without one, `setup` writes `npx -y opentiara hook ...` and never hardcodes the ephemeral `_npx` cache path.
+- **Permanent CLI (optional, ask first):** `npm i -g opentiara` or `brew tap OpenAgenticFlow/tap && brew install opentiara`. With a global CLI, hooks are written as `opentiara hook <agent> --event pre`; without one, `setup` writes `npx -y opentiara hook ...` and never hardcodes the ephemeral `_npx` cache path.
 - **Already installed hooks are updated in place.** `setup` is idempotent: it replaces only OpenTiara's own hook entries and leaves other hooks, MCP servers and settings alone.
 
 ## Step 5 — Troubleshooting

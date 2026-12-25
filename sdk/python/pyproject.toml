@@ -23,9 +23,9 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/openkeep/opentiara"
-Repository = "https://github.com/openkeep/opentiara"
-Issues = "https://github.com/openkeep/opentiara/issues"
+Homepage = "https://github.com/OpenAgenticFlow/tiara"
+Repository = "https://github.com/OpenAgenticFlow/tiara"
+Issues = "https://github.com/OpenAgenticFlow/tiara/issues"
 
 [tool.setuptools.packages.find]
 where = ["."]

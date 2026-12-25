@@ -1,6 +1,6 @@
 # `tiara-guard`
 
-Zero-dependency, auditable **< 100 LOC** Rust security guard crate from [OpenTiara](https://github.com/openkeep/opentiara).
+Zero-dependency, auditable **< 100 LOC** Rust security guard crate from [OpenTiara](https://github.com/OpenAgenticFlow/tiara).
 
 ## Guarantees
 - **Hardcoded `PAUSED_FOR_HUMAN`** policy enforcement (`validate_hitl_enforced`, `requires_human_approval`) with Unicode NFKC/homoglyph, zero-width, and Trojan-Source bidi stripping.

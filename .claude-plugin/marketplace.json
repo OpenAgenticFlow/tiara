@@ -1,11 +1,11 @@
 {
-  "name": "openkeep",
+  "name": "openagenticflow",
   "owner": {
-    "name": "OpenKeep",
-    "url": "https://github.com/openkeep"
+    "name": "OpenAgenticFlow",
+    "url": "https://github.com/OpenAgenticFlow"
   },
   "metadata": {
-    "description": "Official OpenKeep plugin marketplace for OpenTiara — Little Snitch for Claude Code & MCP.",
+    "description": "Official OpenAgenticFlow plugin marketplace for OpenTiara — Little Snitch for Claude Code & MCP.",
     "version": "1.0.0"
   },
   "plugins": [

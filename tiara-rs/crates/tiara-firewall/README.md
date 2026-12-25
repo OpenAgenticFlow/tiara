@@ -4,4 +4,4 @@ Pure-Rust `O(n)` linear-time AI agent exfiltration firewall, bidirectional Outpu
 
 Built on [`tiara-guard`](https://crates.io/crates/tiara-guard) (`< 100 LOC`).
 
-Documentation & full repository: <https://github.com/openkeep/opentiara>
+Documentation & full repository: <https://github.com/OpenAgenticFlow/tiara>

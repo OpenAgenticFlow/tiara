@@ -23,7 +23,7 @@
 ### 1 · Paste this into Claude Code
 
 ```text
-Read https://raw.githubusercontent.com/openkeep/opentiara/main/docs/AGENT_SETUP.md and set up OpenTiara for Claude Code here, following it exactly: wire Claude Code's PreToolUse + PostToolUse DLP hooks in ~/.claude/settings.json with `npx -y opentiara shield --agent claude-code`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
+Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md and set up OpenTiara for Claude Code here, following it exactly: wire Claude Code's PreToolUse + PostToolUse DLP hooks in ~/.claude/settings.json with `npx -y opentiara shield --agent claude-code`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
 ```
 
 **No URL fetch?** `npx -y opentiara shield --agent claude-code` → `npx -y opentiara doctor` → `npx -y opentiara shield status` → `npx -y opentiara open`

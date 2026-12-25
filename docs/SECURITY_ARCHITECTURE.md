@@ -61,7 +61,7 @@ OpenTiara follows the `esbuild` / `Biome` hybrid architecture: a **Pure-Rust mul
 
 ```bash
 # Install via official Homebrew Tap or crates.io guard crate
-brew tap openkeep/tap && brew install tiara-rs
+brew tap OpenAgenticFlow/tap && brew install tiara-rs
 cargo add tiara-guard
 
 # Build & verify full 5-crate workspace from source

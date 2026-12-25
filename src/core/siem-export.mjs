@@ -117,7 +117,7 @@ export function exportAuditToCef(
     const nodeHost = String(entry?.hostLabel || entry?.meta?.hostLabel || hostLabel);
     const header = [
       "CEF:0",
-      "OpenKeep",
+      "OpenAgenticFlow",
       "OpenTiara",
       escapeCefHeader(version),
       escapeCefHeader(entry?.event || "unknown"),

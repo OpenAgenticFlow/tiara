@@ -12,7 +12,7 @@ const CLI_PATH = path.join(REPO_ROOT, "src", "cli.mjs");
 const README_PATH = path.join(REPO_ROOT, "README.md");
 const PLAYBOOK_PATH = path.join(REPO_ROOT, "docs", "AGENT_SETUP.md");
 const LLMS_PATH = path.join(REPO_ROOT, "llms.txt");
-const PLAYBOOK_URL = "https://raw.githubusercontent.com/openkeep/opentiara/main/docs/AGENT_SETUP.md";
+const PLAYBOOK_URL = "https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md";
 
 // Subcommands accepted by `main()` in src/cli.mjs (plus `proxy` handled before parseArgs).
 const CLI_SUBCOMMANDS = new Set([
@@ -178,7 +178,7 @@ test("llms.txt indexes the agent playbook for URL-fetching agents", () => {
   assert.ok(llms.startsWith("# OpenTiara"), "llms.txt should follow the llms.txt H1 header");
   assert.ok(llms.includes(PLAYBOOK_URL), "llms.txt must point to the raw AGENT_SETUP.md playbook");
   assert.ok(llms.includes("docs/FAQ.md") || llms.includes("docs%2FFAQ.md") || llms.includes("/docs/FAQ.md"));
-  for (const url of llms.matchAll(/https:\/\/raw\.githubusercontent\.com\/openkeep\/opentiara\/main\/([^\s)]+)/g)) {
+  for (const url of llms.matchAll(/https:\/\/raw\.githubusercontent\.com\/OpenAgenticFlow\/tiara\/main\/([^\s)]+)/g)) {
     const rel = url[1];
     assert.ok(
       fs.existsSync(path.join(REPO_ROOT, rel)),

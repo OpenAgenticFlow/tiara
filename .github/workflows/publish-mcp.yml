@@ -5,7 +5,7 @@ on:
 
 jobs:
   publish-mcp:
-    name: Publish io.github.openkeep/opentiara (GitHub OIDC)
+    name: Publish io.github.OpenAgenticFlow/tiara (GitHub OIDC)
     runs-on: ubuntu-latest
     permissions:
       id-token: write

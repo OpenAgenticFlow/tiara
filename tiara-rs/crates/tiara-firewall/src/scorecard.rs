@@ -240,7 +240,7 @@ pub fn render_trust_score_badge(score: &RepoTrustScore) -> String {
     };
     let encoded_grade = score.grade.replace('+', "%2B");
     format!(
-        "[![OpenTiara Trust Score](https://img.shields.io/badge/OpenTiara_Trust-{encoded_grade}_({}%2F{})-{color})](https://github.com/openkeep/opentiara)",
+        "[![OpenTiara Trust Score](https://img.shields.io/badge/OpenTiara_Trust-{encoded_grade}_({}%2F{})-{color})](https://github.com/OpenAgenticFlow/tiara)",
         score.score, score.max_score
     )
 }

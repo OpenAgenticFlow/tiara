@@ -8,7 +8,7 @@ OpenTiara orchestrates cross-device **Computer Use**, **live browser sessions**,
 
 Please report suspected security issues privately through **GitHub Private Security Advisories**:
 
-- Report URL: https://github.com/openkeep/opentiara/security/advisories/new
+- Report URL: https://github.com/OpenAgenticFlow/tiara/security/advisories/new
 
 ### Response Targets
 

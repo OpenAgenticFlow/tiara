@@ -474,7 +474,7 @@ test("Antigravity dogfooding hardening: meta orchestration tools allow prose, in
       toolCall: {
         id: "gh-repo-delete",
         name: "run_command",
-        args: { CommandLine: "gh repo delete openkeep/opentiara" },
+        args: { CommandLine: "gh repo delete OpenAgenticFlow/tiara" },
       },
       cwd: tmpDir,
     });

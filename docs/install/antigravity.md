@@ -23,7 +23,7 @@
 ### 1 · Paste this into Antigravity
 
 ```text
-Read https://raw.githubusercontent.com/openkeep/opentiara/main/docs/AGENT_SETUP.md and set up OpenTiara for Antigravity here, following it exactly: wire the Antigravity PreToolUse hook in ~/.gemini/config/hooks.json (key `opentiara-firewall`) with `npx -y opentiara shield --agent antigravity`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
+Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md and set up OpenTiara for Antigravity here, following it exactly: wire the Antigravity PreToolUse hook in ~/.gemini/config/hooks.json (key `opentiara-firewall`) with `npx -y opentiara shield --agent antigravity`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
 ```
 
 **No URL fetch?** `npx -y opentiara shield --agent antigravity` → `npx -y opentiara doctor` → `npx -y opentiara shield status` → `npx -y opentiara open`
