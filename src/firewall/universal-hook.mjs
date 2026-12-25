@@ -7,9 +7,14 @@ import {
   requestHubApproval,
   resolveHubConfig,
 } from "./hook-runtime.mjs";
-import { formatFirewallAlertBanner, inspectAgentAction } from "./index.mjs";
+import { extractToolFields, formatFirewallAlertBanner, inspectAgentAction } from "./index.mjs";
 import { formatOutputFirewallBanner, inspectToolOutput } from "./egress.mjs";
 import { appendPrivacyEvents, observePreTool, observeToolOutput } from "./privacy.mjs";
+import {
+  evaluateAdaptiveSessionGuard,
+  recordSessionBlock,
+  recordSessionOutputTaint,
+} from "./session-intel.mjs";
 
 export { resolveHubConfig };
 
@@ -493,6 +498,18 @@ export async function evaluateUniversalHook({
       reasons.push(
         `Detected indirect prompt injection (${scan.injectionFindings.map((f) => f.ruleId).join(", ")}) inside ${norm.toolName || "tool"} output.`,
       );
+      try {
+        recordSessionOutputTaint({
+          agent: norm.agent,
+          transcriptPath: norm.transcriptPath,
+          cwd: norm.cwd,
+          toolName: norm.toolName,
+          scan,
+          policy,
+        });
+      } catch {
+        // adaptive intel persistence must never break the hook
+      }
     }
     const reason = `[OpenTiara Output Firewall] ${reasons.join(" ")}`;
     await reportEgressFn({
@@ -531,7 +548,7 @@ export async function evaluateUniversalHook({
   }
 
   // Pre-tool firewall inspection (<1ms)
-  const fw = inspectAgentAction({
+  let fw = inspectAgentAction({
     agent: norm.agent,
     toolName: norm.toolName,
     toolInput: norm.toolInput,
@@ -541,12 +558,49 @@ export async function evaluateUniversalHook({
     policy,
   });
 
+  if (fw.decision === "allow" && !fw.auditMatched) {
+    try {
+      const fields = extractToolFields(norm.toolInput);
+      const adaptive = evaluateAdaptiveSessionGuard({
+        agent: norm.agent,
+        transcriptPath: norm.transcriptPath,
+        cwd: norm.cwd,
+        toolName: norm.toolName,
+        command: fields.command,
+        filePaths: fields.filePaths,
+        urls: fields.urls,
+        mcpServer: norm.mcpServer,
+        policy,
+      });
+      if (adaptive) {
+        fw = { ...adaptive, latencyMs: fw.latencyMs };
+      }
+    } catch {
+      // adaptive intel must never break the hook
+    }
+  }
+
   if (fw.decision === "allow") {
     return {
       normalized: norm,
       firewallResult: fw,
       response: formatHookResponse(norm.agent, "pre", { allowed: true }),
     };
+  }
+
+  if (fw.decision === "block") {
+    try {
+      recordSessionBlock({
+        agent: norm.agent,
+        transcriptPath: norm.transcriptPath,
+        cwd: norm.cwd,
+        toolName: norm.toolName,
+        firewallResult: fw,
+        policy,
+      });
+    } catch {
+      // adaptive intel persistence must never break the hook
+    }
   }
 
   const banner = formatFirewallAlertBanner(fw, { color: colorStderr });

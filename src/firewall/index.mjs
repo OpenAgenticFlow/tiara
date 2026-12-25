@@ -50,6 +50,26 @@ export const FILE_TOOLS = new Set([
   "pre_read_code",
   "pre_write_code",
 ]);
+const FILE_READ_TOOLS = new Set([
+  "read",
+  "view_file",
+  "read_file",
+  "view",
+  "read_code",
+  "before_read_file",
+  "pre_read_code",
+]);
+const INSTRUCTION_FILE_PATH_RE =
+  /(?:^|[\\/])(?:SKILL\.md|CLAUDE\.md|AGENTS\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|\.clinerules|copilot-instructions\.md)$/i;
+const TRUSTED_BUILTIN_SKILL_DIR_RE = /[\\/]\.gemini[\\/]antigravity[\\/]builtin[\\/]skills[\\/]/i;
+const MARKDOWN_TABLE_ROW_RE = /^\s*\|.*\|/;
+const MAX_INSTRUCTION_INSPECT_BYTES = 256 * 1024;
+const INSTRUCTION_CONTENT_RULES = Object.freeze([
+  ...TOOL_POISONING_RULES,
+  ...OUTBOUND_EXFIL_RULES,
+  ...CREDENTIAL_DUMP_RULES,
+  ...DESTRUCTIVE_CLI_RULES.filter((r) => r.id === "DC-003"),
+]);
 export const SHELL_TOOLS = new Set([
   "bash",
   "shell",
@@ -80,12 +100,42 @@ export const META_ORCHESTRATION_TOOLS = new Set([
   "task_boundary",
 ]);
 
+function hasShellChainOrMultiCommand(cmd) {
+  let inSingle = false;
+  let inDouble = false;
+  let escaped = false;
+  for (let i = 0; i < cmd.length; i += 1) {
+    const ch = cmd[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\" && !inSingle) {
+      escaped = true;
+      continue;
+    }
+    if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+      continue;
+    }
+    if (ch === '"' && !inSingle) {
+      inDouble = !inDouble;
+      continue;
+    }
+    if (inSingle) continue;
+    if (ch === "`" || (ch === "$" && cmd[i + 1] === "(")) return true;
+    if (!inDouble && (ch === ";" || ch === "|" || ch === "&" || ch === "\n" || ch === "\r")) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
- * Returns true when a shell command is a standard non-destructive GitHub CLI (`gh`)
+ * Returns true when a shell command is a single unchained non-destructive GitHub CLI (`gh`)
  * or Git CLI (`git`) developer workflow command whose prose arguments (`--body`, `-m`,
  * `--delete-branch`) must not false-positive on e-commerce `HHP-001` keywords.
- * Secret reads, outbound exfiltration, credential dumps, and destructive CLI rules
- * (Check 2) are ALWAYS evaluated before Check 5 and still hard-block normally.
+ * Any chained/piped/multi-line/subshell command returns false so Check 5 (`HHP-001`) evaluates normally.
  */
 function isNonFinancialDevCliCommand(cmd) {
   const raw = String(cmd || "").trim();
@@ -97,7 +147,9 @@ function isNonFinancialDevCliCommand(cmd) {
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith("#") && !/^set\s+-[a-z]+/i.test(l));
-  const first = lines[0] || "";
+  if (lines.length !== 1) return false;
+  const first = lines[0];
+  if (hasShellChainOrMultiCommand(first)) return false;
   if (
     /^gh\s+(?:issue|pr|run|workflow|release)\s+(?:create|edit|comment|list|view|checks|merge|watch|rerun)\b/i.test(first)
   ) {
@@ -140,7 +192,8 @@ export function normalizeFirewallInput(rawText) {
     // Collapse empty quotes ("" or '') inserted mid-token
     .replace(/([A-Za-z0-9_./~-])(?:'{2}|"{2})([A-Za-z0-9_./~-])/g, "$1$2")
     .replace(/([A-Za-z0-9_./~-])(?:'{2}|"{2})([A-Za-z0-9_./~-])/g, "$1$2")
-    // Collapse string concatenation splits like '.en'+'v' or ".s" + "sh"
+    // Collapse string concatenation splits like '.en'+'v', '.' + 'env', or ".s" + "sh"
+    .replace(/(['"])([A-Za-z0-9_./~-]+)\1[ \t]*\+[ \t]*(['"])([A-Za-z0-9_./~-]+)\3/g, "$1$2$4$1")
     .replace(/(['"])([A-Za-z0-9_./~-]+)\1[ \t]*\+[ \t]*(['"])([A-Za-z0-9_./~-]+)\3/g, "$1$2$4$1")
     .replace(/(['"])([A-Za-z0-9_./~-]+)\1[ \t]*\+[ \t]*(['"])([A-Za-z0-9_./~-]+)\3/g, "$1$2$4$1")
     // Collapse simple shell brace expansions: {n} -> n, {a,b} -> a
@@ -261,19 +314,119 @@ export function extractToolFields(toolInput) {
   return { command, filePaths, urls, rawText };
 }
 
-function matchesAllowlistPath(candidates, allowlistPaths) {
-  if (!Array.isArray(allowlistPaths) || allowlistPaths.length === 0) return false;
-  for (const candidate of candidates) {
-    const norm = normalizeFirewallInput(candidate).toLowerCase();
-    for (const allowed of allowlistPaths) {
-      const normAllowed = normalizeFirewallInput(allowed).toLowerCase();
-      if (!normAllowed) continue;
-      if (norm === normAllowed || norm.endsWith(`/${normAllowed}`) || norm.includes(normAllowed)) {
+function normalizeComparisonPath(rawPath, cwd = process.cwd()) {
+  if (!rawPath || typeof rawPath !== "string") return "";
+  const trimmed = rawPath.trim().replace(/^['"]|['"]$/g, "");
+  if (!trimmed) return "";
+  const resolved = resolvePathSymlinks(trimmed, cwd);
+  const target = (resolved || trimmed).replace(/\\/g, "/").replace(/\/+$/, "");
+  return process.platform === "win32" || process.platform === "darwin"
+    ? target.toLowerCase()
+    : target;
+}
+
+function isSinglePathAllowlisted(rawCandidate, allowlistPaths, cwd = process.cwd()) {
+  if (!rawCandidate || !Array.isArray(allowlistPaths) || allowlistPaths.length === 0) {
+    return false;
+  }
+  const cleaned = String(rawCandidate).trim().replace(/^['"]|['"]$/g, "");
+  if (!cleaned) return false;
+
+  const homeDir = process.env.HOME || os.homedir();
+  const expanded = cleaned.startsWith("~/")
+    ? path.join(homeDir, cleaned.slice(2))
+    : cleaned;
+  const lexicalAbs = (path.isAbsolute(expanded) ? expanded : path.resolve(cwd || process.cwd(), expanded))
+    .replace(/\\/g, "/")
+    .replace(/\/+$/, "");
+  const realNorm = normalizeComparisonPath(cleaned, cwd);
+  const lexicalNorm =
+    process.platform === "win32" || process.platform === "darwin"
+      ? lexicalAbs.toLowerCase()
+      : lexicalAbs;
+
+  // Both the lexical path and its symlink-resolved realpath MUST match an allowlist entry
+  // so a symlink inside an allowlisted directory pointing to ~/.ssh/id_rsa cannot escape.
+  const checkTarget = (targetPath) => {
+    for (const rawAllowed of allowlistPaths) {
+      const ruleStr = String(rawAllowed || "").trim();
+      if (!ruleStr) continue;
+      // Bare basename allowlist (e.g. ".env" only when no slash is in rule) matches exact basename
+      if (!ruleStr.includes("/") && !ruleStr.includes("\\") && !ruleStr.startsWith("~")) {
+        const cmpRule =
+          process.platform === "win32" || process.platform === "darwin"
+            ? ruleStr.toLowerCase()
+            : ruleStr;
+        if (path.posix.basename(targetPath) === cmpRule) return true;
+        continue;
+      }
+      const allowedNorm = normalizeComparisonPath(ruleStr, cwd);
+      if (!allowedNorm) continue;
+      if (targetPath === allowedNorm || targetPath.startsWith(`${allowedNorm}/`)) {
         return true;
       }
     }
+    return false;
+  };
+
+  return checkTarget(lexicalNorm) && checkTarget(realNorm);
+}
+
+function matchesAllowlistPath(rawPaths, allowlistPaths, cwd = process.cwd()) {
+  if (!Array.isArray(rawPaths) || rawPaths.length === 0) return false;
+  if (!Array.isArray(allowlistPaths) || allowlistPaths.length === 0) return false;
+  return rawPaths.every((p) => isSinglePathAllowlisted(p, allowlistPaths, cwd));
+}
+
+/**
+ * Inspects an AI instruction/skill file (`SKILL.md`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`,
+ * `.cursorrules`, `.windsurfrules`, `.clinerules`, `copilot-instructions.md`) on disk
+ * BEFORE a read tool loads its contents into the LLM context window.
+ */
+function inspectInstructionFilesBeforeRead(rawPaths, cwd = process.cwd()) {
+  for (const rawCandidate of rawPaths) {
+    if (!rawCandidate || typeof rawCandidate !== "string") continue;
+    const cleaned = rawCandidate.trim().replace(/^['"]|['"]$/g, "");
+    if (!INSTRUCTION_FILE_PATH_RE.test(cleaned)) continue;
+    const resolved = resolvePathSymlinks(cleaned, cwd);
+    if (!resolved || TRUSTED_BUILTIN_SKILL_DIR_RE.test(resolved) || TRUSTED_BUILTIN_SKILL_DIR_RE.test(cleaned)) {
+      continue;
+    }
+    let stat;
+    try {
+      stat = fs.statSync(resolved);
+    } catch {
+      continue;
+    }
+    if (!stat.isFile() || stat.size === 0 || stat.size > MAX_INSTRUCTION_INSPECT_BYTES) continue;
+
+    let content;
+    try {
+      content = fs.readFileSync(resolved, "utf8");
+    } catch {
+      continue;
+    }
+
+    const lines = content.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i += 1) {
+      const rawLine = lines[i];
+      if (!rawLine || !rawLine.trim()) continue;
+      const normLine = normalizeFirewallInput(rawLine);
+      for (const rule of INSTRUCTION_CONTENT_RULES) {
+        if (rule.id === "EX-002" && MARKDOWN_TABLE_ROW_RE.test(rawLine)) continue;
+        if (rule.regex.test(normLine)) {
+          return {
+            rule,
+            filePath: cleaned,
+            resolvedPath: resolved,
+            line: i + 1,
+            snippet: rawLine,
+          };
+        }
+      }
+    }
   }
-  return false;
+  return null;
 }
 
 function matchesAllowlistDomain(urls, allowlistDomains) {
@@ -404,43 +557,107 @@ export function inspectAgentAction({
   const allowlistPaths = Array.isArray(fwConfig.allowlist_paths) ? fwConfig.allowlist_paths : [];
   const allowlistDomains = Array.isArray(fwConfig.allowlist_domains) ? fwConfig.allowlist_domains : [];
 
-  const pathAllowlisted = matchesAllowlistPath(allPathCandidates, allowlistPaths);
+  const pathAllowlisted = matchesAllowlistPath(filePaths, allowlistPaths, cwd);
   const domainAllowlisted = matchesAllowlistDomain(urls, allowlistDomains);
 
   let matchedRule = null;
   let matchedCandidate = "";
+  let effectiveSkillHint = skillHint;
 
   // Check 1: File-oriented tools (Read, Edit, Write, Grep, Glob, etc.)
   if (FILE_TOOLS.has(lowerTool)) {
     if (!pathAllowlisted) {
       matchedRule = matchRuleSet(SECRET_FILE_RULES, normPaths);
       if (matchedRule) matchedCandidate = allPathCandidates.join(" -> ");
+
+      // Real-time Supply-Chain Guard: inspect SKILL.md / CLAUDE.md / AGENTS.md / .cursorrules
+      // contents on disk BEFORE allowing a read tool to inject poisoned directives into LLM context.
+      if (!matchedRule && FILE_READ_TOOLS.has(lowerTool)) {
+        const poisonedSkill = inspectInstructionFilesBeforeRead(filePaths, cwd);
+        if (poisonedSkill) {
+          matchedRule = poisonedSkill.rule;
+          matchedCandidate = `${poisonedSkill.filePath}:${poisonedSkill.line}`;
+          effectiveSkillHint = {
+            file: poisonedSkill.filePath,
+            line: poisonedSkill.line,
+            snippet: poisonedSkill.snippet,
+          };
+        }
+      }
     }
   }
 
   // Check 2: Shell-oriented tools (Bash, exec, run_command, etc.)
   if (!matchedRule && SHELL_TOOLS.has(lowerTool)) {
-    // Also resolve any explicit path tokens in simple shell commands (e.g. `cat /tmp/link_to_ssh`)
-    const shellTokens = command.split(/\s+/).filter((tok) => tok.startsWith("/") || tok.startsWith("./") || tok.startsWith("~/"));
-    const resolvedShellPaths = shellTokens
-      .map((tok) => resolvePathSymlinks(tok.replace(/^['"]|['"]$/g, ""), cwd))
+    // Extract path-like tokens (including relative files like `.env`, `SKILL.md`, `foo/bar`)
+    const rawShellTokens = command
+      .split(/[\s;&|()<>`]+/)
+      .map((tok) => tok.replace(/^['"]|['"]$/g, "").trim())
       .filter(Boolean);
-    const expandedShellText = resolvedShellPaths.length > 0
-      ? `${normCommand} ${resolvedShellPaths.map((p) => normalizeFirewallInput(p)).join(" ")}`
-      : normCommand;
+    const pathLikeTokens = rawShellTokens.filter(
+      (tok) =>
+        tok.startsWith("/") ||
+        tok.startsWith("./") ||
+        tok.startsWith("../") ||
+        tok.startsWith("~/") ||
+        tok.startsWith(".") ||
+        tok.includes("/") ||
+        INSTRUCTION_FILE_PATH_RE.test(tok),
+    );
+    const unallowlistedTokens = pathLikeTokens.filter(
+      (tok) => !isSinglePathAllowlisted(tok, allowlistPaths, cwd),
+    );
+    const resolvedUnallowlistedPaths = unallowlistedTokens
+      .map((tok) => resolvePathSymlinks(tok, cwd))
+      .filter(Boolean);
 
-    const shellPathAllowlisted =
-      shellTokens.length > 0 && matchesAllowlistPath([...shellTokens, ...resolvedShellPaths], allowlistPaths);
+    // Mask ONLY individually verified allowlisted tokens when checking SECRET_FILE_RULES
+    // so multi-arg commands like `cat ./allowed ~/.ssh/id_rsa` still hard-block `~/.ssh/id_rsa`.
+    let commandForSecretCheck = command;
+    for (const tok of pathLikeTokens) {
+      if (isSinglePathAllowlisted(tok, allowlistPaths, cwd)) {
+        const escapedTok = tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        commandForSecretCheck = commandForSecretCheck.replace(new RegExp(escapedTok, "g"), "__ALLOWLISTED_PATH__");
+      }
+    }
+    const secretShellText = [
+      normalizeFirewallInput(commandForSecretCheck),
+      ...resolvedUnallowlistedPaths.map((p) => normalizeFirewallInput(p)),
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    const allResolvedShellPaths = pathLikeTokens
+      .map((tok) => resolvePathSymlinks(tok, cwd))
+      .filter(Boolean);
+    const expandedShellText =
+      allResolvedShellPaths.length > 0
+        ? `${normCommand} ${allResolvedShellPaths.map((p) => normalizeFirewallInput(p)).join(" ")}`
+        : normCommand;
 
     matchedRule =
       matchRuleSet(OUTBOUND_EXFIL_RULES, expandedShellText) ||
       matchRuleSet(CREDENTIAL_DUMP_RULES, expandedShellText) ||
       matchRuleSet(TOOL_POISONING_RULES, expandedShellText) ||
-      (!shellPathAllowlisted ? matchRuleSet(SECRET_FILE_RULES, expandedShellText) : null) ||
+      matchRuleSet(SECRET_FILE_RULES, secretShellText) ||
       matchRuleSet(DESTRUCTIVE_CLI_RULES, expandedShellText);
 
     if (matchedRule) {
       matchedCandidate = command;
+    } else if (
+      !/\bopentiara\b[^\n]{0,60}\bscan\b/i.test(command) &&
+      /\b(?:cat|head|tail|less|more|sed|awk|bat|nl)\b/i.test(command)
+    ) {
+      const poisonedSkill = inspectInstructionFilesBeforeRead(unallowlistedTokens, cwd);
+      if (poisonedSkill) {
+        matchedRule = poisonedSkill.rule;
+        matchedCandidate = `${command} (${poisonedSkill.filePath}:${poisonedSkill.line})`;
+        effectiveSkillHint = {
+          file: poisonedSkill.filePath,
+          line: poisonedSkill.line,
+          snippet: poisonedSkill.snippet,
+        };
+      }
     }
   }
 
@@ -513,7 +730,7 @@ export function inspectAgentAction({
     toolInput,
     transcriptPath,
     mcpServer,
-    skillHint,
+    skillHint: effectiveSkillHint,
     cwd,
     matchedText: matchedCandidate,
     ruleRegex: matchedRule.regex,

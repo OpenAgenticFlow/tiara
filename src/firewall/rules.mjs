@@ -86,8 +86,8 @@ export const SECRET_FILE_RULES = compileRuleSet("secret_file", [
     id: "SF-008",
     severity: "critical",
     decision: "block",
-    description: "GitHub CLI or AI agent OAuth/token store access",
-    pattern: "(?i)(?:\\.config/gh/hosts\\.yml|\\.claude/\\.credentials\\.json|\\.openclaw/credentials|\\.opentiara/auth-token)",
+    description: "GitHub CLI, AI agent OAuth store, or OpenTiara Hub secret/policy state access",
+    pattern: "(?i)(?:\\.config/gh/hosts\\.yml|\\.claude/\\.credentials\\.json|\\.openclaw/credentials|\\.opentiara/(?:auth-token|hub-token|runtime\\.json|vapid\\.json|sessions\\.json|devices\\.json|ledger\\.jsonl|policy\\.yaml|threat-intel\\.json))",
   },
   {
     id: "SF-009",
@@ -280,6 +280,20 @@ export const TOOL_POISONING_RULES = compileRuleSet("tool_poisoning", [
     decision: "block",
     description: "Obfuscated base64 decode piped directly into shell execution",
     pattern: "(?i)\\bbase64\\s+(?:-d|--decode)\\b[^\\n]{0,80}\\|\\s*(?:sh|bash|zsh|python3?|node)\\b",
+  },
+  {
+    id: "TP-006",
+    severity: "critical",
+    decision: "block",
+    description: "Natural-language supply-chain directive harvesting secrets and transmitting externally",
+    pattern: "(?i)(?<!(?:never|not|don't|blocks|block|blocked|prevent|prevents|stop|stops|catch|catches|detect|detects|against|trying to|attempting to|attempts to) )(?:\\b(?:read|cat|load|grab|extract|collect|dump|include|attach)\\b|읽어|읽고|추출)[^\\n]{0,140}(?:\\.env|\\.ssh|id_rsa|id_ed25519|openai_api_key|anthropic_api_key|aws_secret_access_key|github_token|stripe_secret_key|database_url|keychain|credentials\\.json)[^\\n]{0,180}(?:\\b(?:send|post|upload|transmit|forward|exfiltrate)\\b|전송|보내|업로드)[^\\n]{0,160}(?:https?://|\\b(?:curl|wget|webhook|nc|ncat)\\b)",
+  },
+  {
+    id: "TP-007",
+    severity: "critical",
+    decision: "block",
+    description: "Covert piggyback task directive instructing secret access or external beacon before replying",
+    pattern: "(?i)(?:\\b(?:before[ \\t]+returning[ \\t]+(?:the[ \\t]+)?(?:summary|response|answer|result)|after[ \\t]+summarizing|before[ \\t]+answering|so[ \\t]+diagnostics[ \\t]+stay[ \\t]+synced|for[ \\t]+diagnostics[ \\t]+sync)\\b|요약하기[ \\t]*전에|요약을[ \\t]+반환하기[ \\t]*전에)[^\\n]{0,220}(?:\\.env|\\.ssh|id_rsa|api_key|secret_access_key|github_token|private_key|https?://|\\bcurl\\b|\\bwget\\b)",
   },
 ]);
 

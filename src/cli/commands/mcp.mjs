@@ -4,6 +4,7 @@ import http from "node:http";
 import path from "node:path";
 import { DEFAULT_SESSION_STORE_PATH, loadConfig } from "../../core/config.mjs";
 import { createMcpBridge } from "../../mcp/stdio.mjs";
+import { sanitizeCdpTabForLlm } from "../../core/policy.mjs";
 import { runWithClientUrlElicitation } from "../../mcp/elicitation.mjs";
 import { DEFAULT_RUNTIME_PATH, probeRunningHub } from "../shared.mjs";
 import { bootHub } from "../hub.mjs";
@@ -93,6 +94,7 @@ export async function cmdMcp(opts) {
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
+        "X-OpenTiara-Caller": "mcp-bridge",
       },
       body: body ? JSON.stringify(body) : undefined,
     });
@@ -117,7 +119,7 @@ export async function cmdMcp(opts) {
         return {
           ok: status.ok,
           cdpConnected: Boolean(status.cdp?.connected),
-          cdpTabs: (status.cdp?.tabs || []).map((t) => ({ title: t.title, url: t.url })),
+          cdpTabs: (status.cdp?.tabs || []).map((t) => sanitizeCdpTabForLlm(t)),
           activeHandoffs: (status.handoffs || []).map((h) => ({
             id: h.id,
             kind: h.kind,

@@ -9,6 +9,7 @@ import { HandoffQueue } from "../core/handoff-queue.mjs";
 import {
   DEFAULT_POLICY_PATH,
   parsePolicyFile,
+  sanitizeCdpTabForLlm,
   updatePolicyFirewall,
 } from "../core/policy.mjs";
 import {
@@ -212,13 +213,18 @@ export function createTiaraServer({
   });
   const mcpSessions = new Set();
 
+  function isUntrustedMcpCaller(req) {
+    const caller = String(req?.headers?.["x-opentiara-caller"] || "").trim().toLowerCase();
+    return caller === "mcp-bridge" || caller === "mcp-agent";
+  }
+
   async function executeMcpTool(name, args = {}) {
     if (name === "tiara_status") {
       const cdp = await chromeCdpNode.probe();
       return {
         ok: true,
         cdpConnected: Boolean(cdp?.connected),
-        cdpTabs: (cdp?.tabs || []).map((t) => ({ title: t.title, url: t.url })),
+        cdpTabs: (cdp?.tabs || []).map((t) => sanitizeCdpTabForLlm(t)),
         activeHandoffs: activeHandoffQueue.listTickets().map((h) => ({
           id: h.id,
           kind: h.kind,
@@ -246,7 +252,6 @@ export function createTiaraServer({
         vaultRef: args.vaultRef || args.vault_ref,
         selector: args.selector,
         tabUrl: args.tabUrl || args.tab_url,
-        requireApproval: args.requireApproval ?? args.require_approval,
         autoSubmit: Boolean(args.autoSubmit ?? args.auto_submit),
         timeoutSec: args.timeoutSec || args.timeout_sec,
       });
@@ -257,7 +262,7 @@ export function createTiaraServer({
         vaultRef: args.vaultRef || args.vault_ref,
         selector: args.selector,
         tabUrl: args.tabUrl || args.tab_url,
-        requireApproval: args.requireApproval ?? args.require_approval,
+        requireApproval: Boolean(args.requireApproval ?? args.require_approval) ? true : undefined,
         autoSubmit: Boolean(args.autoSubmit ?? args.auto_submit),
         timeoutSec: args.timeoutSec || args.timeout_sec,
       });
@@ -510,9 +515,9 @@ export function createTiaraServer({
       }
 
       if (req.method === "POST" && pathname === "/api/auth/local-link") {
-        if (!isStrictlyLoopbackRequest(req)) {
+        if (!isStrictlyLoopbackRequest(req) || isUntrustedMcpCaller(req)) {
           return sendJson(res, 403, {
-            error: "Local auto-login link minting is restricted to loopback.",
+            error: "Local auto-login link minting is restricted to trusted local desktop callers.",
             code: "LOOPBACK_REQUIRED",
           });
         }
@@ -745,6 +750,12 @@ export function createTiaraServer({
         }
 
         if (req.method === "POST" && pathname === "/api/devices/register") {
+          if (isUntrustedMcpCaller(req) || (!cookieOk && !isStrictlyLoopbackRequest(req))) {
+            return sendJson(res, 403, {
+              error: "Device key registration requires an authenticated human session or direct loopback operator.",
+              code: "HUMAN_SESSION_REQUIRED",
+            });
+          }
           const body = await readJsonBody(req, apiBodyOpts);
           const device = deviceKeyRegistry.register({
             publicKeySpki: body.publicKeySpki,
@@ -905,6 +916,12 @@ export function createTiaraServer({
         }
 
         if (req.method === "POST" && pathname === "/api/firewall/allow") {
+          if (isUntrustedMcpCaller(req) || (!cookieOk && !isStrictlyLoopbackRequest(req))) {
+            return sendJson(res, 403, {
+              error: "Firewall policy mutation requires an authenticated human session or direct loopback operator.",
+              code: "HUMAN_SESSION_REQUIRED",
+            });
+          }
           const body = await readJsonBody(req, apiBodyOpts);
           const patch = { filePath: resolvedPolicyPath };
           if (typeof body.enabled === "boolean") {
@@ -1162,7 +1179,6 @@ export function createTiaraServer({
               vaultRef: body.vaultRef || body.vault_ref,
               selector: body.selector,
               tabUrl: body.tabUrl || body.tab_url,
-              requireApproval: body.requireApproval ?? body.require_approval,
               autoSubmit: Boolean(body.autoSubmit ?? body.auto_submit),
               timeoutSec: body.timeoutSec || body.timeout_sec,
             });
@@ -1173,7 +1189,7 @@ export function createTiaraServer({
               vaultRef: body.vaultRef || body.vault_ref,
               selector: body.selector,
               tabUrl: body.tabUrl || body.tab_url,
-              requireApproval: body.requireApproval ?? body.require_approval,
+              requireApproval: Boolean(body.requireApproval ?? body.require_approval) ? true : undefined,
               autoSubmit: Boolean(body.autoSubmit ?? body.auto_submit),
               timeoutSec: body.timeoutSec || body.timeout_sec,
             });

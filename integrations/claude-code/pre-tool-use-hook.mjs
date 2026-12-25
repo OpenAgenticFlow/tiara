@@ -21,8 +21,9 @@ import {
   reportFirewallEventToHub,
   resolveHubConfig,
 } from "../../src/firewall/hook-runtime.mjs";
-import { inspectAgentAction, formatFirewallAlertBanner } from "../../src/firewall/index.mjs";
+import { extractToolFields, inspectAgentAction, formatFirewallAlertBanner } from "../../src/firewall/index.mjs";
 import { appendPrivacyEvents, observePreTool } from "../../src/firewall/privacy.mjs";
+import { evaluateAdaptiveSessionGuard, recordSessionBlock } from "../../src/firewall/session-intel.mjs";
 
 /**
  * Inspects a Claude Code `PreToolUse` event payload.
@@ -35,7 +36,7 @@ export function inspectClaudeToolCall(event, { policy = null } = {}) {
   const transcriptPath = String(event?.transcript_path || event?.transcriptPath || "");
   const cwd = String(event?.cwd || process.cwd());
 
-  const fw = inspectAgentAction({
+  let fw = inspectAgentAction({
     agent: "claude-code",
     toolName,
     toolInput: input,
@@ -43,6 +44,40 @@ export function inspectClaudeToolCall(event, { policy = null } = {}) {
     transcriptPath,
     policy,
   });
+
+  if (fw.decision === "allow" && !fw.auditMatched) {
+    try {
+      const fields = extractToolFields(input);
+      const adaptive = evaluateAdaptiveSessionGuard({
+        agent: "claude-code",
+        transcriptPath,
+        cwd,
+        toolName,
+        command: fields.command,
+        filePaths: fields.filePaths,
+        urls: fields.urls,
+        policy,
+      });
+      if (adaptive) {
+        fw = { ...adaptive, latencyMs: fw.latencyMs };
+      }
+    } catch {
+      // adaptive intel must never break the hook
+    }
+  } else if (fw.decision === "block") {
+    try {
+      recordSessionBlock({
+        agent: "claude-code",
+        transcriptPath,
+        cwd,
+        toolName,
+        firewallResult: fw,
+        policy,
+      });
+    } catch {
+      // adaptive intel must never break the hook
+    }
+  }
 
   // Phase 1 Privacy Receipt: observe personal data in the tool call (never blocks).
   try {

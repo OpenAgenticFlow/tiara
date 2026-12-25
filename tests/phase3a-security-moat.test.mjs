@@ -10,6 +10,7 @@ import { OpenTiaraClient } from "../src/client/index.mjs";
 import { AuditLog, verifyAuditChain } from "../src/core/audit-log.mjs";
 import { HandoffQueue } from "../src/core/handoff-queue.mjs";
 import { TiaraOrchestrator } from "../src/core/orchestrator.mjs";
+import { parsePolicyObject } from "../src/core/policy.mjs";
 import { decodeBase32, generateTotp, parseOtpAuthUri, resolveTotpCode } from "../src/crypto/totp.mjs";
 import { ChromeCdpNode, SimulatorNode } from "../src/nodes/index.mjs";
 import { createTiaraServer } from "../src/tunnel/server.mjs";
@@ -64,6 +65,11 @@ test("Blind TOTP injects with 0 bytes to LLM (both 0s auto-inject and PAUSED_FOR
     simulatorNode,
     chromeCdpNode,
     auditLog,
+    policy: parsePolicyObject({
+      vault_bindings: {
+        "keychain:github-totp": ["https://github.com"],
+      },
+    }),
     frameIntervalMs: 0,
     secretResolver: async () => ({ ok: true, secret: totpSecretB32, provider: "test-keychain" }),
   });

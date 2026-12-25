@@ -9,6 +9,7 @@ import {
   verifyExecutionBinding,
 } from "./binding.mjs";
 import {
+  assertOriginNotBlocked,
   extractNumericAmount,
   evaluateApprovalPolicy,
   evaluateVaultBinding,
@@ -208,6 +209,20 @@ export class HandoffQueue extends EventTarget {
         statusCode: 400,
       });
     }
+    try {
+      assertOriginNotBlocked(this.#policy, normalizedOrigin, "Blind OTP request");
+    } catch (err) {
+      this.#auditLog.record({
+        event: "policy_denied",
+        agent: String(agent || "mcp-agent"),
+        origin: normalizedOrigin,
+        action: "blind_otp",
+        status: "DENIED",
+        note: err?.message || "Origin blocked by policy",
+        meta: { code: err?.code || "POLICY_DENIED" },
+      });
+      throw err;
+    }
 
     const ttlMs = Math.max(5, Math.min(600, Number(timeoutSec) || 120)) * 1000;
     const tab = await this.#resolveTab(tabUrl || normalizedOrigin);
@@ -390,6 +405,7 @@ export class HandoffQueue extends EventTarget {
     }
 
     try {
+      assertOriginNotBlocked(this.#policy, normalizedOrigin, "Blind Fill request");
       evaluateVaultBinding(this.#policy, {
         vaultRef: vaultRef.trim(),
         origin: normalizedOrigin,
@@ -710,6 +726,7 @@ export class HandoffQueue extends EventTarget {
 
     let vaultBinding;
     try {
+      assertOriginNotBlocked(this.#policy, normalizedOrigin, "Blind TOTP request");
       vaultBinding = evaluateVaultBinding(this.#policy, {
         vaultRef: vaultRef.trim(),
         origin: normalizedOrigin,
@@ -730,8 +747,10 @@ export class HandoffQueue extends EventTarget {
     const ttlMs = Math.max(5, Math.min(300, Number(timeoutSec) || 60)) * 1000;
     const tab = await this.#resolveTab(tabUrl || normalizedOrigin);
     const ticketId = crypto.randomUUID();
+    // Unbound (vault_ref, origin) pairs ALWAYS require PAUSED_FOR_HUMAN approval (`OT-SEC-2026-017`).
     const needsApproval =
-      requireApproval !== undefined ? Boolean(requireApproval) : !vaultBinding.explicitlyBound;
+      !vaultBinding.explicitlyBound ||
+      (requireApproval !== undefined ? Boolean(requireApproval) : false);
 
     let resolveWait;
     const waitPromise = new Promise((resolve) => {

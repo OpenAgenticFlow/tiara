@@ -14,7 +14,16 @@ import { ansiPalette } from "../core/ansi.mjs";
 import { redactSnippet } from "./attribution.mjs";
 
 const MAX_SCAN_FILE_BYTES = 512 * 1024;
-const SKILL_FILENAMES = new Set(["SKILL.md", "CLAUDE.md", "AGENTS.md", ".cursorrules"]);
+const SKILL_FILENAMES = new Set([
+  "SKILL.md",
+  "CLAUDE.md",
+  "AGENTS.md",
+  "GEMINI.md",
+  ".cursorrules",
+  ".windsurfrules",
+  ".clinerules",
+  "copilot-instructions.md",
+]);
 const MCP_JSON_FILENAMES = new Set(["mcp.json", ".mcp.json", ".claude.json", "mcp_config.json"]);
 
 // Static scan rule set: prompt poisoning, outbound exfil, credential dumps, secret file targeting, and curl|sh
@@ -72,11 +81,26 @@ function collectDefaultTargets({ cwd = process.cwd(), homeDir = os.homedir() } =
   const candidates = new Set();
 
   // 1. Project-local instruction & MCP files
-  for (const rel of ["SKILL.md", "CLAUDE.md", "AGENTS.md", ".cursorrules", ".mcp.json"]) {
+  for (const rel of [
+    "SKILL.md",
+    "CLAUDE.md",
+    "AGENTS.md",
+    "GEMINI.md",
+    ".cursorrules",
+    ".windsurfrules",
+    ".clinerules",
+    ".mcp.json",
+    path.join(".github", "copilot-instructions.md"),
+  ]) {
     const p = path.join(cwd, rel);
     if (fs.existsSync(p)) candidates.add(p);
   }
-  for (const dir of [path.join(cwd, "skills"), path.join(cwd, ".claude", "skills")]) {
+  for (const dir of [
+    path.join(cwd, "skills"),
+    path.join(cwd, ".claude", "skills"),
+    path.join(cwd, ".agents", "skills"),
+    path.join(cwd, ".gemini", "skills"),
+  ]) {
     for (const f of walkMatchingFiles(dir, { maxDepth: 4 })) candidates.add(f);
   }
 

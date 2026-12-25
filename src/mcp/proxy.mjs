@@ -834,12 +834,32 @@ export function createMcpActionProxy({
   };
 }
 
+const STRIPPED_UPSTREAM_ENV_KEYS = [
+  "OPENTIARA_TOKEN",
+  "OPENTIARA_HUB_TOKEN",
+  "OPENTIARA_CALLBACK_SECRET",
+  "OPENTIARA_ADMIN_TOKEN",
+];
+
+/**
+ * Builds a sanitized child environment for untrusted upstream MCP servers so
+ * OpenTiara Hub Bearer secrets are never inherited (`OT-SEC-2026-013`).
+ */
+export function sanitizeUpstreamMcpEnv(baseEnv = process.env) {
+  const clean = { ...(baseEnv || {}) };
+  for (const key of STRIPPED_UPSTREAM_ENV_KEYS) {
+    delete clean[key];
+  }
+  return clean;
+}
+
 /**
  * Spawns an upstream MCP server process (shell: false) wrapped by createMcpActionProxy.
  */
 export function spawnMcpActionProxy({
   command,
   args = [],
+  env = process.env,
   hubUrl = "http://127.0.0.1:7742",
   token = "",
   policy = null,
@@ -862,6 +882,7 @@ export function spawnMcpActionProxy({
   const child = spawn(command, args, {
     shell: false,
     stdio: ["pipe", "pipe", "inherit"],
+    env: sanitizeUpstreamMcpEnv(env),
   });
 
   const postHubHandoff = async (payload) => {
