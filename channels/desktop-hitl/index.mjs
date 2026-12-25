@@ -38,6 +38,7 @@ function riskBadgeLabel(rawRisk) {
 
 /**
  * Shared human-readable content formatter for `PAUSED_FOR_HUMAN` approval prompts.
+ * Uses a single severity badge at the top and clean typography (no duplicate emojis).
  */
 export function formatApprovalDialogContent(ticket) {
   const agent = String(ticket?.agent || "AI Agent").slice(0, 60);
@@ -45,34 +46,35 @@ export function formatApprovalDialogContent(ticket) {
   const riskBadge = riskBadgeLabel(ticket?.riskLevel || "high");
   const summary = String(ticket?.summary || "An AI agent requested human approval.").slice(0, 320);
   const originLine = ticket?.origin
-    ? `\n🌐  Target:  ${String(ticket.origin).slice(0, 120)}`
+    ? `\nTarget:  ${String(ticket.origin).slice(0, 120)}`
     : "";
 
   const body = sanitizeDialogText(
     [
-      `⏸️  PAUSED BEFORE EXECUTION  ·  Risk: ${riskBadge}`,
+      `${riskBadge} RISK  ·  Paused Before Execution`,
       "──────────────────────────────",
-      `🤖  Agent:   ${agent}`,
-      `⚡  Action:  ${action}${originLine}`,
+      `Agent:   ${agent}`,
+      `Action:  ${action}${originLine}`,
       "",
-      "📋  What the AI Wants to Do",
+      "What the AI Wants to Do:",
       summary,
       "",
       "──────────────────────────────",
-      "✅  Approve Once — Run this single action",
-      "🛑  Block — Cancel immediately (Safe Default)",
-      "🖥️  Open Console — Inspect full details",
+      "• Approve Once — Run this single action",
+      "• Block — Cancel immediately (Safe Default)",
+      "• Open Console — Inspect full details",
     ].join("\n"),
     900,
   );
   return {
-    title: "👑 OpenTiara — Action Approval Required",
+    title: "OpenTiara — Action Approval Required",
     body,
   };
 }
 
 /**
  * Shared human-readable content formatter for `FIREWALL_BLOCKED` alerts.
+ * Uses a single severity badge at the top and clean typography (no duplicate emojis).
  */
 export function formatFirewallDialogContent(alert, { includeAllowButton = true } = {}) {
   const ruleId = String(alert?.ruleId || alert?.action || "FW").slice(0, 24);
@@ -85,28 +87,28 @@ export function formatFirewallDialogContent(alert, { includeAllowButton = true }
   const reason = String(alert?.reason || alert?.summary || "Blocked by OpenTiara firewall policy.").slice(0, 220);
 
   const lines = [
-    `🚫  BLOCKED${latency}  ·  ${sevBadge} [${ruleId}]`,
+    `${sevBadge} [${ruleId}]  ·  Blocked${latency}`,
     "──────────────────────────────",
-    `🤖  Agent:   ${agent}`,
-    `📍  Source:  ${source}`,
+    `Agent:   ${agent}`,
+    `Source:  ${source}`,
   ];
-  if (target) lines.push(`🎯  Target:  ${target}`);
-  lines.push("", "💡  Why Blocked", reason, "", "──────────────────────────────");
+  if (target) lines.push(`Target:  ${target}`);
+  lines.push("", "Why Blocked:", reason, "", "──────────────────────────────");
   if (includeAllowButton) {
     lines.push(
-      "🛡️  Keep Blocked — Stay protected (Default)",
-      "🔓  Always Allow — Trust in policy.yaml",
-      "🖥️  Open Console — View full forensic trace",
+      "• Keep Blocked — Stay protected (Default)",
+      "• Always Allow — Trust in policy.yaml",
+      "• Open Console — View full forensic trace",
     );
   } else {
     lines.push(
-      "🛡️  Keep Blocked — Stay protected",
-      "🖥️  Console: npx -y opentiara open",
+      "• Keep Blocked — Stay protected",
+      "• Console: npx -y opentiara open",
     );
   }
 
   return {
-    title: "🛡️ OpenTiara — Threat Blocked",
+    title: "OpenTiara — Threat Blocked",
     body: sanitizeDialogText(lines.join("\n"), 900),
   };
 }
