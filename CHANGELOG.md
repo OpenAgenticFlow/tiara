@@ -2,9 +2,11 @@
 
 All notable changes to **OpenTiara** are documented in this file.
 
-## [Unreleased] — 5-Crate Pure-Rust Security Core & Systems Hardening
+## [v1.0.1] — 2026-12-26 — OpenAgenticFlow/tiara, 5-Crate Pure-Rust Core & Pipeline Hardening
 
 ### Added
+- **GitHub Org & Repo Migration (`OpenAgenticFlow/tiara`, PR `#196`)**: Migrated all repository URLs, Homebrew tap (`OpenAgenticFlow/tap`), MCP Registry namespace (`io.github.OpenAgenticFlow/tiara`), Claude plugin marketplace, SIEM CEF vendor, and added the `tiara` CLI binary alias alongside `opentiara`.
+- **Release Pipeline Hardening**: Fixed 5-crate workspace `cargo publish -p` / `cargo package --list -p` targeting, added `Cache-Control: no-cache` + packument fallback for npm→MCP Registry propagation, and removed silent OIDC skip traps on npm/PyPI/crates.io.
 - **5-Crate Pure-Rust Security Workspace (`tiara-rs/`, PRs `#192`, `#193`)**: `tiara-guard` (97 LOC `< 100 LOC` invariant), `tiara-firewall` (`O(n)` automaton, 6 rule sets, `DLP-001`–`012`, `PII-001`–`008`, `SI-001`–`003`, 9-agent `<2ms` hook, scanner, scorecard), `tiara-mcp-proxy` (TOFU `mcp-lock.json` + bounded 1 MiB fail-closed stdio proxy), `tiara-sandbox` (Seatbelt/Bubblewrap Safe YOLO + `zeroize` RAM `CloakVault`), and `tiara-rs` CLI (`hook`, `scan`, `score`, `lock`, `proxy`, `yolo`, `cloak`, `gauntlet`, `serve`, `mcp`).
 - **Pure-Rust RFC 6238 TOTP & Full 8-Tool HHP v1.0 Parity (`tiara-rs/src/totp.rs`, `tiara-rs/src/mcp.rs`)**: Zero-dep `zeroize`-backed SHA1/SHA256/SHA512 TOTP + `tiara_request_blind_totp`, `tiara_verify_execution`, `tiara_record_outcome`, plus cross-language Python SDK + Node SDK E2E tests against live `tiara-rs serve`.
 - **Dual-Runtime `opentiara gauntlet` & Native Rust Discovery (`src/core/native-rust.mjs`)**: Automatic `tiara-rs` resolution in `doctor` and `audit security` / `gauntlet`, with zero-dep Node.js fallback (`OPENTIARA_NO_RUST=1`).

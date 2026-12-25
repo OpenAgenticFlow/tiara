@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.9.0) for dry-run dispatch"
+        description: "Release tag (e.g. v1.0.1) for dry-run dispatch"
         required: false
-        default: "v0.9.0"
+        default: "v1.0.1"
 
 permissions:
   contents: write
@@ -192,18 +192,7 @@ jobs:
             npm publish --provenance --access public
             rm -f "$HOME/.npmrc"
           else
-            set +e
-            OUT="$(npm publish --provenance --access public 2>&1)"
-            STATUS=$?
-            set -e
-            echo "$OUT"
-            if [ "$STATUS" -ne 0 ]; then
-              if echo "$OUT" | grep -qiE "E401|E403|E404|ENEEDAUTH|Trusted Publisher"; then
-                echo "npm OIDC Trusted Publishing not configured yet (and NPM_TOKEN unset); skipping npm publish."
-                exit 0
-              fi
-              exit "$STATUS"
-            fi
+            npm publish --provenance --access public
           fi
 
   publish-mcp:
@@ -233,28 +222,48 @@ jobs:
           const srv = JSON.parse(readFileSync("server.json", "utf8"));
           const npmBase = "https://registry.npmjs.org";
           const outFile = process.env.GITHUB_OUTPUT;
+          const headers = { "Cache-Control": "no-cache", "Pragma": "no-cache" };
+
+          await sleep(20_000);
+
           for (const entry of srv.packages || []) {
             if (entry.registryType !== "npm") continue;
-            const url = `${npmBase}/${encodeURIComponent(entry.identifier)}/${encodeURIComponent(entry.version)}`;
             let ready = false;
-            for (let attempt = 1; attempt <= 24; attempt += 1) {
-              const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+            for (let attempt = 1; attempt <= 30; attempt += 1) {
+              const bust = Date.now();
+              const verUrl = `${npmBase}/${encodeURIComponent(entry.identifier)}/${encodeURIComponent(entry.version)}?_t=${bust}`;
+              const res = await fetch(verUrl, { headers, signal: AbortSignal.timeout(10_000) });
               if (res.ok) {
                 const meta = await res.json();
                 if (meta.mcpName === srv.name) {
-                  console.log(`Verified ${entry.identifier}@${entry.version} on npm.`);
+                  console.log(`Verified ${entry.identifier}@${entry.version} on npm (mcpName=${meta.mcpName}).`);
                   ready = true;
                   break;
                 }
+                console.log(`[attempt ${attempt}/30] ${verUrl} returned mcpName="${meta.mcpName}" (expected "${srv.name}").`);
               } else {
+                console.log(`[attempt ${attempt}/30] ${verUrl} returned HTTP ${res.status}; checking packument...`);
                 await res.body?.cancel();
+                const rootUrl = `${npmBase}/${encodeURIComponent(entry.identifier)}?_t=${bust}`;
+                const rootRes = await fetch(rootUrl, { headers, signal: AbortSignal.timeout(10_000) });
+                if (rootRes.ok) {
+                  const doc = await rootRes.json();
+                  const verMeta = doc.versions?.[entry.version];
+                  if (verMeta?.mcpName === srv.name) {
+                    console.log(`Verified ${entry.identifier}@${entry.version} via packument (mcpName=${verMeta.mcpName}).`);
+                    ready = true;
+                    break;
+                  }
+                } else {
+                  await rootRes.body?.cancel();
+                }
               }
-              if (attempt < 24) await sleep(15_000);
+              if (attempt < 30) await sleep(15_000);
             }
             if (!ready) {
-              console.log(`npm ${entry.identifier}@${entry.version} not live yet; skipping MCP Registry publish.`);
+              console.error(`npm ${entry.identifier}@${entry.version} with mcpName="${srv.name}" not live after 30 attempts.`);
               if (outFile) appendFileSync(outFile, "ready=false\n");
-              process.exit(0);
+              process.exit(1);
             }
           }
           if (outFile) appendFileSync(outFile, "ready=true\n");
@@ -306,13 +315,8 @@ jobs:
 
       - name: Verify package file lists across all 5 crates
         run: |
-          for m in \
-            tiara-rs/crates/tiara-guard/Cargo.toml \
-            tiara-rs/crates/tiara-firewall/Cargo.toml \
-            tiara-rs/crates/tiara-mcp-proxy/Cargo.toml \
-            tiara-rs/crates/tiara-sandbox/Cargo.toml \
-            tiara-rs/Cargo.toml; do
-            cargo package --list --manifest-path "$m"
+          for pkg in tiara-guard tiara-firewall tiara-mcp-proxy tiara-sandbox tiara-rs; do
+            cargo package --list --manifest-path tiara-rs/Cargo.toml -p "$pkg"
           done
 
       - name: Publish 5 crates in topological DAG order when CARGO_REGISTRY_TOKEN is configured
@@ -321,8 +325,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
-            echo "CARGO_REGISTRY_TOKEN secret not set; skipping crates.io publish."
-            exit 0
+            echo "::error::CARGO_REGISTRY_TOKEN secret not set."
+            exit 1
           fi
           publish_one() {
             local name="$1"
@@ -336,7 +340,7 @@ jobs:
               echo "${name}@${ver} is already published on crates.io; skipping."
               return 0
             fi
-            cargo publish --manifest-path "$manifest"
+            cargo publish --manifest-path tiara-rs/Cargo.toml -p "${name}"
             if [ "$wait_after" -gt 0 ]; then
               sleep "$wait_after"
             fi
@@ -387,7 +391,6 @@ jobs:
 
       - name: Publish to PyPI via OIDC Trusted Publishing (zero-secret)
         if: steps.check-token.outputs.has_token != 'true'
-        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist

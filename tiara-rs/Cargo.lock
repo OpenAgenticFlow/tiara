@@ -523,7 +523,7 @@ dependencies = [
 
 [[package]]
 name = "tiara-firewall"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "regex",
  "serde",
@@ -534,11 +534,11 @@ dependencies = [
 
 [[package]]
 name = "tiara-guard"
-version = "1.0.0"
+version = "1.0.1"
 
 [[package]]
 name = "tiara-mcp-proxy"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -548,7 +548,7 @@ dependencies = [
 
 [[package]]
 name = "tiara-rs"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "aes-gcm",
  "base64",
@@ -567,7 +567,7 @@ dependencies = [
 
 [[package]]
 name = "tiara-sandbox"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "serde",
  "serde_json",
