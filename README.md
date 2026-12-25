@@ -24,6 +24,8 @@
   <a href="https://pypi.org/project/opentiara/"><img src="https://img.shields.io/pypi/dm/opentiara?style=flat-square&amp;label=pypi%20downloads" alt="PyPI downloads"></a>
   <a href="https://crates.io/crates/tiara-guard"><img src="https://img.shields.io/crates/d/tiara-guard?style=flat-square&amp;label=crates.io%20downloads" alt="crates.io downloads"></a>
   <a href="https://github.com/openkeep/opentiara/releases"><img src="https://img.shields.io/github/downloads/openkeep/opentiara/total?style=flat-square&amp;label=release%20downloads" alt="GitHub release downloads"></a>
+<img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/openkeep/opentiara/traffic-badges/views.json&amp;style=flat-square" alt="views">
+<img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/openkeep/opentiara/traffic-badges/clones.json&amp;style=flat-square" alt="clones">
 </p>
 
 <p align="center">
