@@ -21,6 +21,7 @@ import { cmdPolicy } from "./cli/commands/policy.mjs";
 import { cmdConnect, cmdService } from "./cli/commands/connect.mjs";
 import { cmdOpen, cmdMenubar } from "./cli/commands/open.mjs";
 import { cmdWatch, cmdDemo } from "./cli/commands/demo.mjs";
+import { cmdLock } from "./cli/commands/lock.mjs";
 import { cmdValidate, cmdCdpTabs, cmdHarness, cmdCompletion, cmdProxy } from "./cli/commands/utility.mjs";
 import { cmdStart } from "./cli/hub.mjs";
 import { runUniversalHookCli } from "./firewall/universal-hook.mjs";
@@ -66,6 +67,8 @@ async function main() {
     cmdAllow(args);
   } else if (command === "scan") {
     cmdScan(args);
+  } else if (command === "lock") {
+    cmdLock(args);
   } else if (command === "open") {
     await cmdOpen(args);
   } else if (command === "menubar") {

@@ -93,6 +93,14 @@ export async function cmdSetup(opts) {
       high: scanReport.summary.high,
       info: scanReport.summary.info,
       totalFindings: scanReport.summary.total,
+      findings: scanReport.findings.slice(0, 50).map((f) => ({
+        file: f.file,
+        line: f.line,
+        ruleId: f.ruleId,
+        category: f.category,
+        severity: f.severity,
+        reason: f.reason,
+      })),
     };
     log(
       `  ✓ Scanned ${scanReport.filesScanned} file(s): ${scanReport.summary.critical} critical, ${scanReport.summary.high} high, ${scanReport.summary.info} info finding(s).`,

@@ -135,27 +135,30 @@ export async function cmdDoctor(opts) {
     deviceStoreExists: fs.existsSync(DEFAULT_DEVICE_STORE_PATH),
   };
 
+  const desktopOnly = Boolean(opts["desktop-only"]);
   const recommendations = [];
-  if (!cdpProbe.connected) {
-    if (activePort && !probeWs) {
+  if (!desktopOnly) {
+    if (!cdpProbe.connected) {
+      if (activePort && !probeWs) {
+        recommendations.push(
+          `[Optional: Browser Vault] Chrome native remote debugging occupies 127.0.0.1:${activePort.port} — \`--launch-chrome\` will automatically pick an open loopback port (e.g. 9333) to avoid conflicts and repeated Allow popups.`,
+        );
+      } else {
+        recommendations.push(
+          "[Optional: Browser Vault] Chrome CDP not detected — run `npx -y opentiara harness --launch-chrome` or install the MV3 extension (`npx -y opentiara extension install`).",
+        );
+      }
+    }
+    if (!hasCloudflared && !hasTailscale) {
       recommendations.push(
-        `Chrome native remote debugging occupies 127.0.0.1:${activePort.port} — \`--launch-chrome\` will automatically pick an open loopback port (e.g. 9333) to avoid conflicts and repeated Allow popups.`,
-      );
-    } else {
-      recommendations.push(
-        "Chrome CDP not detected — run `npx -y opentiara harness --launch-chrome` or `npx -y opentiara start --launch-chrome` (no need to restart your main Chrome).",
+        "[Optional: Mobile Pairing] Install `tailscale` (permanent HTTPS) or `cloudflared` only if you want phone browser approvals over 5G.",
       );
     }
-  }
-  if (!hasCloudflared && !hasTailscale) {
-    recommendations.push(
-      "Install `tailscale` (permanent HTTPS) or `cloudflared` to pair your phone browser PWA over 5G with zero open ports.",
-    );
-  }
-  if (activePublicUrl && /trycloudflare\.com/i.test(activePublicUrl)) {
-    recommendations.push(
-      "Running Hub uses an ephemeral trycloudflare.com trial URL (rotates on restart, breaking iOS PWA Push). Switch to `--tunnel tailscale` or `--tunnel cloudflare-named` for permanent pairing.",
-    );
+    if (activePublicUrl && /trycloudflare\.com/i.test(activePublicUrl)) {
+      recommendations.push(
+        "[Optional: Mobile Pairing] Running Hub uses an ephemeral trycloudflare.com URL (rotates on restart, breaking iOS PWA Push). Switch to `--tunnel tailscale` or `--tunnel cloudflare-named` for permanent pairing.",
+      );
+    }
   }
   if (!serviceStatus.installed && serviceStatus.supported) {
     recommendations.push(

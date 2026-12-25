@@ -37,6 +37,8 @@ struct FirewallSummary: Sendable {
     let mode: String
     let blockCount: Int
     let allowlistCount: Int
+    let privacyPiiEvents24h: Int
+    let privacyMemoryWrites24h: Int
     let recentEvents: [FirewallBlockEvent]
 }
 
@@ -111,6 +113,8 @@ func parseStatusPayload(_ data: Data, hostLabel: String) -> HubSnapshot? {
     var mode = "smart"
     var blockCount = 0
     var allowlistCount = 0
+    var privacyPiiEvents24h = 0
+    var privacyMemoryWrites24h = 0
     var recentEvents: [FirewallBlockEvent] = []
 
     if let fw = obj["firewall"] as? [String: Any] {
@@ -120,6 +124,12 @@ func parseStatusPayload(_ data: Data, hostLabel: String) -> HubSnapshot? {
         else if let b = fw["blockCount"] as? NSNumber { blockCount = b.intValue }
         if let a = fw["allowlistCount"] as? Int { allowlistCount = a }
         else if let a = fw["allowlistCount"] as? NSNumber { allowlistCount = a.intValue }
+        if let p = fw["privacy"] as? [String: Any] {
+            if let pe = p["piiEvents24h"] as? Int { privacyPiiEvents24h = pe }
+            else if let pe = p["piiEvents24h"] as? NSNumber { privacyPiiEvents24h = pe.intValue }
+            if let mw = p["sensitiveMemoryWrites24h"] as? Int { privacyMemoryWrites24h = mw }
+            else if let mw = p["sensitiveMemoryWrites24h"] as? NSNumber { privacyMemoryWrites24h = mw.intValue }
+        }
 
         if let rawEvents = fw["recentEvents"] as? [[String: Any]] {
             for ev in rawEvents.prefix(8) {
@@ -168,6 +178,8 @@ func parseStatusPayload(_ data: Data, hostLabel: String) -> HubSnapshot? {
             mode: mode,
             blockCount: blockCount,
             allowlistCount: allowlistCount,
+            privacyPiiEvents24h: privacyPiiEvents24h,
+            privacyMemoryWrites24h: privacyMemoryWrites24h,
             recentEvents: recentEvents
         ),
         pendingTickets: pending
@@ -297,6 +309,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             mode: "smart",
             blockCount: 0,
             allowlistCount: 0,
+            privacyPiiEvents24h: 0,
+            privacyMemoryWrites24h: 0,
             recentEvents: []
         ),
         pendingTickets: []
@@ -476,7 +490,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 nextSnapshot = HubSnapshot(
                     online: false,
                     hostLabel: hostLabel,
-                    firewall: FirewallSummary(enabled: true, mode: "smart", blockCount: 0, allowlistCount: 0, recentEvents: []),
+                    firewall: FirewallSummary(enabled: true, mode: "smart", blockCount: 0, allowlistCount: 0, privacyPiiEvents24h: 0, privacyMemoryWrites24h: 0, recentEvents: []),
                     pendingTickets: []
                 )
             }
@@ -816,6 +830,12 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             fwItem.target = self
             fwItem.image = menuIcon("shield.lefthalf.filled")
             menu.addItem(fwItem)
+
+            let receiptTitle = "Privacy Receipt (\(snapshot.firewall.privacyPiiEvents24h) PII · \(snapshot.firewall.privacyMemoryWrites24h) memory)"
+            let receiptItem = NSMenuItem(title: receiptTitle, action: #selector(handleOpenConsole), keyEquivalent: "")
+            receiptItem.target = self
+            receiptItem.image = menuIcon("doc.text.magnifyingglass")
+            menu.addItem(receiptItem)
 
             let toggleTitle = snapshot.firewall.enabled ? "Pause Shield" : "Resume Shield"
             let toggleItem = NSMenuItem(title: toggleTitle, action: #selector(handleToggleShield), keyEquivalent: "")

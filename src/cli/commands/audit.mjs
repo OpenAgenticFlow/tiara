@@ -5,6 +5,7 @@ import { AUDIT_ANCHOR_PROTOCOL } from "../../core/audit-anchor.mjs";
 import { DEFAULT_AUDIT_LOG_PATH, verifyAuditAgainstAnchor, verifyAuditChain } from "../../core/audit-log.mjs";
 import {
   buildPrivacyReceipt,
+  clearPrivacyLog,
   formatPrivacyReceipt,
   parseSinceWindow,
   readPrivacyEvents,
@@ -108,6 +109,15 @@ export function readAuditEntriesForReceipt(auditPath) {
 
 export async function cmdReceipt(opts) {
   const privacyLogPath = String(opts.path || resolvePrivacyLogPath());
+  if (opts.clear) {
+    const cleared = clearPrivacyLog({ logPath: privacyLogPath });
+    if (opts.json) {
+      console.log(JSON.stringify({ ok: cleared, cleared, path: privacyLogPath }, null, 2));
+    } else {
+      console.log(cleared ? `✓ Cleared local privacy receipt log (${privacyLogPath}).` : `No privacy receipt log found at ${privacyLogPath}.`);
+    }
+    return;
+  }
   const auditPath = String(opts.audit || DEFAULT_AUDIT_LOG_PATH);
   const sinceArg = opts.all ? "all" : String(opts.since || "24h");
   const window = parseSinceWindow(sinceArg);

@@ -22,6 +22,8 @@ const CLI_SUBCOMMANDS = new Set([
   "hook",
   "allow",
   "scan",
+  "lock",
+  "receipt",
   "open",
   "menubar",
   "watch",
