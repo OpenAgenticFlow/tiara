@@ -92,14 +92,9 @@ jobs:
 
       - name: Verify crates.io package manifests for all 5 crates
         run: |
-          for m in \
-            tiara-rs/crates/tiara-guard/Cargo.toml \
-            tiara-rs/crates/tiara-firewall/Cargo.toml \
-            tiara-rs/crates/tiara-mcp-proxy/Cargo.toml \
-            tiara-rs/crates/tiara-sandbox/Cargo.toml \
-            tiara-rs/Cargo.toml; do
-            cargo package --list --manifest-path "$m" >/dev/null
-            echo "Verified package manifest: $m"
+          for pkg in tiara-guard tiara-firewall tiara-mcp-proxy tiara-sandbox tiara-rs; do
+            cargo package --list --manifest-path tiara-rs/Cargo.toml -p "$pkg" >/dev/null
+            echo "Verified package manifest: $pkg"
           done
 
       - name: Run Rust workspace tests

@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "Official OpenAgenticFlow plugin marketplace for OpenTiara — Little Snitch for Claude Code & MCP.",
-    "version": "1.0.0"
+    "version": "1.0.1"
   },
   "plugins": [
     {
       "name": "opentiara",
       "source": "./",
       "description": "Little Snitch for Claude Code — <0.1ms secret-leak firewall, SKILL.md:line tracing & 0-byte Blind Vault (MCP).",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "security"
     }
   ]
