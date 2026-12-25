@@ -648,7 +648,7 @@ export function createTiaraServer({
 
         const { response, isNotification } = await handleMcpJsonRpc(msg, {
           executeTool: executeMcpTool,
-          serverVersion: "1.0.1",
+          serverVersion: "1.0.2",
         });
 
         const extraHeaders = sessionId ? { "Mcp-Session-Id": sessionId } : {};

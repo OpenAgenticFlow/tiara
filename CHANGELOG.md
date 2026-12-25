@@ -2,6 +2,11 @@
 
 All notable changes to **OpenTiara** are documented in this file.
 
+## [v1.0.2] — 2026-12-26 — npm 12 Pack Compatibility & Full Lockstep Release
+
+### Fixed
+- **npm 12+ `npm pack --json` Compatibility (`tests/distribution.test.mjs`)**: Supports both npm <=11 array and npm 12+ package-keyed object JSON outputs, completing full lockstep OIDC publishing across npm, PyPI, crates.io (5 crates), Homebrew Tap, and Official MCP Registry (`io.github.OpenAgenticFlow/tiara`).
+
 ## [v1.0.1] — 2026-12-26 — OpenAgenticFlow/tiara, 5-Crate Pure-Rust Core & Pipeline Hardening
 
 ### Added
