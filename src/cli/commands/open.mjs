@@ -68,7 +68,7 @@ export async function cmdOpen(opts) {
   console.log(
     noOpen
       ? `OpenTiara Desktop Console 1-click auto-login URL (valid ${data.expiresInSec}s):\n  ${data.url}`
-      : `🛡  Opened OpenTiara Desktop Console in your browser (auto-signed-in, no token paste needed).`,
+      : `Opened OpenTiara Desktop Console in your browser (auto-signed-in, no token paste needed).`,
   );
 }
 
@@ -119,7 +119,7 @@ export async function cmdMenubar(opts) {
     console.log(
       result.dryRun
         ? `[dry-run] Would ${result.rebuilt ? "compile" : "reuse"} ${result.appPath}`
-        : `🛡  ${result.rebuilt ? "Compiled" : "Up-to-date"}: ${result.appPath}`,
+        : `${result.rebuilt ? "Compiled" : "Up-to-date"}: ${result.appPath}`,
     );
     return;
   }
@@ -127,10 +127,10 @@ export async function cmdMenubar(opts) {
     if (result.dryRun) {
       console.log(`[dry-run] Would launch ${result.appPath}`);
     } else if (result.alreadyRunning) {
-      console.log(`🛡  OpenTiara Menu Bar is already running (pid ${result.pid}).`);
+      console.log(`OpenTiara Menu Bar is already running (pid ${result.pid}).`);
     } else {
       console.log(
-        `🛡  OpenTiara Menu Bar launched in the top-right status bar${result.pid ? ` (pid ${result.pid})` : ""}.`,
+        `OpenTiara Menu Bar launched in the top-right status bar${result.pid ? ` (pid ${result.pid})` : ""}.`,
       );
     }
     return;
@@ -147,7 +147,7 @@ export async function cmdMenubar(opts) {
     console.log(
       result.dryRun
         ? `[dry-run] Would install LaunchAgent at ${result.launchAgentPath}`
-        : `🛡  Installed Menu Bar Login Item: ${result.launchAgentPath}${result.loaded ? " (loaded)" : ""}`,
+        : `Installed Menu Bar Login Item: ${result.launchAgentPath}${result.loaded ? " (loaded)" : ""}`,
     );
     return;
   }
