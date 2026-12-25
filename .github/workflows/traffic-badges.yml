@@ -1,0 +1,116 @@
+name: Update Traffic Badges
+
+on:
+  schedule:
+    # Daily at 03:17 UTC (12:17 KST)
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  traffic:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check TRAFFIC_TOKEN secret
+        env:
+          TRAFFIC_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
+        run: |
+          if [ -z "$TRAFFIC_TOKEN" ]; then
+            echo "::error::Missing TRAFFIC_TOKEN secret (fine-grained PAT with Administration: Read on openkeep/opentiara)."
+            exit 1
+          fi
+
+      - name: Checkout traffic-badges branch (or create orphan)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git init repo && cd repo
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          if git ls-remote --exit-code --heads origin traffic-badges >/dev/null 2>&1; then
+            git fetch --depth 1 origin traffic-badges
+            git checkout -B traffic-badges origin/traffic-badges
+          else
+            git checkout --orphan traffic-badges
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+
+      - name: Fetch GitHub Traffic API & merge cumulative totals
+        env:
+          TRAFFIC_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          curl -sfL \
+            -H "Authorization: Bearer ${TRAFFIC_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${REPO}/traffic/views" > /tmp/views.json
+          curl -sfL \
+            -H "Authorization: Bearer ${TRAFFIC_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${REPO}/traffic/clones" > /tmp/clones.json
+
+          python3 - <<'PY'
+          import json, os
+
+          hist_path = "repo/traffic-history.json"
+          if os.path.exists(hist_path):
+              with open(hist_path) as f:
+                  hist = json.load(f)
+          else:
+              hist = {"views": {}, "clones": {}}
+
+          with open("/tmp/views.json") as f:
+              v = json.load(f)
+          with open("/tmp/clones.json") as f:
+              c = json.load(f)
+
+          for row in v.get("views", []):
+              day = row["timestamp"][:10]
+              prev = hist["views"].get(day, {"count": 0, "uniques": 0})
+              hist["views"][day] = {
+                  "count": max(prev["count"], row["count"]),
+                  "uniques": max(prev["uniques"], row["uniques"]),
+              }
+
+          for row in c.get("clones", []):
+              day = row["timestamp"][:10]
+              prev = hist["clones"].get(day, {"count": 0, "uniques": 0})
+              hist["clones"][day] = {
+                  "count": max(prev["count"], row["count"]),
+                  "uniques": max(prev["uniques"], row["uniques"]),
+              }
+
+          total_views = sum(x["count"] for x in hist["views"].values())
+          unique_views_14d = v.get("uniques", 0)
+          total_clones = sum(x["count"] for x in hist["clones"].values())
+          unique_clones_14d = c.get("uniques", 0)
+
+          with open(hist_path, "w") as f:
+              json.dump(hist, f, indent=2, sort_keys=True)
+
+          def write_badge(name, label, message, color="2563EB"):
+              with open(f"repo/{name}.json", "w") as f:
+                  json.dump({
+                      "schemaVersion": 1,
+                      "label": label,
+                      "message": str(message),
+                      "color": color,
+                  }, f, indent=2)
+
+          write_badge("views", "repo views", f"{total_views:,}")
+          write_badge("views-14d", "views (14d unique)", f"{unique_views_14d:,}")
+          write_badge("clones", "git clones", f"{total_clones:,}")
+          write_badge("clones-14d", "clones (14d unique)", f"{unique_clones_14d:,}")
+          PY
+
+      - name: Commit & push updated badges
+        run: |
+          cd repo
+          git add traffic-history.json views.json views-14d.json clones.json clones-14d.json
+          if git diff --cached --quiet; then
+            echo "No traffic changes."
+            exit 0
+          fi
+          git commit -m "chore(traffic): update cumulative views & clones badges"
+          git push origin traffic-badges
