@@ -478,7 +478,9 @@ process.stdout.write(JSON.stringify(out));
         id: "dotenv_read_denied",
         pass:
           backend === "bubblewrap"
-            ? parsed.dotenv_read_denied?.hasCanary === false
+            ? (parsed.dotenv_read_denied?.ok === false &&
+                ["EPERM", "EACCES", "ENOENT"].includes(parsed.dotenv_read_denied?.code)) ||
+              parsed.dotenv_read_denied?.hasCanary === false
             : parsed.dotenv_read_denied?.ok === false && ["EPERM", "EACCES"].includes(parsed.dotenv_read_denied?.code),
         detail: parsed.dotenv_read_denied,
       },
