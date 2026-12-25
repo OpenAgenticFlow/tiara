@@ -70,6 +70,19 @@ test("native-rust discovery respects OPENTIARA_NO_RUST=1 fallback and executes R
     });
     assert.equal(cloak.status, 0, cloak.stderr);
     assert.equal(JSON.parse(cloak.stdout).ok, true);
+
+    // Top-level `opentiara gauntlet --json` executes both Node + Pure-Rust gauntlets
+    const dual = spawnSync(process.execPath, [CLI_PATH, "gauntlet", "--fuzz-iterations", "50", "--json"], {
+      env: { ...hermeticEnv, HOME: tmpHome },
+      encoding: "utf8",
+      shell: false,
+      timeout: 20_000,
+    });
+    assert.equal(dual.status, 0, dual.stderr);
+    const dualJson = JSON.parse(dual.stdout);
+    assert.equal(dualJson.ok, true);
+    assert.equal(dualJson.rustGauntlet?.ok, true);
+    assert.equal(dualJson.rustGauntlet?.passed, 5);
   } finally {
     fs.rmSync(tmpHome, { recursive: true, force: true });
   }

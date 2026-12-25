@@ -154,3 +154,21 @@ test("README 1-click Cursor and VS Code MCP install deeplinks decode cleanly and
   assert.equal(cliRes.status, 0, cliRes.stderr);
   assert.ok(cliRes.stdout.includes(`sha256 "${fakeSha}"`));
 });
+
+test("npm pack tarball includes runtime icon and README install pages while excluding tiara-rs/target", () => {
+  const res = spawnSync("npm", ["pack", "--dry-run", "--json"], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    shell: false,
+    timeout: 20_000,
+  });
+  assert.equal(res.status, 0, res.stderr);
+  const parsed = JSON.parse(res.stdout);
+  const files = new Set((parsed[0]?.files || []).map((f) => f.path));
+  assert.ok(files.has("docs/assets/opentiara-icon.png"), "tarball must include opentiara-icon.png for macOS dialogs & /icon.png");
+  assert.ok(files.has("docs/install.html"), "tarball must include docs/install.html linked by README");
+  assert.ok(files.has("docs/install/antigravity.md"), "tarball must include docs/install/*.md pages linked by README");
+  for (const p of files) {
+    assert.equal(p.startsWith("tiara-rs/target/"), false, `tarball must never ship Rust build artifacts: ${p}`);
+  }
+});

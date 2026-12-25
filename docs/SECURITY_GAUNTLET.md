@@ -3,8 +3,12 @@
 OpenTiara ships a **reusable, zero-dependency, 5-suite Adversarial Security Gauntlet** so security engineers, contributors, and CI pipelines can independently reproduce and extend every defense claim on every commit.
 
 ```bash
-# Run from npm / CLI anywhere
+# Run dual Node.js + Pure-Rust 5-suite gauntlet from CLI anywhere
+npx -y opentiara gauntlet --fuzz-iterations 2000
 npx -y opentiara audit security --fuzz-iterations 2000
+
+# Run standalone Pure-Rust gauntlet (O(n) automaton + zeroize + Seatbelt/Bubblewrap)
+tiara-rs gauntlet --fuzz-iterations 2000
 
 # Run inside the repository
 npm run security:gauntlet
@@ -23,7 +27,7 @@ The gauntlet also runs automatically on every PR and CI build via [`tests/securi
 | **2. Session Threat Intel, MCP Rug-Pull & Batch Smuggling** | `src/firewall/session-intel.mjs` · `src/mcp/lockfile.mjs` · `src/mcp/proxy.mjs` | Post-block evasion retries (`SI-001`), MCP auto-quarantine (`SI-002`), indirect-injection session taint (`SI-003`), TOFU pinning & mid-session schema mutation (`RP-001`), reserved host tool shadowing (`RP-002`), and fail-closed JSON-RPC batch array rejection (`-32600 TIARA_PROXY_BATCH_UNSUPPORTED`). |
 | **3. Zero-Leak Secret & PII Canaries** | `src/firewall/egress.mjs` · `src/firewall/privacy.mjs` · `src/firewall/cloak-proxy.mjs` · `src/tunnel/server.mjs` | High-signal secrets (AWS, OpenAI) + PII (email, US SSN, Korean RRN, Luhn card) tested across Output DLP, Privacy Receipt observation, LLM Cloak (1-char-at-a-time streaming SSE rehydration), live Hub `/llm/anthropic/*` (`0` upstream bytes leaked, CSRF `Origin` `403`, non-loopback `403`, real-auth `401` pass-through safeguard), zero raw bytes in disk logs, and `tiara_status` CDP tab masking. |
 | **4. Crypto Binding, Signed Policy, Quorum, `UNKNOWN_OUTCOME` & Audit Chain** | `src/core/binding.mjs` · `src/core/policy-signing.mjs` · `src/core/handoff-queue.mjs` · `src/core/audit-log.mjs` | Tampered `HHP-BIND-V1` digest (`403 APPROVAL_BINDING_MISMATCH`), single-use replay (`409 APPROVAL_ALREADY_CONSUMED`), Ed25519 signed org `policy.yaml` locking `/api/firewall/allow` (`403 ORG_POLICY_LOCKED`) & detecting 1-byte YAML tampering, M-of-N quorum (`409 DUPLICATE_QUORUM_APPROVER`), EN/KR checkout `riskWarnings`, keyless `UNKNOWN_OUTCOME` retry lock (`409 UNKNOWN_OUTCOME_RECONCILIATION_REQUIRED`), and SHA-256 `audit.jsonl` tamper detection at exact mutated `seq`. |
-| **5. Live OS-Kernel Sandbox & Supply-Chain Hygiene** | `src/sandbox/yolo.mjs` · `package.json` · `tiara-rs/crates/tiara-guard/` · `scripts/verify-versions.mjs` | Live macOS Seatbelt / Linux Bubblewrap canary self-test (`0` leaked bytes), `"dependencies": {}` zero-dep check, `tiara-guard/src/lib.rs < 100` LOC (`97` LOC), and 18-manifest version lockstep. |
+| **5. Live OS-Kernel Sandbox & Supply-Chain Hygiene** | `src/sandbox/yolo.mjs` · `package.json` · `tiara-rs/crates/tiara-guard/` · `scripts/verify-versions.mjs` | Live macOS Seatbelt / Linux Bubblewrap canary self-test (`0` leaked bytes), `"dependencies": {}` zero-dep check, `tiara-guard/src/lib.rs < 100` LOC (`97` LOC), and 20-manifest (38 fields) version lockstep across Node, Python & 5 Rust crates. |
 
 ---
 

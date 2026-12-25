@@ -13,8 +13,8 @@ OpenTiara keeps its Node.js core **compact and zero-dependency (`dependencies: {
 | **Track A · Secret & OTP Providers** | `providers/` | Shipped: `otp-imessage-macos`, `vault-keychain-macos`, `vault-bitwarden-cli`, `vault-1password-cli`, `vault-secret-service-linux`, `vault-wincred-windows`, `vault-router`; Next: KeePassXC, `pass` (GPG) | 50–250 LOC |
 | **Track B · Mobile Alert Channels** | `channels/` | Shipped: `channels/ntfy-push/` (UTF-8 JSON + HMAC callbacks), `channels/telegram-hitl/` (chat-locked bot + 64B HMAC `callback_data`); Next: Discord, Slack, Pushover/Gotify | 60–250 LOC |
 | **Track C · External Agent Integrations** | `integrations/` | Shipped: `Claude Code` MCP + `PreToolUse` hook, `browser-use` Python client, `Playwright MCP` guide; Next: live E2E example scripts | 40–120 LOC |
-| **Mobile Companion** | `mobile/android/` | Apache-2.0 Kotlin Companion APK (Keystore AES-256-GCM, QR pairing, `RECEIVE_SMS` + `NotificationListener`, origin-pinned Pocket Inbox WebView) | Focused module |
-| **Rust Daemon** | `tiara-rs/` | Pure-Rust `tiara-rs` daemon (`zeroize` vault, `< 100 LOC` `tiara-guard`, static musl binary, HTTP + MCP parity) | Focused crate |
+| **Desktop UX** | `desktop/`, `channels/desktop-hitl/` | macOS Menu Bar shield, native macOS/Windows/Linux Approve-Block dialogs, Local Console (`src/web/index.html`) | Focused module |
+| **5-Crate Pure-Rust Core** | `tiara-rs/` | `tiara-guard` (`< 100 LOC`), `tiara-firewall` (`O(n)` + DLP + PII + 9-agent hook), `tiara-mcp-proxy` (TOFU lock + bounded 1 MiB proxy), `tiara-sandbox` (Seatbelt/Bubblewrap + `zeroize` CloakVault), `tiara-rs` CLI & Hub | Focused crate |
 
 ---
 
@@ -29,8 +29,8 @@ OpenTiara keeps its Node.js core **compact and zero-dependency (`dependencies: {
 5. **Pass all 4 required CI checks** on an up-to-date branch:
    - `Verify Node.js & Hygiene (Node 22)`
    - `Verify Node.js & Hygiene (Node 24)`
-   - `Verify Rust Daemon (tiara-rs static build & tests)`
-   - `Verify Android Companion (Unit Tests, Lint & APKs)`
+   - `Verify Rust Daemon (tiara-rs static build & tests)` (incl. `cargo clippy -- -D warnings`, 5-crate `cargo package --list`, HHP conformance & `tiara-rs gauntlet`)
+   - `Supply-Chain Audit (Zero-Dep, cargo-deny, cargo-audit, SLSA)`
 6. **Review & Merge**: Resolve all review conversations and ensure all 4 required CI checks are green (CODEOWNER approval gates are configured in `.github/CODEOWNERS` and enforced as the maintainer team scales). Merged feature branches are deleted automatically.
 
 ---
@@ -53,27 +53,19 @@ npm run validate
 npm run harness
 ```
 
-### 2. Pure-Rust Daemon (`tiara-rs`)
+### 2. 5-Crate Pure-Rust Security Core (`tiara-rs/`)
 
 ```bash
 # Enforce < 100 LOC guard boundary
 test "$(wc -l < tiara-rs/crates/tiara-guard/src/lib.rs)" -lt 100
 
-# Run Rust unit, guard, and zeroize memory-wiping tests
-cargo test --manifest-path tiara-rs/Cargo.toml
+# Strict zero-warning Clippy lint + all 5-crate workspace tests
+cargo clippy --workspace --all-targets --manifest-path tiara-rs/Cargo.toml -- -D warnings
+cargo test --workspace --manifest-path tiara-rs/Cargo.toml
 
-# Build optimized release binary (use --target x86_64-unknown-linux-musl on Linux for static binary)
+# Build optimized release binary & run Pure-Rust 5-suite Security Gauntlet
 cargo build --release --manifest-path tiara-rs/Cargo.toml
-```
-
-### 3. Android Companion (`mobile/android/`, Java 17 + Android API 35)
-
-```bash
-# Run JVM unit tests, lint, and build debug + unsigned release APKs
-./mobile/android/gradlew -p mobile/android testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon
-
-# Optional: run end-to-end test against a connected USB device or booted emulator
-node scripts/e2e-android-device.mjs
+./tiara-rs/target/release/tiara-rs gauntlet --fuzz-iterations 2000
 ```
 
 ---
@@ -83,8 +75,8 @@ node scripts/e2e-android-device.mjs
 Before opening a pull request, confirm your changes preserve all invariants in [`SECURITY.md`](SECURITY.md) and pass CI (`.github/workflows/ci.yml`):
 
 - [ ] **Zero external runtime dependencies** added to root `package.json` (`"dependencies": {}`).
-- [ ] **Zero plaintext secret leakage:** OTPs, passwords, and raw SMS/notification messages never appear in MCP `stdout`, `stderr`, HTTP responses, SSE events, push payloads (`ntfy`/`Telegram`), Android `logcat`, timeline entries, or disk logs.
-- [ ] **Zero public port exposure:** Control plane binds strictly to loopback (`127.0.0.1` / `localhost` / `::1`) or Tailscale CGNAT (`100.64.0.0/10`); Chrome CDP stays loopback-only; Android rejects non-loopback `http://`.
+- [ ] **Zero plaintext secret leakage:** OTPs, passwords, and raw messages never appear in MCP `stdout`, `stderr`, HTTP responses, SSE events, push payloads (`ntfy`/`Telegram`), timeline entries, or disk logs.
+- [ ] **Zero public port exposure:** Control plane binds strictly to loopback (`127.0.0.1` / `localhost` / `::1`) or Tailscale CGNAT (`100.64.0.0/10`); Chrome CDP stays loopback-only.
 - [ ] **Non-overridable `PAUSED_FOR_HUMAN` & `< 100 LOC` `tiara-guard`:** No flag, prompt argument, or provider bypasses explicit human approval for irreversible actions, and `tiara-rs/crates/tiara-guard/src/lib.rs` remains strictly `< 100` lines.
 - [ ] **Sanitized screen observations & linear-time regexes:** All third-party DOM/OCR/notification text is wrapped via `sanitizeScreenOutput()`, and regexes pass `assertLinearSafeRegex()`.
 - [ ] **Repository hygiene:** Zero committed secrets/tokens/keystores, zero `runtime.json` / `.env` / `local.properties` / APK artifacts, and zero hardcoded local machine paths in tracked files.

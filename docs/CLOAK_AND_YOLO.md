@@ -50,3 +50,4 @@ npx -y opentiara cloak test
 - **Real-auth `401` safeguard**: provider auth headers (`Authorization`, `x-api-key`, `x-goog-api-key`) pass through untouched. An upstream `401` is never auto-unmasked or retried with raw values.
 - **Policy modes**: set `firewall.cloak_mode` to `auto` (default: mask & forward), `block` (`403 TIARA_CLOAK_BLOCKED`), or `ask` (`409 TIARA_CLOAK_APPROVAL_REQUIRED`).
 - **Privacy Receipt integration**: every cloaked request logs a masked-only `llm_cloak` event to `~/.opentiara/privacy-receipt.jsonl`, surfaced in `npx -y opentiara receipt`.
+- **Pure-Rust `tiara-sandbox` parity**: both primitives are also compiled natively in `tiara-rs` with `zeroize::Zeroizing<String>` RAM wiping (`tiara-rs yolo --self-test`, `tiara-rs cloak test`).

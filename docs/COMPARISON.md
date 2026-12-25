@@ -9,7 +9,7 @@ OpenTiara is **not** another LLM or browser runtime — it is **Little Snitch fo
 | Dimension | Manual Hooks / Containers | `Claude Code /rc` | `Playwright MCP --extension` | `1Password + Browserbase` | **OpenTiara (`v1.0.0` GA · `HHP v1.0`)** |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Primary Role** | Ad-hoc regexes or heavy VM sandboxes | Remote terminal/IDE session control | Connects MCP agents to local Chrome tabs | Commercial vault inside a hosted cloud browser | **Real-time `<0.1ms` AI agent exfiltration firewall + local-first Human Sidecar** |
-| **Rogue `SKILL.md` & Exfiltration Defense** | Fragile shell regexes; no symlink/homoglyph defense | Terminal prompts only; no secret-read cut | None | None for local CLI/skills | **5 linear-safe rule sets, symlink/Unicode/quote-split normalization, exact `SKILL.md:line` attribution + `opentiara scan`** |
+| **Rogue `SKILL.md` & Exfiltration Defense** | Fragile shell regexes; no symlink/homoglyph defense | Terminal prompts only; no secret-read cut | None | None for local CLI/skills | **6 linear-time `O(n)` rule sets (5-crate Pure-Rust + Node), symlink/Unicode/octal/brace/quote-split normalization, exact `SKILL.md:line` attribution + `opentiara scan` + `opentiara yolo` / `cloak`** |
 | **MCP `tools/list` Poisoning Guard** | None | None | None | None | **`opentiara proxy` cuts poisoned tool descriptions (`-32003 TIARA_PROXY_TOOL_POISONING`) before LLM sees them** |
 | **Bidirectional Output Secret DLP** | None | None | None | None | **12 egress rules redact leaked keys/tokens (`0 B to LLM`) + quarantine indirect prompt injection in `tools/call` responses & `PostToolUse` / `tool:post`** |
 | **Interactive Little Snitch & Live Lab** | Manual YAML edits | Terminal prompts only | None | None | **1-tap Keep Blocked / Always Allow + live `SMART/STRICT/AUDIT` toggle + Web Live Attack Simulator Lab & 20-attack `opentiara demo redteam`** |
@@ -37,7 +37,7 @@ OpenTiara is **not** another LLM or browser runtime — it is **Little Snitch fo
 | **Coding & IDE Agents** | `Cursor`, `Windsurf`, `Codex`, `OpenClaw`, `Freefall`, `DeskDive`, `Kern` | MCP `stdio` or Streamable HTTP `/mcp` human approval & auth handoff |
 | **Desktop & VM Sandboxes** | `Agent-S`, `UI-TARS`, `Bytebot` (Docker/VNC), `Cua` / `Lume` (macOS VM), `n8n` | Authenticated `POST /mcp` over `host.docker.internal:7742/mcp` |
 | **Local Models (BYOK)** | `Ollama`, `Anthropic`, `OpenAI`, `Gemini`, `OpenRouter` | Zero lock-in — OpenTiara never requires a specific LLM vendor |
-| **Mobile Nodes** | Phone Browser PWA (iOS/Android), `ntfy`, `Telegram`, optional Android APK, `DroidRun` | Zero-install remote approval, Live Touch Takeover, and scoped OTP relay |
+| **Remote / Optional Nodes** | Zero-install Phone Browser PWA (iOS/Android), `ntfy`, `Telegram`, `Slack`, `Discord` | Zero-install remote approval, Live Touch Takeover, and scoped OTP relay |
 
 ---
 

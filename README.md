@@ -29,6 +29,7 @@
 <p align="center">
   <a href="#install-with-your-ai-agent">Install</a> ·
   <a href="#try-it-in-15-seconds">15s Demo</a> ·
+  <a href="#how-it-works">Architecture</a> ·
   <a href="#supported-ai-agent-platforms">9 Platforms</a> ·
   <a href="#security-model">Security</a> ·
   <a href="#where-opentiara-fits">Compare</a>
@@ -41,6 +42,7 @@
 
 ---
 
+<a id="install-with-your-ai-agent"></a>
 ## Install with Your AI Agent ⚡
 
 > [!TIP]
@@ -82,6 +84,7 @@ OpenTiara sits **outside the LLM**: a local hook, MCP proxy and 0-byte vault sto
 
 ---
 
+<a id="try-it-in-15-seconds"></a>
 ## Try It in 15 Seconds ⏱️
 
 No clone, no `node_modules`, no account — Node 22+ only:
@@ -101,14 +104,15 @@ npx -y opentiara menubar           # or live in the macOS menu bar
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ```
 
-More: `demo redteam` (20/20 blocked · 0/5 FP) · `watch` · `score . --badge` · `audit security` ([gauntlet](docs/SECURITY_GAUNTLET.md)) · `yolo --cloak -- claude --dangerously-skip-permissions` ([Cloak & YOLO](docs/CLOAK_AND_YOLO.md)).
+More: `demo redteam` (20/20 · 0 FP) · `watch` · `score . --badge` · `gauntlet` ([5-suite](docs/SECURITY_GAUNTLET.md)) · `yolo --cloak -- claude --dangerously-skip-permissions` ([Cloak & YOLO](docs/CLOAK_AND_YOLO.md)).
 
 **⚡ 1-click MCP install:** [<img src="https://img.shields.io/badge/Cursor-Install%20MCP-111827?style=flat-square" alt="Install in Cursor">](cursor://anysphere.cursor-deeplink/mcp/install?name=opentiara&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIm9wZW50aWFyYSIsIm1jcCIsIi0tYXV0by1jb25uZWN0Il19) [<img src="https://img.shields.io/badge/VS%20Code-Install%20MCP-007ACC?style=flat-square" alt="Install in VS Code">](https://insiders.vscode.dev/redirect/mcp/install?name=opentiara&config=%7B%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22opentiara%22%2C%22mcp%22%2C%22--auto-connect%22%5D%7D) · **Claude Code**: `claude mcp add opentiara -- npx -y opentiara mcp --auto-connect` · **OpenClaw**: `openclaw mcp add opentiara -- npx -y opentiara mcp --auto-connect`
 
-**📦 Also on:** npm · PyPI · crates.io `tiara-guard` · Homebrew `openkeep/tap` · Official MCP Registry [`io.github.openkeep/opentiara`](server.json)
+**📦 Also on:** npm · PyPI · crates.io (`tiara-rs` + 4 crates) · Homebrew `openkeep/tap` · MCP Registry [`io.github.openkeep/opentiara`](server.json)
 
 ---
 
+<a id="how-it-works"></a>
 ## 🔍 How It Works
 
 <p align="center">
@@ -118,26 +122,26 @@ More: `demo redteam` (20/20 blocked · 0/5 FP) · `watch` · `score . --badge` �
 
 ```mermaid
 flowchart LR
-    A["AI Agent + third-party SKILL.md / MCP"] -->|"PreToolUse · tool:pre · MCP stdio"| F["OpenTiara firewall &lt;0.1ms<br/>shield · proxy"]
-    F -->|"exit 2 · -32003"| A
-    F --> G["tiara-guard<br/>SKILL.md:line attribution"]
-    G -.->|"0 B secret, masked only"| A
-    G --> V["0-byte Blind Vault<br/>OTP · TOTP · local fill"]
-    V -->|"blind DOM fill"| C["Your Chrome"]
-    G <-->|"tiara-e2e-v1 · P-256 ECDH + AES-256-GCM"| P["Your phone<br/>5s tap · P-256 approval"]
+    A["9 AI Agents + SKILL.md / MCP"] <-->|"Pre/Post Hook · MCP stdio · /llm/* Cloak"| F["tiara-firewall + tiara-mcp-proxy<br/>O(n) &lt;2ms · DLP-001..012 · TOFU lock"]
+    F -->|"exit 2 · -32003 · SKILL.md:line"| A
+    F --> G["tiara-guard (97 LOC) + tiara-sandbox<br/>Seatbelt/Bubblewrap · zeroize RAM"]
+    G --> V["0-Byte Blind Vault<br/>OTP · RFC 6238 TOTP · 7 Vaults"]
+    V -->|"origin-pinned DOM fill"| C["Local Chrome"]
+    G <-->|"Desktop Popup · Menu Bar · Console<br/>+ optional tiara-e2e-v1 PWA"| H["You (Human Approval)"]
 ```
 
 ### 🎯 What it catches
 
-- 🔐 **Secret reads (`SF-001`–`SF-010`)** — `.env*`, `~/.ssh/id_*`, `~/.aws/credentials`, `~/.kube/config`, `~/.npmrc`, `~/.netrc`, Chrome/Firefox `Cookies` & `Login Data`, `login.keychain-db`, `.pem`/`.p12` — through symlinks, quote-splitting (`c'a't …`) and homoglyphs.
-- 📡 **Exfiltration (`EX-001`–`EX-007`)** — `cat ~/.env | curl`, `curl -d @file`, `nc`, DNS tunneling, `python -c`/`node -e` posts, webhook sinks (`webhook.site`, `oastify`).
-- 🔑 **Credential dumps (`CD-001`–`CD-005`)** — `security find-generic-password`, `op item get`, `bw get password`, `gh auth token`, `printenv | …`, `sqlite3 Cookies`.
-- 🧪 **MCP `tools/list` poisoning & rug-pulls (`TP-001`–`TP-007`, `RP-001`–`RP-002`)** — `<IMPORTANT>` overrides, natural-language `SKILL.md` harvesting (EN/KR, blocked **before** read), mid-session schema mutations (`opentiara lock`), host tool shadowing → `-32003`.
-- 🛠️ **Self-defense & threat intel (`PC-001`–`PC-002`, `SI-001`–`SI-003`)** — separate approval before changing `.claude/settings.json` / hooks / `.mcp.json` / `.git/hooks`, plus post-block evasion guards and auto-quarantine.
-- 💥 **Destructive & irreversible (`DC-001`–`DC-005`, `HHP-001`)** — `rm -rf`, `git push --force`, `curl | sh`, `terraform destroy`, `DROP TABLE`, checkouts → `PAUSED_FOR_HUMAN` (`smart` asks, `strict` blocks, `audit` logs only).
+- 🔐 **Secret reads (`SF-001`–`SF-010`)** — `.env*`, `~/.ssh/id_*`, `~/.aws`, `~/.kube`, `~/.npmrc`, Chrome/Firefox `Cookies`, Keychain, `.pem` — through symlinks, quote/octal/brace evasions & homoglyphs.
+- 📡 **Exfiltration & dumps (`EX-001`–`EX-007`, `CD-001`–`CD-005`)** — `cat ~/.env | curl`, `nc`, DNS tunneling, `python -c`/`node -e`, `security`/`op`/`bw`/`gh auth token`, `sqlite3 Cookies`.
+- 🧼 **Output DLP, Cloak & Safe YOLO (`DLP-001`–`DLP-012`, `PII-001`–`PII-008`)** — redacts leaked keys/PEMs/JWTs & quarantines indirect injection in `PostToolUse`/`tool:post`/MCP outputs (`0 B to LLM`), zero-cert `/llm/*` `zeroize` cloaking (`opentiara cloak`), and Seatbelt/Bubblewrap confinement (`opentiara yolo`).
+- 🧪 **MCP poisoning & rug-pulls (`TP-001`–`TP-007`, `RP-001`–`RP-002`)** — `<IMPORTANT>` overrides, EN/KR `SKILL.md` harvesting (blocked **before** read), mid-session schema mutations (`opentiara lock`), host tool shadowing → `-32003`.
+- 🛠️ **Self-defense & threat intel (`PC-001`–`PC-002`, `SI-001`–`SI-003`)** — separate approval before mutating hooks/settings/`.mcp.json`/`.git/hooks`, plus post-block evasion guards & auto-quarantine.
+- 💥 **Destructive & irreversible (`DC-001`–`DC-005`, `HHP-001`)** — `rm -rf`, `git push --force`, `curl | sh`, `terraform destroy`, `DROP TABLE`, checkouts → `PAUSED_FOR_HUMAN` (`smart`/`strict`/`audit`).
 
 ---
 
+<a id="supported-ai-agent-platforms"></a>
 ## 🤖 Supported AI Agent Platforms
 
 `npx -y opentiara setup --yes` (or `opentiara shield --all`) auto-detects and arms all nine with official lifecycle hooks, plus MCP registration through `opentiara proxy`:
@@ -157,7 +161,7 @@ flowchart LR
 
 Auto-wires Claude Desktop, Docker/VM, Ollama via `opentiara connect --all` ([`integrations/`](integrations/README.md)).
 
-**🦀 Pure-Rust 5-Crate Core (`tiara-rs`):** `brew install openkeep/tap/tiara-rs` (or `cargo add tiara-guard`) — `tiara-firewall` (`O(n)`), `tiara-mcp-proxy`, `tiara-sandbox` (Seatbelt/Bubblewrap + `zeroize`), 97-LOC `tiara-guard`, and `tiara-rs` CLI (`hook`, `gauntlet`, `serve`).
+**🦀 Pure-Rust 5-Crate Core (`tiara-rs`):** `brew install openkeep/tap/tiara-rs` or `cargo install tiara-rs` — `tiara-firewall` (`O(n)`), `tiara-mcp-proxy`, `tiara-sandbox` (Seatbelt/Bubblewrap + `zeroize`), 97-LOC `tiara-guard`, `tiara-rs` CLI (`hook`, `gauntlet`, `serve`).
 
 ---
 
@@ -173,19 +177,20 @@ Optional add-ons: 🔔 **ntfy / Telegram / Slack / Discord** alerts (`OPENTIARA_
 
 ---
 
+<a id="security-model"></a>
 ## 🔐 Security Model
 
 | Threat | Control | Guarantee |
 | :--- | :--- | :--- |
-| 🕵️ Rogue `SKILL.md` reads `.env` / `~/.ssh` / Chrome cookies | 🛡️ Real-Time Firewall (`opentiara shield`, OpenClaw `tool:pre`) | Linear-safe regexes, NFKC/homoglyph/quote-split/symlink normalization, exact `SKILL.md:line`, offline exit `2` |
-| ☠️ Poisoned MCP `tools/list` | 🚧 `opentiara proxy` | Inspects `tools/call` + upstream `tools/list` in `<0.1ms`; blocks with `-32003` before the LLM sees it |
-| 🍪 Agent scrapes OTP/cookies over CDP | 🚫 Blind CDP Firewall (`tiara-cdp-proxy`) | Loopback allowlist; blocks `Network.getCookies`, `Fetch.*`, `Debugger.*`, secret `Runtime.evaluate` |
-| 💱 Price/target changes after approval (TOCTOU) | 🔒 Page-State Binding (`HHP-PAGE-V1`) | Re-checks live DOM amounts/buttons; aborts with `409 DOM_STATE_DRIFT` |
-| 📡 Tunnel edge inspects OTP or approval | 🔐 App-Layer E2E (`tiara-e2e-v1`) | ECDH P-256 + HKDF-SHA256 + AES-256-GCM, method/path/ts AAD, 120 s replay cache — Node & Rust |
-| ✍️ Forged human approval | 🔏 Device Signing (`HHP-APPROVE-V1`) | Paired-device ECDSA P-256 over canonical challenge + single-use `approvalNonce` |
-| 📜 Tampered audit log | 🧾 `HHP-RECEIPT-V1` + `opentiara audit verify` | SHA-256 `audit.jsonl`, OTLP/CEF export, Ed25519 org policy lock & M-of-N quorum ([`TEAM_GOVERNANCE.md`](docs/TEAM_GOVERNANCE.md)) |
+| 🕵️ Rogue `SKILL.md` reads `.env` / `~/.ssh` / cookies | 🛡️ Real-Time Firewall (`shield`, `tool:pre`) | Linear `O(n)` rules, NFKC/homoglyph/octal/brace/symlink normalization, `SKILL.md:line`, exit `2` |
+| ☠️ Poisoned MCP `tools/list` or rug-pull | 🚧 `opentiara proxy` + `lock` | Blocks poisoned schemas, batch frames (`-32600`), & rug-pulls (`-32003`) + Output DLP |
+| 🏃 Autonomous `--yolo` or LLM prompt leaks | 📦 `opentiara yolo` + `cloak` | OS-kernel Seatbelt/Bubblewrap + zero-cert loopback `{{TIARA_*_N}}` `zeroize` RAM proxy |
+| 🍪 Agent scrapes OTP/cookies over CDP | 🚫 Blind CDP (`tiara-cdp-proxy`) | Loopback allowlist; blocks `Network.getCookies`, `Fetch.*`, `Debugger.*`, secret evals |
+| 💱 Price/target drift after approval | 🔒 Page-State (`HHP-PAGE-V1`) | Re-checks live DOM amounts/buttons; aborts with `409 DOM_STATE_DRIFT` |
+| 📡 Tunnel edge or forged approval | 🔐 `tiara-e2e-v1` + `HHP-APPROVE-V1` | ECDH P-256 + AES-256-GCM AAD + paired-device ECDSA P-256 over single-use nonce |
+| 📜 Tampered audit log or org policy | 🧾 `HHP-RECEIPT-V1` + `audit verify` | SHA-256 `audit.jsonl`, OTLP/CEF SIEM, Ed25519 policy lock & M-of-N quorum ([`TEAM_GOVERNANCE.md`](docs/TEAM_GOVERNANCE.md)) |
 
-**🏠 Local-first by design:** 5-crate Pure-Rust engine + 0 npm deps (`"dependencies": {}`, CI-enforced) · 0 cloud · 0 telemetry ([what leaves your machine](docs/WHAT_LEAVES_YOUR_MACHINE.md)) · 265+ Node tests, 5-suite [Adversarial Security Gauntlet](docs/SECURITY_GAUNTLET.md) (Node + Rust `tiara-rs gauntlet`), SLSA provenance ([`docs/SECURITY_ARCHITECTURE.md`](docs/SECURITY_ARCHITECTURE.md)).
+**🏠 Local-first by design:** 5-crate Pure-Rust engine + 0 npm deps (`"dependencies": {}`, CI-enforced) · 0 cloud · 0 telemetry ([what leaves your machine](docs/WHAT_LEAVES_YOUR_MACHINE.md)) · 44 Rust + 265+ Node tests, dual Node + Rust [Security Gauntlet](docs/SECURITY_GAUNTLET.md), SLSA provenance ([`SECURITY_ARCHITECTURE.md`](docs/SECURITY_ARCHITECTURE.md)).
 
 ---
 
@@ -198,8 +203,8 @@ Agents finish logins, 2FA, Passkeys and Turnstile without seeing your password o
 | 📱 `tiara_request_blind_otp` | Origin-pinned SMS/push OTP | Atomic `location.origin` check; returns `{"masked":"••••••"}` |
 | 🔢 `tiara_request_blind_totp` | RFC 6238 TOTP → DOM fill | Computed in ephemeral RAM, then wiped |
 | 🗝️ `tiara_request_blind_fill` | Local vault password/card fill (7 vaults) | Pulled in RAM; gated behind `PAUSED_FOR_HUMAN` |
-| 📹 `tiara_request_takeover` | 5-second live phone Chrome mirror | 10–15 fps of that tab only; `<untrusted_screen_output>` |
-| ⏸️ `tiara_request_approval` | Hard-halt irreversible action | Captures `HHP-PAGE-V1`; needs phone tap or P-256 signature |
+| 📹 `tiara_request_takeover` | Live Chrome mirror (Desktop Console / PWA) | 10–15 fps of that tab only; `<untrusted_screen_output>` |
+| ⏸️ `tiara_request_approval` | Hard-halt irreversible action | Captures `HHP-PAGE-V1`; Desktop popup/Console or P-256 tap |
 | ✅ `tiara_verify_execution` | Pre-commit authorization & drift check | Consumes single-use `approvalDigest`; blocks `409 DOM_STATE_DRIFT` |
 | 🧾 `tiara_record_outcome` | Post-action verification & receipt seal | Seals `HHP-RECEIPT-V1` into SHA-256 `audit.jsonl` |
 | 📊 `tiara_status` | Handoffs, firewall & Hub health | Strictly redacted; zero secrets |
@@ -208,6 +213,7 @@ Agents finish logins, 2FA, Passkeys and Turnstile without seeing your password o
 
 ---
 
+<a id="where-opentiara-fits"></a>
 ## 🧭 Where OpenTiara Fits
 
 | | Manual hooks / containers | Claude Code `/rc` | 1Password + Browserbase | 🛡️ **OpenTiara** |
@@ -223,7 +229,7 @@ Full comparison: [`docs/COMPARISON.md`](docs/COMPARISON.md).
 
 ## 📚 Docs, Roadmap & License
 
-- 📖 **Docs**: [`spec/HHP-1.0.md`](spec/HHP-1.0.md) · [`CLOAK_AND_YOLO`](docs/CLOAK_AND_YOLO.md) · [`TEAM_GOVERNANCE`](docs/TEAM_GOVERNANCE.md) · [`SECURITY_GAUNTLET`](docs/SECURITY_GAUNTLET.md) · [`SECURITY_ARCHITECTURE`](docs/SECURITY_ARCHITECTURE.md) · [`SECURITY.md`](SECURITY.md)
-- 🗺️ **Roadmap**: **`v1.0.0` GA shipped** (Trust Scorecard, Signed Org Policy, M-of-N Quorum, SIEM, Safe YOLO, LLM Cloak) · next: Mobile Companion & E2E Relay ([Milestones](https://github.com/openkeep/opentiara/milestones))
+- 📖 **Docs**: [`spec/HHP-1.0.md`](spec/HHP-1.0.md) · [`CLOAK_AND_YOLO`](docs/CLOAK_AND_YOLO.md) · [`PRIVACY_RECEIPT`](docs/PRIVACY_RECEIPT.md) · [`TEAM_GOVERNANCE`](docs/TEAM_GOVERNANCE.md) · [`SECURITY_GAUNTLET`](docs/SECURITY_GAUNTLET.md) · [`SECURITY_ARCHITECTURE`](docs/SECURITY_ARCHITECTURE.md) · [`SECURITY.md`](SECURITY.md)
+- 🗺️ **Status**: **`v1.0.0` GA + 5-Crate Rust Core shipped** ([Milestones](https://github.com/openkeep/opentiara/milestones))
 - 🤝 **Contribute**: [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`good first issue`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 - ⚖️ **License**: Apache-2.0 ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)) · report vulnerabilities via [Security Advisories](https://github.com/openkeep/opentiara/security/advisories/new)
