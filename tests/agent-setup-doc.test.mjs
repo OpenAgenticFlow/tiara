@@ -221,3 +221,75 @@ test("setup preflight reports real scan counts (never `undefined`)", () => {
     fs.rmSync(tmpHome, { recursive: true, force: true });
   }
 });
+
+test("README agent tabs open 9 dedicated install pages with a shared tab bar, aligned 20px logos, and a zero-dep interactive installer", () => {
+  const readme = fs.readFileSync(README_PATH, "utf8");
+  const slugs = [
+    "claude-code",
+    "antigravity",
+    "codex",
+    "gemini-cli",
+    "cursor",
+    "windsurf",
+    "github-copilot",
+    "cline",
+    "openclaw",
+  ];
+  const hookMarkers = {
+    "claude-code": "~/.claude/settings.json",
+    antigravity: "~/.gemini/config/hooks.json",
+    codex: "~/.codex/hooks.json",
+    "gemini-cli": "~/.gemini/settings.json",
+    cursor: "~/.cursor/hooks.json",
+    windsurf: "~/.codeium/windsurf/hooks.json",
+    "github-copilot": ".copilot/hooks/opentiara-firewall.json",
+    cline: "Documents/Cline/Hooks/PreToolUse",
+    openclaw: "~/.openclaw/plugins.json",
+  };
+
+  // README: logo tab bar links to each dedicated page + the interactive installer, and
+  // the Supported Platforms table icons are vertically centered HTML <img> at a fixed 18px.
+  for (const slug of slugs) {
+    assert.ok(readme.includes(`href="docs/install/${slug}.md"`), `README tab bar is missing docs/install/${slug}.md`);
+  }
+  assert.ok(readme.includes('href="docs/install.html"'), "README must link docs/install.html");
+  assert.ok((readme.match(/align="absmiddle"/g) || []).length >= 10, "platform table logos must be vertically centered with align=absmiddle");
+
+  for (const slug of slugs) {
+    const pagePath = path.join(REPO_ROOT, "docs", "install", `${slug}.md`);
+    assert.ok(fs.existsSync(pagePath), `missing docs/install/${slug}.md`);
+    const page = fs.readFileSync(pagePath, "utf8");
+    // shared tab bar with every agent, active tab marked with a bold ▸
+    for (const other of slugs) {
+      assert.ok(page.includes(`href="${other}.md"`), `${slug}.md tab bar is missing ${other}`);
+    }
+    assert.ok(page.includes("<b>▸ "), `${slug}.md must highlight its own tab`);
+    assert.ok(page.includes("← Back to README"), `${slug}.md must link back to README`);
+    // tailored prompt points at the playbook and latest per-agent hook path + shield command
+    assert.ok(page.includes(`Read ${PLAYBOOK_URL} and set up OpenTiara for `), `${slug}.md prompt must fetch the playbook`);
+    assert.ok(page.includes("```text\n"), `${slug}.md must have a copyable prompt block`);
+    assert.ok(page.includes(hookMarkers[slug]), `${slug}.md is missing its hook path ${hookMarkers[slug]}`);
+    assert.ok(page.includes(`npx -y opentiara shield --agent ${slug === "github-copilot" ? "copilot" : slug}`), `${slug}.md must include its shield command`);
+    // every relative link / icon target resolves from docs/install/
+    for (const m of page.matchAll(/(?:href|src)="([^"]+)"/g)) {
+      const target = m[1];
+      if (/^https?:/.test(target)) continue;
+      assert.ok(fs.existsSync(path.resolve(path.dirname(pagePath), target)), `${slug}.md has a broken link: ${target}`);
+    }
+    // uniform 24x24 square SVG logos at 20px intrinsic size
+    const svg = fs.readFileSync(path.join(REPO_ROOT, "docs", "assets", "agents", `${slug}.svg`), "utf8");
+    assert.ok(svg.includes('width="20" height="20"') && svg.includes('viewBox="0 0 24 24"'), `${slug}.svg must be a 20px 24x24 logo`);
+  }
+
+  // Interactive single-page installer: self-contained, real tabs for all 9 agents, no external scripts or fonts.
+  const htmlPath = path.join(REPO_ROOT, "docs", "install.html");
+  const html = fs.readFileSync(htmlPath, "utf8");
+  assert.ok(html.includes('role="tablist"') && html.includes('role="tabpanel"'), "install.html needs accessible tabs");
+  for (const slug of slugs) {
+    assert.ok(html.includes(`slug: "${slug}"`), `install.html is missing agent ${slug}`);
+    assert.ok(html.includes(`assets/agents/${slug}.svg`) || html.includes(`assets/agents/' + a.slug + '.svg`), `install.html logo path broken for ${slug}`);
+  }
+  assert.equal(/<script[^>]+src=/.test(html), false, "install.html must stay zero-dependency (no external scripts)");
+  assert.equal(/<link[^>]+href="https?:/.test(html), false, "install.html must not load remote stylesheets/fonts");
+  assert.equal(/@import\s+url\(\s*["']?https?:/.test(html), false, "install.html must not import remote CSS");
+});

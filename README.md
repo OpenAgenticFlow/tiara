@@ -44,79 +44,29 @@
 ## Install with Your AI Agent ⚡
 
 > [!TIP]
-> **Paste this into any agent below.** It detects your OS and agents, runs a dry-run, shows a plain-language plan, and asks once before changing anything.
-
-![Claude Code](docs/assets/agents/claude-code.svg)&nbsp;&nbsp;![Antigravity](docs/assets/agents/antigravity.svg)&nbsp;&nbsp;![OpenAI Codex CLI](docs/assets/agents/codex.svg)&nbsp;&nbsp;![Gemini CLI](docs/assets/agents/gemini-cli.svg)&nbsp;&nbsp;![Cursor](docs/assets/agents/cursor.svg)&nbsp;&nbsp;![Windsurf](docs/assets/agents/windsurf.svg)&nbsp;&nbsp;![GitHub Copilot / VS Code](docs/assets/agents/github-copilot.svg)&nbsp;&nbsp;![Cline](docs/assets/agents/cline.svg)&nbsp;&nbsp;![OpenClaw](docs/assets/agents/openclaw.svg)
+> **Pick your agent's tab below** — each opens that agent's dedicated install page — or paste the universal prompt into any agent. It detects your OS and agents, runs a dry-run, shows a plain-language plan, and asks once before changing anything.
 
 ```text
 Read https://raw.githubusercontent.com/openkeep/opentiara/main/docs/AGENT_SETUP.md and set up OpenTiara here, following it exactly: check my OS and agents, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
 ```
 
+<table align="center">
+<tr>
+<td align="center"><a href="docs/install/claude-code.md"><img src="docs/assets/agents/claude-code.svg" width="22" height="22" alt=""><br><sub><b>Claude Code</b></sub></a></td>
+<td align="center"><a href="docs/install/antigravity.md"><img src="docs/assets/agents/antigravity.svg" width="22" height="22" alt=""><br><sub><b>Antigravity</b></sub></a></td>
+<td align="center"><a href="docs/install/codex.md"><img src="docs/assets/agents/codex.svg" width="22" height="22" alt=""><br><sub><b>Codex</b></sub></a></td>
+<td align="center"><a href="docs/install/gemini-cli.md"><img src="docs/assets/agents/gemini-cli.svg" width="22" height="22" alt=""><br><sub><b>Gemini CLI</b></sub></a></td>
+<td align="center"><a href="docs/install/cursor.md"><img src="docs/assets/agents/cursor.svg" width="22" height="22" alt=""><br><sub><b>Cursor</b></sub></a></td>
+<td align="center"><a href="docs/install/windsurf.md"><img src="docs/assets/agents/windsurf.svg" width="22" height="22" alt=""><br><sub><b>Windsurf</b></sub></a></td>
+<td align="center"><a href="docs/install/github-copilot.md"><img src="docs/assets/agents/github-copilot.svg" width="22" height="22" alt=""><br><sub><b>Copilot</b></sub></a></td>
+<td align="center"><a href="docs/install/cline.md"><img src="docs/assets/agents/cline.svg" width="22" height="22" alt=""><br><sub><b>Cline</b></sub></a></td>
+<td align="center"><a href="docs/install/openclaw.md"><img src="docs/assets/agents/openclaw.svg" width="22" height="22" alt=""><br><sub><b>OpenClaw</b></sub></a></td>
+</tr>
+</table>
+
+<sub><b>Agent tabs</b> — click a logo for its own install page (tailored prompt + exact hook path) · ⚡ <b>instant tabs in one page:</b> <a href="docs/install.html">docs/install.html</a></sub>
+
 **No URL fetch?** `npx -y opentiara scan` → `setup --dry-run` → ask → `setup --yes --demo` → `opentiara doctor` → `opentiara shield status` → `opentiara open` ([playbook](docs/AGENT_SETUP.md)). Global: `npm i -g opentiara` or `brew install openkeep/tap/opentiara`.
-
-<details><summary>Claude Code</summary>
-
-```text
-Claude Code (playbook above): PreToolUse + PostToolUse DLP hook (~/.claude/settings.json) + MCP; ask once, then `npx -y opentiara shield --agent claude-code`.
-```
-
-</details>
-<details><summary>Antigravity</summary>
-
-```text
-Antigravity (playbook above): PreToolUse hook (~/.gemini/config/hooks.json); ask once, then `npx -y opentiara shield --agent antigravity`.
-```
-
-</details>
-<details><summary>OpenAI Codex CLI</summary>
-
-```text
-Codex CLI (playbook above): PreToolUse hook (~/.codex/hooks.json); ask once, then `npx -y opentiara shield --agent codex`.
-```
-
-</details>
-<details><summary>Gemini CLI</summary>
-
-```text
-Gemini CLI (playbook above): BeforeTool + AfterTool DLP hooks (~/.gemini/settings.json); ask once, then `npx -y opentiara shield --agent gemini-cli`.
-```
-
-</details>
-<details><summary>Cursor</summary>
-
-```text
-Cursor (playbook above): beforeShellExecution / beforeReadFile / beforeMCPExecution hooks (~/.cursor/hooks.json); ask once, then `npx -y opentiara shield --agent cursor`.
-```
-
-</details>
-<details><summary>Windsurf</summary>
-
-```text
-Windsurf (playbook above): pre_run_command / pre_read_code / pre_mcp_tool_use hooks (~/.codeium/windsurf/hooks.json); ask once, then `npx -y opentiara shield --agent windsurf`.
-```
-
-</details>
-<details><summary>GitHub Copilot / VS Code</summary>
-
-```text
-Copilot / VS Code (playbook above): PreToolUse hook (.github/hooks/opentiara-firewall.json) + MCP; ask once, then `npx -y opentiara shield --agent copilot`.
-```
-
-</details>
-<details><summary>Cline</summary>
-
-```text
-Cline (playbook above): executable PreToolUse hook (~/Documents/Cline/Hooks/PreToolUse); ask once, then `npx -y opentiara shield --agent cline`.
-```
-
-</details>
-<details><summary>OpenClaw</summary>
-
-```text
-OpenClaw (playbook above): tool:pre + tool:post plugin + SKILL.md scanner + MCP; ask once, then `npx -y opentiara shield --agent openclaw`.
-```
-
-</details>
 
 ---
 
@@ -194,16 +144,16 @@ flowchart LR
 
 | Agent | Hook | `opentiara shield --agent …` |
 | :--- | :--- | :--- |
-| [![Claude Code](docs/assets/agents/claude-code.svg) **Claude Code**](integrations/claude-code/README.md) | `PreToolUse` + `PostToolUse` DLP + plugin | `claude-code` |
-| [![Antigravity](docs/assets/agents/antigravity.svg) **Antigravity**](integrations/universal/README.md) | `PreToolUse` (`~/.gemini/config/hooks.json`) | `antigravity` |
-| [![OpenAI Codex CLI](docs/assets/agents/codex.svg) **OpenAI Codex CLI**](integrations/universal/README.md) | `PreToolUse` (`~/.codex/hooks.json`) | `codex` |
-| [![Gemini CLI](docs/assets/agents/gemini-cli.svg) **Gemini CLI**](integrations/universal/README.md) | `BeforeTool` + `AfterTool` DLP | `gemini-cli` |
-| [![Cursor](docs/assets/agents/cursor.svg) **Cursor**](integrations/cursor/README.md) | `beforeShellExecution` / `beforeReadFile` / `beforeMCPExecution` | `cursor` |
-| [![Windsurf](docs/assets/agents/windsurf.svg) **Windsurf**](integrations/universal/README.md) | `pre_run_command` / `pre_read_code` / `pre_mcp_tool_use` | `windsurf` |
-| [![GitHub Copilot / VS Code](docs/assets/agents/github-copilot.svg) **GitHub Copilot / VS Code**](integrations/universal/README.md) | `PreToolUse` (`.github/hooks/opentiara.json`) | `copilot` |
-| [![Cline](docs/assets/agents/cline.svg) **Cline**](integrations/universal/README.md) | `PreToolUse` (`~/Documents/Cline/Hooks/PreToolUse`) | `cline` |
-| [![OpenClaw](docs/assets/agents/openclaw.svg) **OpenClaw**](integrations/openclaw/README.md) | `tool:pre` + `tool:post` plugin + `SKILL.md` scanner | `openclaw` |
-| [![Playwright MCP](docs/assets/agents/playwright-mcp.svg) **Playwright MCP / browser-use**](integrations/playwright-mcp/README.md) | `opentiara proxy` (`tools/list` guard) + Blind CDP Proxy (`9223`) | `connect claude-code --proxy playwright` |
+| [<img src="docs/assets/agents/claude-code.svg" width="18" height="18" align="absmiddle" alt=""> **Claude Code**](integrations/claude-code/README.md) | `PreToolUse` + `PostToolUse` DLP + plugin | `claude-code` |
+| [<img src="docs/assets/agents/antigravity.svg" width="18" height="18" align="absmiddle" alt=""> **Antigravity**](integrations/universal/README.md) | `PreToolUse` (`~/.gemini/config/hooks.json`) | `antigravity` |
+| [<img src="docs/assets/agents/codex.svg" width="18" height="18" align="absmiddle" alt=""> **Codex**](integrations/universal/README.md) | `PreToolUse` (`~/.codex/hooks.json`) | `codex` |
+| [<img src="docs/assets/agents/gemini-cli.svg" width="18" height="18" align="absmiddle" alt=""> **Gemini CLI**](integrations/universal/README.md) | `BeforeTool` + `AfterTool` DLP | `gemini-cli` |
+| [<img src="docs/assets/agents/cursor.svg" width="18" height="18" align="absmiddle" alt=""> **Cursor**](integrations/cursor/README.md) | `beforeShellExecution` / `beforeReadFile` / `beforeMCPExecution` | `cursor` |
+| [<img src="docs/assets/agents/windsurf.svg" width="18" height="18" align="absmiddle" alt=""> **Windsurf**](integrations/universal/README.md) | `pre_run_command` / `pre_read_code` / `pre_mcp_tool_use` | `windsurf` |
+| [<img src="docs/assets/agents/github-copilot.svg" width="18" height="18" align="absmiddle" alt=""> **Copilot**](integrations/universal/README.md) | `PreToolUse` (`.github/hooks/opentiara-firewall.json`) | `copilot` |
+| [<img src="docs/assets/agents/cline.svg" width="18" height="18" align="absmiddle" alt=""> **Cline**](integrations/universal/README.md) | `PreToolUse` (`~/Documents/Cline/Hooks/PreToolUse`) | `cline` |
+| [<img src="docs/assets/agents/openclaw.svg" width="18" height="18" align="absmiddle" alt=""> **OpenClaw**](integrations/openclaw/README.md) | `tool:pre` + `tool:post` plugin + `SKILL.md` scanner | `openclaw` |
+| [<img src="docs/assets/agents/playwright-mcp.svg" width="18" height="18" align="absmiddle" alt=""> **Playwright**](integrations/playwright-mcp/README.md) | `opentiara proxy` (`tools/list` guard) + Blind CDP Proxy (`9223`) | `connect claude-code --proxy playwright` |
 
 Auto-wires Claude Desktop, Docker/VM, Ollama via `opentiara connect --all` ([`integrations/`](integrations/README.md)).
 
