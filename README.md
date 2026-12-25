@@ -82,7 +82,7 @@ npx -y opentiara menubar           # or live in the macOS menu bar
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ```
 
-More: `npx -y opentiara demo redteam` (20/20 attacks blocked · 0/5 false positives) · `npx -y opentiara watch` (live block stream) · `npx -y opentiara receipt` (what your agent actually read, shared, or saved).
+More: `npx -y opentiara demo redteam` (20/20 attacks blocked · 0/5 false positives) · `npx -y opentiara watch` (live block stream) · `npx -y opentiara receipt` (what your agent read, shared, or saved) · `npx -y opentiara yolo --cloak -- claude --dangerously-skip-permissions` (OS-kernel Safe YOLO + zero-cert LLM Cloak, [`docs/CLOAK_AND_YOLO.md`](docs/CLOAK_AND_YOLO.md)).
 
 **1-click MCP install:** [<img src="https://img.shields.io/badge/Cursor-Install%20MCP-111827?style=flat-square" alt="Install in Cursor">](cursor://anysphere.cursor-deeplink/mcp/install?name=opentiara&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIm9wZW50aWFyYSIsIm1jcCIsIi0tYXV0by1jb25uZWN0Il19) [<img src="https://img.shields.io/badge/VS%20Code-Install%20MCP-007ACC?style=flat-square" alt="Install in VS Code">](https://insiders.vscode.dev/redirect/mcp/install?name=opentiara&config=%7B%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22opentiara%22%2C%22mcp%22%2C%22--auto-connect%22%5D%7D) · **Claude Code**: `claude mcp add opentiara -- npx -y opentiara mcp --auto-connect` · **OpenClaw**: `openclaw mcp add opentiara -- npx -y opentiara mcp --auto-connect`
 
@@ -204,7 +204,7 @@ Full comparison and capped virtual-card recipes: [`docs/COMPARISON.md`](docs/COM
 
 ## Docs, Roadmap & License
 
-- **Docs**: [`spec/HHP-1.0.md`](spec/HHP-1.0.md) · [`docs/SECURITY_ARCHITECTURE.md`](docs/SECURITY_ARCHITECTURE.md) · [`docs/PRIVACY_RECEIPT.md`](docs/PRIVACY_RECEIPT.md) · [`docs/WHAT_LEAVES_YOUR_MACHINE.md`](docs/WHAT_LEAVES_YOUR_MACHINE.md) · [`docs/LAUNCH_DEMO.md`](docs/LAUNCH_DEMO.md) · [`docs/FAQ.md`](docs/FAQ.md) · [`SECURITY.md`](SECURITY.md)
+- **Docs**: [`spec/HHP-1.0.md`](spec/HHP-1.0.md) · [`docs/CLOAK_AND_YOLO.md`](docs/CLOAK_AND_YOLO.md) · [`docs/SECURITY_ARCHITECTURE.md`](docs/SECURITY_ARCHITECTURE.md) · [`docs/PRIVACY_RECEIPT.md`](docs/PRIVACY_RECEIPT.md) · [`docs/WHAT_LEAVES_YOUR_MACHINE.md`](docs/WHAT_LEAVES_YOUR_MACHINE.md) · [`docs/LAUNCH_DEMO.md`](docs/LAUNCH_DEMO.md) · [`docs/FAQ.md`](docs/FAQ.md) · [`SECURITY.md`](SECURITY.md)
 - **Roadmap**: `v0.1`–`v0.9.0` shipped · **`v1.0` Team & Enterprise Governance** active · `v1.1` Optional Mobile Companion & E2E Relay ([Milestones](https://github.com/openkeep/opentiara/milestones))
 - **Contribute**: [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`good first issue`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 - **License**: Apache-2.0 ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)) · Report vulnerabilities via [GitHub Security Advisories](https://github.com/openkeep/opentiara/security/advisories/new)
