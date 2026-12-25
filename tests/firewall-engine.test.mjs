@@ -12,7 +12,7 @@ import {
 import { ALL_FIREWALL_RULE_SETS } from "../src/firewall/rules.mjs";
 import { parsePolicyObject } from "../src/core/policy.mjs";
 
-test("firewall rules: all 5 rule sets compile cleanly with linear-safe regexes", () => {
+test("firewall rules: all 6 rule sets compile cleanly with linear-safe regexes", () => {
   const keys = Object.keys(ALL_FIREWALL_RULE_SETS);
   assert.deepEqual(keys, [
     "secret_file",
@@ -20,9 +20,13 @@ test("firewall rules: all 5 rule sets compile cleanly with linear-safe regexes",
     "credential_dump",
     "tool_poisoning",
     "destructive_cli",
+    "privileged_config",
   ]);
   for (const [category, rules] of Object.entries(ALL_FIREWALL_RULE_SETS)) {
-    assert.ok(rules.length >= 5, `Expected at least 5 rules in ${category}`);
+    assert.ok(
+      rules.length >= (category === "privileged_config" ? 2 : 5),
+      `Expected enough rules in ${category}`,
+    );
     for (const rule of rules) {
       assert.ok(rule.regex instanceof RegExp);
       assert.equal(rule.category, category);
