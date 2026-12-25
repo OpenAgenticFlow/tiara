@@ -10,12 +10,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/openkeep/opentiara/releases"><img src="https://img.shields.io/github/v/release/openkeep/opentiara?style=flat-square&amp;label=release" alt="Latest release"></a>
-  <a href="https://github.com/openkeep/opentiara/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/openkeep/opentiara/ci.yml?style=flat-square&amp;label=CI" alt="CI"></a>
+  <a href="https://github.com/OpenAgenticFlow/tiara/releases"><img src="https://img.shields.io/github/v/release/OpenAgenticFlow/tiara?style=flat-square&amp;label=release" alt="Latest release"></a>
+  <a href="https://github.com/OpenAgenticFlow/tiara/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/OpenAgenticFlow/tiara/ci.yml?style=flat-square&amp;label=CI" alt="CI"></a>
   <a href="https://www.npmjs.com/package/opentiara"><img src="https://img.shields.io/npm/v/opentiara?style=flat-square&amp;label=npm" alt="npm"></a>
   <a href="https://pypi.org/project/opentiara/"><img src="https://img.shields.io/pypi/v/opentiara?style=flat-square&amp;label=pypi" alt="PyPI"></a>
   <a href="https://crates.io/crates/tiara-guard"><img src="https://img.shields.io/crates/v/tiara-guard?style=flat-square&amp;label=crates.io" alt="crates.io"></a>
-  <a href="https://github.com/openkeep/opentiara/stargazers"><img src="https://img.shields.io/github/stars/openkeep/opentiara?style=flat-square" alt="GitHub stars"></a>
+  <a href="https://github.com/OpenAgenticFlow/tiara/stargazers"><img src="https://img.shields.io/github/stars/OpenAgenticFlow/tiara?style=flat-square" alt="GitHub stars"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2563EB?style=flat-square" alt="License: Apache-2.0"></a>
 </p>
 
@@ -23,9 +23,9 @@
   <a href="https://www.npmjs.com/package/opentiara"><img src="https://img.shields.io/npm/dt/opentiara?style=flat-square&amp;label=npm%20downloads" alt="npm downloads"></a>
   <a href="https://pypi.org/project/opentiara/"><img src="https://img.shields.io/pypi/dm/opentiara?style=flat-square&amp;label=pypi%20downloads" alt="PyPI downloads"></a>
   <a href="https://crates.io/crates/tiara-guard"><img src="https://img.shields.io/crates/d/tiara-guard?style=flat-square&amp;label=crates.io%20downloads" alt="crates.io downloads"></a>
-  <a href="https://github.com/openkeep/opentiara/releases"><img src="https://img.shields.io/github/downloads/openkeep/opentiara/total?style=flat-square&amp;label=release%20downloads" alt="GitHub release downloads"></a>
-<img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/openkeep/opentiara/traffic-badges/views.json&amp;style=flat-square" alt="views">
-<img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/openkeep/opentiara/traffic-badges/clones.json&amp;style=flat-square" alt="clones">
+  <a href="https://github.com/OpenAgenticFlow/tiara/releases"><img src="https://img.shields.io/github/downloads/OpenAgenticFlow/tiara/total?style=flat-square&amp;label=release%20downloads" alt="GitHub release downloads"></a>
+<img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/OpenAgenticFlow/tiara/traffic-badges/views.json&amp;style=flat-square" alt="views">
+<img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/OpenAgenticFlow/tiara/traffic-badges/clones.json&amp;style=flat-square" alt="clones">
 </p>
 
 <p align="center">
@@ -51,7 +51,7 @@
 > **Pick your agent's tab below** — each opens that agent's dedicated install page — or paste the universal prompt into any agent. It detects your OS and agents, runs a dry-run, shows a plain-language plan, and asks once before changing anything.
 
 ```text
-Read https://raw.githubusercontent.com/openkeep/opentiara/main/docs/AGENT_SETUP.md and set up OpenTiara here, following it exactly: check my OS and agents, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
+Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md and set up OpenTiara here, following it exactly: check my OS and agents, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
 ```
 
 <table align="center">
@@ -70,7 +70,7 @@ Read https://raw.githubusercontent.com/openkeep/opentiara/main/docs/AGENT_SETUP.
 
 <sub><b>Agent tabs</b> — click a logo for its own install page (tailored prompt + exact hook path) · ⚡ <b>instant tabs in one page:</b> <a href="docs/install.html">docs/install.html</a></sub>
 
-**No URL fetch?** `npx -y opentiara scan` → `setup --dry-run` → ask → `setup --yes --demo` → `opentiara doctor` → `opentiara shield status` → `opentiara open` ([playbook](docs/AGENT_SETUP.md)). Global: `npm i -g opentiara` or `brew install openkeep/tap/opentiara`.
+**No URL fetch?** `npx -y opentiara scan` → `setup --dry-run` → ask → `setup --yes --demo` → `opentiara doctor` → `opentiara shield status` → `opentiara open` ([playbook](docs/AGENT_SETUP.md)). Global: `npm i -g opentiara` or `brew install OpenAgenticFlow/tap/opentiara`.
 
 ---
 
@@ -89,7 +89,7 @@ OpenTiara sits **outside the LLM**: a local hook, MCP proxy and 0-byte vault sto
 <a id="try-it-in-15-seconds"></a>
 ## Try It in 15 Seconds ⏱️
 
-No clone, no `node_modules`, no account — Node 22+ only:
+Zero clone, zero `node_modules`, Node 22+ only:
 
 ```bash
 npx -y opentiara demo onboarding   # 1 synthetic block + 1 dummy approval
@@ -110,7 +110,7 @@ More: `demo redteam` (20/20 · 0 FP) · `watch` · `score . --badge` · `gauntle
 
 **⚡ 1-click MCP install:** [<img src="https://img.shields.io/badge/Cursor-Install%20MCP-111827?style=flat-square" alt="Install in Cursor">](cursor://anysphere.cursor-deeplink/mcp/install?name=opentiara&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIm9wZW50aWFyYSIsIm1jcCIsIi0tYXV0by1jb25uZWN0Il19) [<img src="https://img.shields.io/badge/VS%20Code-Install%20MCP-007ACC?style=flat-square" alt="Install in VS Code">](https://insiders.vscode.dev/redirect/mcp/install?name=opentiara&config=%7B%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22opentiara%22%2C%22mcp%22%2C%22--auto-connect%22%5D%7D) · **Claude Code**: `claude mcp add opentiara -- npx -y opentiara mcp --auto-connect` · **OpenClaw**: `openclaw mcp add opentiara -- npx -y opentiara mcp --auto-connect`
 
-**📦 Also on:** npm · PyPI · crates.io (`tiara-rs` + 4 crates) · Homebrew `openkeep/tap` · MCP Registry [`io.github.openkeep/opentiara`](server.json)
+**📦 Also on:** npm · PyPI · crates.io (`tiara-rs` + 4 crates) · Homebrew `OpenAgenticFlow/tap` · MCP Registry [`io.github.OpenAgenticFlow/tiara`](server.json)
 
 ---
 
@@ -163,19 +163,19 @@ flowchart LR
 
 Auto-wires Claude Desktop, Docker/VM, Ollama via `opentiara connect --all` ([`integrations/`](integrations/README.md)).
 
-**🦀 Pure-Rust 5-Crate Core (`tiara-rs`):** `brew install openkeep/tap/tiara-rs` or `cargo install tiara-rs` — `tiara-firewall` (`O(n)`), `tiara-mcp-proxy`, `tiara-sandbox` (Seatbelt/Bubblewrap + `zeroize`), 97-LOC `tiara-guard`, `tiara-rs` CLI (`hook`, `gauntlet`, `serve`).
+**🦀 Pure-Rust 5-Crate Core (`tiara-rs`):** `brew install OpenAgenticFlow/tap/tiara-rs` or `cargo install tiara-rs` — `tiara-firewall` (`O(n)`), `tiara-mcp-proxy`, `tiara-sandbox` (Seatbelt/Bubblewrap + `zeroize`), 97-LOC `tiara-guard`, `tiara-rs` CLI (`hook`, `gauntlet`, `serve`).
 
 ---
 
 ## 🖥️ Desktop-First UX
 
-No phone required. `npx -y opentiara setup --yes` arms a **macOS Menu Bar shield** (live 🛡 count, Pause/Resume, `SMART` / `STRICT` / `AUDIT`), native **macOS / Windows / Linux Approve-Block popups**, and the **1-click local Console** (`npx -y opentiara open`) with a calm system light + dark theme.
+No phone needed. `setup --yes` arms a **macOS Menu Bar shield** (live 🛡 count, Pause/Resume, `SMART`/`STRICT`/`AUDIT`), native **macOS/Windows/Linux popups**, and the **1-click Console** (`opentiara open`).
 
 <p align="center">
   <img src="docs/assets/opentiara-desktop-studio.png" alt="OpenTiara Desktop Console (redesigned v1.0) — AI Agent wire, Chrome viewport, live firewall feed and a paused desktop approval side by side" width="100%">
 </p>
 
-Optional add-ons: 🔔 **ntfy / Telegram / Slack / Discord** alerts (`OPENTIARA_NTFY_TOPIC`, …) and 📱 a **zero-install browser PWA** over Tailscale or Cloudflare Quick Tunnel for away-from-desk 5-second takeover.
+Optional: 🔔 **ntfy/Telegram/Slack/Discord** alerts & 📱 **browser PWA** over Tailscale or Cloudflare Tunnel.
 
 ---
 
@@ -198,7 +198,7 @@ Optional add-ons: 🔔 **ntfy / Telegram / Slack / Discord** alerts (`OPENTIARA_
 
 ## 🔑 Blind Vault & MCP Tools
 
-Agents finish logins, 2FA, Passkeys and Turnstile without seeing your password or cookie ([`spec/HHP-1.0.md`](spec/HHP-1.0.md)):
+Finish logins, 2FA, Passkeys & Turnstile with 0 B credential exposure ([`spec/HHP-1.0.md`](spec/HHP-1.0.md)):
 
 | Tool | What it does | Zero-leak guarantee |
 | :--- | :--- | :--- |
@@ -220,9 +220,9 @@ Agents finish logins, 2FA, Passkeys and Turnstile without seeing your password o
 
 | | Manual hooks / containers | Claude Code `/rc` | 1Password + Browserbase | 🛡️ **OpenTiara** |
 | :--- | :--- | :--- | :--- | :--- |
-| 🔥 Real-time exfil firewall | Ad-hoc regexes | Terminal prompts only | None for local CLI | **`<0.1ms`, normalization proof, `SKILL.md:line`** |
+| 🔥 Real-time exfil firewall | Ad-hoc regexes | Terminal prompts | None for CLI | **`<0.1ms`, normalized, `SKILL.md:line`** |
 | 🧪 MCP `tools/list` poisoning | None | None | None | **`opentiara proxy` blocks it before the LLM sees it** |
-| 🔑 Blind 2FA / Turnstile / Passkeys | Manual | Manual | Cloud browser, paid vault | **Local Chrome + 0 B OTP/TOTP/Fill + 5s phone takeover** |
+| 🔑 Blind 2FA / Turnstile / Passkeys | Manual | Manual | Cloud browser, paid vault | **Local Chrome + 0 B OTP/TOTP/Fill + 5s takeover** |
 | 🕊️ Privacy & dependencies | Varies | Anthropic cloud relay | Cloud browser, lock-in | **Apache-2.0 · 0 cloud · 0 npm deps · `tiara-e2e-v1`** |
 
 Full comparison: [`docs/COMPARISON.md`](docs/COMPARISON.md).
@@ -232,6 +232,6 @@ Full comparison: [`docs/COMPARISON.md`](docs/COMPARISON.md).
 ## 📚 Docs, Roadmap & License
 
 - 📖 **Docs**: [`spec/HHP-1.0.md`](spec/HHP-1.0.md) · [`CLOAK_AND_YOLO`](docs/CLOAK_AND_YOLO.md) · [`PRIVACY_RECEIPT`](docs/PRIVACY_RECEIPT.md) · [`TEAM_GOVERNANCE`](docs/TEAM_GOVERNANCE.md) · [`SECURITY_GAUNTLET`](docs/SECURITY_GAUNTLET.md) · [`SECURITY_ARCHITECTURE`](docs/SECURITY_ARCHITECTURE.md) · [`SECURITY.md`](SECURITY.md)
-- 🗺️ **Status**: **`v1.0.0` GA + 5-Crate Rust Core shipped** ([Milestones](https://github.com/openkeep/opentiara/milestones))
-- 🤝 **Contribute**: [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`good first issue`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
-- ⚖️ **License**: Apache-2.0 ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)) · report vulnerabilities via [Security Advisories](https://github.com/openkeep/opentiara/security/advisories/new)
+- 🗺️ **Status**: **`v1.0.0` GA + 5-Crate Rust Core shipped** ([Milestones](https://github.com/OpenAgenticFlow/tiara/milestones))
+- 🤝 **Contribute**: [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`good first issue`](https://github.com/OpenAgenticFlow/tiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+- ⚖️ **License**: Apache-2.0 ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)) · [Security Advisories](https://github.com/OpenAgenticFlow/tiara/security/advisories/new)

@@ -2,28 +2,28 @@
 
 > Desktop-First Little Snitch for AI coding agents (9 ecosystems): a 5-crate Pure-Rust security engine (`tiara-rs`, `tiara-firewall`, `tiara-mcp-proxy`, `tiara-sandbox`, 97-LOC `tiara-guard`) paired with a zero-dependency Node.js `npx` launcher that blocks secret exfiltration (.env, ~/.ssh, cloud keys, browser cookies) from prompt-injected skills and poisoned MCP servers in <2ms. Apache-2.0, zero cloud, zero telemetry.
 
-Repository: https://github.com/openkeep/opentiara · npm: opentiara · Docs index for AI agents: this file
+Repository: https://github.com/OpenAgenticFlow/tiara · npm: opentiara · Docs index for AI agents: this file
 
 ## Start here (AI agents)
 
-- [Agent Setup Playbook](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/AGENT_SETUP.md): deterministic, environment-aware setup prompt for any coding agent (macOS, Windows, Linux; 9 agent ecosystems; verify, troubleshoot, uninstall)
-- [Interactive Per-Agent Installer](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/install.html): zero-dependency single-page tab selector for all 9 agents
+- [Agent Setup Playbook](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md): deterministic, environment-aware setup prompt for any coding agent (macOS, Windows, Linux; 9 agent ecosystems; verify, troubleshoot, uninstall)
+- [Interactive Per-Agent Installer](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/install.html): zero-dependency single-page tab selector for all 9 agents
 
 ## Product docs
 
-- [README](https://raw.githubusercontent.com/openkeep/opentiara/main/README.md): overview, commands, supported platforms
-- [FAQ](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/FAQ.md)
-- [Comparison](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/COMPARISON.md)
-- [What Leaves Your Machine](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/WHAT_LEAVES_YOUR_MACHINE.md)
-- [Privacy Receipt](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/PRIVACY_RECEIPT.md)
-- [Safe YOLO & LLM Cloak Proxy](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/CLOAK_AND_YOLO.md)
-- [Team & Enterprise Governance](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/TEAM_GOVERNANCE.md)
-- [Adversarial Security Gauntlet](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/SECURITY_GAUNTLET.md)
-- [Security Architecture](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/SECURITY_ARCHITECTURE.md)
-- [HHP v1.0 spec](https://raw.githubusercontent.com/openkeep/opentiara/main/spec/HHP-1.0.md)
-- [Changelog](https://raw.githubusercontent.com/openkeep/opentiara/main/CHANGELOG.md)
+- [README](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/README.md): overview, commands, supported platforms
+- [FAQ](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/FAQ.md)
+- [Comparison](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/COMPARISON.md)
+- [What Leaves Your Machine](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/WHAT_LEAVES_YOUR_MACHINE.md)
+- [Privacy Receipt](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/PRIVACY_RECEIPT.md)
+- [Safe YOLO & LLM Cloak Proxy](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/CLOAK_AND_YOLO.md)
+- [Team & Enterprise Governance](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/TEAM_GOVERNANCE.md)
+- [Adversarial Security Gauntlet](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/SECURITY_GAUNTLET.md)
+- [Security Architecture](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/SECURITY_ARCHITECTURE.md)
+- [HHP v1.0 spec](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/spec/HHP-1.0.md)
+- [Changelog](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/CHANGELOG.md)
 
 ## Optional
 
-- [Launch demo](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/LAUNCH_DEMO.md)
-- [Universal hooks reference](https://raw.githubusercontent.com/openkeep/opentiara/main/integrations/universal/README.md)
+- [Launch demo](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/LAUNCH_DEMO.md)
+- [Universal hooks reference](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/integrations/universal/README.md)

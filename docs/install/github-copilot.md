@@ -23,7 +23,7 @@
 ### 1 · Paste this into Copilot
 
 ```text
-Read https://raw.githubusercontent.com/openkeep/opentiara/main/docs/AGENT_SETUP.md and set up OpenTiara for GitHub Copilot / VS Code here, following it exactly: wire the Copilot preToolUse + postToolUse hooks in ~/.copilot/hooks/opentiara-firewall.json with `npx -y opentiara shield --agent copilot`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
+Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md and set up OpenTiara for GitHub Copilot / VS Code here, following it exactly: wire the Copilot preToolUse + postToolUse hooks in ~/.copilot/hooks/opentiara-firewall.json with `npx -y opentiara shield --agent copilot`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
 ```
 
 **No URL fetch?** `npx -y opentiara shield --agent copilot` → `npx -y opentiara doctor` → `npx -y opentiara shield status` → `npx -y opentiara open`

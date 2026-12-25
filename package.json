@@ -1,7 +1,7 @@
 {
   "name": "opentiara",
   "version": "1.0.0",
-  "mcpName": "io.github.openkeep/opentiara",
+  "mcpName": "io.github.OpenAgenticFlow/tiara",
   "description": "Little Snitch for Claude Code, OpenClaw & MCP — <0.1ms secret-leak firewall, SKILL.md tracing, and 0-byte Blind Vault.",
   "type": "module",
   "exports": {
@@ -11,13 +11,13 @@
     "./mcp": "./src/mcp/stdio.mjs"
   },
   "license": "Apache-2.0",
-  "homepage": "https://github.com/openkeep/opentiara#readme",
+  "homepage": "https://github.com/OpenAgenticFlow/tiara#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/openkeep/opentiara.git"
+    "url": "git+https://github.com/OpenAgenticFlow/tiara.git"
   },
   "bugs": {
-    "url": "https://github.com/openkeep/opentiara/issues"
+    "url": "https://github.com/OpenAgenticFlow/tiara/issues"
   },
   "keywords": [
     "claude-code",
@@ -37,7 +37,8 @@
     "node": ">=22.0.0"
   },
   "bin": {
-    "opentiara": "src/cli.mjs"
+    "opentiara": "src/cli.mjs",
+    "tiara": "src/cli.mjs"
   },
   "files": [
     "src/",

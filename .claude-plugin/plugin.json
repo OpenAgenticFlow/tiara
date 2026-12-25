@@ -3,11 +3,11 @@
   "version": "1.0.0",
   "description": "Little Snitch for Claude Code — <0.1ms secret-leak firewall (PreToolUse), SKILL.md:line tracing, and 0-byte Blind Vault (MCP).",
   "author": {
-    "name": "OpenKeep Contributors",
-    "url": "https://github.com/openkeep/opentiara"
+    "name": "OpenAgenticFlow Contributors",
+    "url": "https://github.com/OpenAgenticFlow/tiara"
   },
-  "homepage": "https://github.com/openkeep/opentiara#readme",
-  "repository": "https://github.com/openkeep/opentiara",
+  "homepage": "https://github.com/OpenAgenticFlow/tiara#readme",
+  "repository": "https://github.com/OpenAgenticFlow/tiara",
   "license": "Apache-2.0",
   "keywords": [
     "claude-code",

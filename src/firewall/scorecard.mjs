@@ -322,7 +322,7 @@ export function computeRepoTrustScore({
 export function renderTrustScoreBadge(result) {
   const color = gradeBadgeColor(result.grade);
   const label = encodeURIComponent(`${result.grade} (${result.score}/${result.maxScore})`).replace(/-/g, "--");
-  return `[![OpenTiara Trust Score](https://img.shields.io/badge/OpenTiara_Trust-${label}-${color})](https://github.com/openkeep/opentiara)`;
+  return `[![OpenTiara Trust Score](https://img.shields.io/badge/OpenTiara_Trust-${label}-${color})](https://github.com/OpenAgenticFlow/tiara)`;
 }
 
 export function formatTrustScoreReport(result, { color = true } = {}) {

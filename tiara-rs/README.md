@@ -12,4 +12,4 @@ tiara-rs gauntlet --fuzz-iterations 2000
 tiara-rs serve --host 127.0.0.1 --port 7742
 ```
 
-Documentation & full repository: <https://github.com/openkeep/opentiara>
+Documentation & full repository: <https://github.com/OpenAgenticFlow/tiara>

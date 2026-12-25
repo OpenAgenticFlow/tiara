@@ -22,7 +22,7 @@ OpenTiara keeps its Node.js core **compact and zero-dependency (`dependencies: {
 
 `main` is a **protected branch** — direct pushes, force pushes, and branch deletions are disabled for everyone (including maintainers). All changes enter via Pull Requests:
 
-1. **Pick or open an Issue**: Browse [GitHub Milestones](https://github.com/openkeep/opentiara/milestones) or [`good first issue`](https://github.com/openkeep/opentiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) and comment to claim it.
+1. **Pick or open an Issue**: Browse [GitHub Milestones](https://github.com/OpenAgenticFlow/tiara/milestones) or [`good first issue`](https://github.com/OpenAgenticFlow/tiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) and comment to claim it.
 2. **Fork & create a feature branch** from up-to-date `main` (e.g., `feat/vault-bitwarden-cli`, `fix/android-qr-focus`).
 3. **Commit with Conventional Commits** (`feat(...)`, `fix(...)`, `sec(...)`, `docs(...)`, `chore(...)`).
 4. **Open a Pull Request** against `main` using `.github/PULL_REQUEST_TEMPLATE.md` and link the issue (`Closes #<id>`).
@@ -40,7 +40,7 @@ OpenTiara keeps its Node.js core **compact and zero-dependency (`dependencies: {
 ### 1. Node.js Core, Providers & Channels (Node.js 22+, zero `npm install` needed)
 
 ```bash
-git clone https://github.com/openkeep/opentiara.git
+git clone https://github.com/OpenAgenticFlow/tiara.git
 cd opentiara
 
 # Run all unit, provider, channel, MCP zero-leak, and acceptance tests
@@ -87,4 +87,4 @@ Before opening a pull request, confirm your changes preserve all invariants in [
 
 - Use Conventional Commits (`feat(mcp): ...`, `fix(android): ...`, `sec(vault): ...`, `docs(hhp): ...`).
 - All contributions are licensed under the **Apache License 2.0** ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)).
-- Report security vulnerabilities privately via [GitHub Security Advisories](https://github.com/openkeep/opentiara/security/advisories/new) — never in public issues or PRs.
+- Report security vulnerabilities privately via [GitHub Security Advisories](https://github.com/OpenAgenticFlow/tiara/security/advisories/new) — never in public issues or PRs.

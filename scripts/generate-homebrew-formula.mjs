@@ -25,17 +25,18 @@ export function renderOpentiaraFormula({ version, tarballSha256 = null }) {
   const shaLine = tarballSha256 ? `\n  sha256 "${tarballSha256}"` : "";
   return `class Opentiara < Formula
   desc "Open-source Human Sidecar (MCP) for AI agents — Blind OTP, Live Takeover & PAUSED_FOR_HUMAN"
-  homepage "https://github.com/openkeep/opentiara"
-  url "https://github.com/openkeep/opentiara/archive/refs/tags/v${cleanVer}.tar.gz"${shaLine}
+  homepage "https://github.com/OpenAgenticFlow/tiara"
+  url "https://github.com/OpenAgenticFlow/tiara/archive/refs/tags/v${cleanVer}.tar.gz"${shaLine}
   version "${cleanVer}"
   license "Apache-2.0"
-  head "https://github.com/openkeep/opentiara.git", branch: "main"
+  head "https://github.com/OpenAgenticFlow/tiara.git", branch: "main"
 
   depends_on "node"
 
   def install
     libexec.install Dir["*"]
     bin.install_symlink libexec/"src/cli.mjs" => "opentiara"
+    bin.install_symlink libexec/"src/cli.mjs" => "tiara"
   end
 
   test do
@@ -51,11 +52,11 @@ export function renderTiaraRsFormula({ version, tarballSha256 = null }) {
   const shaLine = tarballSha256 ? `\n  sha256 "${tarballSha256}"` : "";
   return `class TiaraRs < Formula
   desc "Pure-Rust OpenTiara Human Sidecar daemon with zeroize vault and <100 LOC HITL guard"
-  homepage "https://github.com/openkeep/opentiara"
-  url "https://github.com/openkeep/opentiara/archive/refs/tags/v${cleanVer}.tar.gz"${shaLine}
+  homepage "https://github.com/OpenAgenticFlow/tiara"
+  url "https://github.com/OpenAgenticFlow/tiara/archive/refs/tags/v${cleanVer}.tar.gz"${shaLine}
   version "${cleanVer}"
   license "Apache-2.0"
-  head "https://github.com/openkeep/opentiara.git", branch: "main"
+  head "https://github.com/OpenAgenticFlow/tiara.git", branch: "main"
 
   depends_on "rust" => :build
 

@@ -96,7 +96,7 @@ test("OpenTiaraClient SDK connects via explicit creds and runtime.json auto-disc
 test("package.json, server.json, and Claude Code plugin manifests are valid, zero-dep, and version-aligned", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
   assert.deepEqual(pkg.dependencies, {});
-  assert.equal(pkg.mcpName, "io.github.openkeep/opentiara");
+  assert.equal(pkg.mcpName, "io.github.OpenAgenticFlow/tiara");
   assert.equal(pkg.exports["."], "./src/client/index.mjs");
   assert.equal(pkg.exports["./client"], "./src/client/index.mjs");
   assert.equal(pkg.exports["./guard"], "./src/guard/index.mjs");
@@ -114,7 +114,7 @@ test("package.json, server.json, and Claude Code plugin manifests are valid, zer
   const hooks = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, ".claude-plugin/hooks/hooks.json"), "utf8"));
   assert.equal(plugin.name, "opentiara");
   assert.equal(plugin.version, pkg.version);
-  assert.equal(marketplace.name, "openkeep");
+  assert.equal(marketplace.name, "openagenticflow");
   assert.equal(marketplace.plugins[0].name, "opentiara");
   assert.ok(hooks.hooks.PreToolUse[0].hooks[0].command.includes("pre-tool-use-hook.mjs"));
   assert.ok(fs.existsSync(path.join(REPO_ROOT, ".claude-plugin/skills/opentiara-pair/SKILL.md")));

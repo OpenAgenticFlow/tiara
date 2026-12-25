@@ -10,7 +10,7 @@ Zero-CDP-flag Blind OTP & Blind Fill companion for Chrome. Instead of relaunchin
 
 ## 1-Click Setup (No `git clone` Required)
 
-1. Either download `opentiara-chrome-extension-vX.Y.Z.zip` from [GitHub Releases](https://github.com/openkeep/opentiara/releases) and unzip it, **or** print the bundled extension folder path directly from npm:
+1. Either download `opentiara-chrome-extension-vX.Y.Z.zip` from [GitHub Releases](https://github.com/OpenAgenticFlow/tiara/releases) and unzip it, **or** print the bundled extension folder path directly from npm:
 
 ```bash
 npx -y opentiara extension path

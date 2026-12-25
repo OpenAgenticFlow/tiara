@@ -18,7 +18,7 @@ jobs:
           TRAFFIC_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
         run: |
           if [ -z "$TRAFFIC_TOKEN" ]; then
-            echo "::error::Missing TRAFFIC_TOKEN secret (fine-grained PAT with Administration: Read on openkeep/opentiara)."
+            echo "::error::Missing TRAFFIC_TOKEN secret (fine-grained PAT with Administration: Read on OpenAgenticFlow/tiara)."
             exit 1
           fi
 

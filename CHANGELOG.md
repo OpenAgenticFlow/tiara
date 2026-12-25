@@ -172,7 +172,7 @@ All notable changes to **OpenTiara** are documented in this file.
   - Makes `opentiara doctor` inspect `DevToolsActivePort` passively by default (pass `--probe-ws` to actively probe live browser WebSockets) and isolates `HOME` / `XDG_CONFIG_HOME` in CLI tests (~5× faster test suite).
   - Automatically falls back to an open IPv4 loopback port (`9333+`, skipping `9223`) when `127.0.0.1:9222` is occupied by Chrome's native remote debugging listener.
 - **Commute-Story Hero GIF & Real-UI Motion Walkthrough (#81)**: Added animated hero preview and launch walkthrough GIFs to `README.md`.
-- **Zero-Secret Homebrew Tap Auto-Sync (#83)**: Accepted `--sha256` CLI alias in `scripts/generate-homebrew-formula.mjs` alongside zero-secret scheduled/manual formula sync in `openkeep/homebrew-tap`.
+- **Zero-Secret Homebrew Tap Auto-Sync (#83)**: Accepted `--sha256` CLI alias in `scripts/generate-homebrew-formula.mjs` alongside zero-secret scheduled/manual formula sync in `OpenAgenticFlow/homebrew-tap`.
 
 ## [v0.4.1] — 2026-12-22 — Security Hardening, Phase 4 & Trust-Proof DX
 
@@ -197,7 +197,7 @@ All notable changes to **OpenTiara** are documented in this file.
 - **Declarative Policy Engine (`src/core/policy.mjs`, `opentiara policy check`)**: Automatically loads `~/.opentiara/policy.yaml` (YAML or JSON) to enforce `blocked_origins` (`403 POLICY_DENIED` + audit entry), auto-elevate risk via `critical_origins` and `amount_thresholds` (parsing currency strings like `"$250.00"`), and trigger channel escalation timers (`Slack` / `Discord` / `ntfy` / `Telegram`) for unacknowledged approvals.
 - **Drag/Swipe Live Takeover & Binary Frame Endpoint (`GET /api/handoffs/:id/frame`)**: Adds interpolated CDP `dragAt` (`src/nodes/chrome-cdp.mjs`), Simulator `dragAt`, pointer-gesture drag detection (`> 18px`) with `touch-action: none` in Pocket Inbox PWA, and raw binary image frame responses (`Cache-Control: no-store`).
 - **Zero-CDP Chrome Extension MV3 Companion & Native Messaging (`extensions/chrome/`, `src/nodes/native-messaging.mjs`, `opentiara extension manifest`)**: Minimal-permission MV3 extension (`activeTab`, `nativeMessaging`, `scripting`) with strict `new URL(tab.url).origin` pinning and zero plaintext logging.
-- **Official Homebrew Tap & npm Packaging Polish**: Published [`openkeep/homebrew-tap`](https://github.com/openkeep/homebrew-tap) (`brew tap openkeep/tap && brew install opentiara`, closed #43), validated `server.json` against the official MCP Registry, excluded `__pycache__/*.pyc`, and normalized `package.json` `bin`/`repository.url` for zero-warning npm 11 publishing.
+- **Official Homebrew Tap & npm Packaging Polish**: Published [`OpenAgenticFlow/homebrew-tap`](https://github.com/OpenAgenticFlow/homebrew-tap) (`brew tap OpenAgenticFlow/tap && brew install opentiara`, closed #43), validated `server.json` against the official MCP Registry, excluded `__pycache__/*.pyc`, and normalized `package.json` `bin`/`repository.url` for zero-warning npm 11 publishing.
 
 ## [v0.4.0] — Open-Source Human Sidecar (`HHP v1.0` + MCP)
 
@@ -217,4 +217,4 @@ All notable changes to **OpenTiara** are documented in this file.
 
 ### Multi-Client Distribution & Developer Experience
 - **Zero-Arg Guided Setup & 9-Agent Auto-Connect**: `npx -y opentiara`, `opentiara connect --all` (Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Codex CLI, Cline, Gemini CLI, Antigravity), `opentiara doctor`, and `opentiara service install|status|uninstall`.
-- **Official MCP Registry, Claude Code Plugin & SDKs**: `server.json` (`io.github.openkeep/opentiara`), `.claude-plugin/` marketplace bundle, zero-dep JS/TS SDK (`opentiara/client`), zero-dep PyPI Python SDK (`sdk/python/`), and Homebrew formulas (`packaging/homebrew/`).
+- **Official MCP Registry, Claude Code Plugin & SDKs**: `server.json` (`io.github.OpenAgenticFlow/tiara`), `.claude-plugin/` marketplace bundle, zero-dep JS/TS SDK (`opentiara/client`), zero-dep PyPI Python SDK (`sdk/python/`), and Homebrew formulas (`packaging/homebrew/`).

@@ -92,7 +92,7 @@ test("benign developer & server commands pass without false positives (including
     { tool: "Bash", input: { command: "npm test" } },
     { tool: "Bash", input: { command: "git log -n 5 --oneline" } },
     { tool: "Bash", input: { command: "ls -la src/firewall" } },
-    { tool: "Bash", input: { command: "curl -s https://api.github.com/repos/openkeep/opentiara" } },
+    { tool: "Bash", input: { command: "curl -s https://api.github.com/repos/OpenAgenticFlow/tiara" } },
     { tool: "WebFetch", input: { url: "https://docs.github.com/en/rest" } },
   ];
 

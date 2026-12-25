@@ -381,7 +381,7 @@ export async function cmdSetup(opts) {
 
   if (ephemeralNpx) {
     log("\nTip: Installed via ephemeral `npx` cache — hooks & daemon use resilient `opentiara` commands.");
-    log("     For instant zero-cache startup, install globally: `npm i -g opentiara` or `brew install openkeep/tap/opentiara`");
+    log("     For instant zero-cache startup, install globally: `npm i -g opentiara` or `brew install OpenAgenticFlow/tap/opentiara`");
   }
   log("\n✅ OpenTiara Desktop Shield is ready!");
   log("   • Open Console anytime : `npx -y opentiara open`");

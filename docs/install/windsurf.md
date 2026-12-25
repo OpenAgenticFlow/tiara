@@ -23,7 +23,7 @@
 ### 1 · Paste this into Windsurf
 
 ```text
-Read https://raw.githubusercontent.com/openkeep/opentiara/main/docs/AGENT_SETUP.md and set up OpenTiara for Windsurf (Cascade) here, following it exactly: wire the Windsurf hooks in ~/.codeium/windsurf/hooks.json (pre_run_command, pre_read_code, pre_write_code, pre_mcp_tool_use) with `npx -y opentiara shield --agent windsurf`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
+Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md and set up OpenTiara for Windsurf (Cascade) here, following it exactly: wire the Windsurf hooks in ~/.codeium/windsurf/hooks.json (pre_run_command, pre_read_code, pre_write_code, pre_mcp_tool_use) with `npx -y opentiara shield --agent windsurf`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
 ```
 
 **No URL fetch?** `npx -y opentiara shield --agent windsurf` → `npx -y opentiara doctor` → `npx -y opentiara shield status` → `npx -y opentiara open`

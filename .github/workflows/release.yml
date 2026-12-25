@@ -207,7 +207,7 @@ jobs:
           fi
 
   publish-mcp:
-    name: Publish io.github.openkeep/opentiara to Official MCP Registry (OIDC)
+    name: Publish io.github.OpenAgenticFlow/tiara to Official MCP Registry (OIDC)
     needs: [publish-npm]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -331,7 +331,7 @@ jobs:
             local ver
             ver="$(awk -F '"' '/^version[[:space:]]*=/ {print $2; exit}' "$manifest")"
             local http_code
-            http_code="$(curl -s -o /dev/null -w '%{http_code}' -H 'User-Agent: opentiara-release-ci (https://github.com/openkeep/opentiara)' "https://crates.io/api/v1/crates/${name}/${ver}")"
+            http_code="$(curl -s -o /dev/null -w '%{http_code}' -H 'User-Agent: opentiara-release-ci (https://github.com/OpenAgenticFlow/tiara)' "https://crates.io/api/v1/crates/${name}/${ver}")"
             if [ "$http_code" = "200" ]; then
               echo "${name}@${ver} is already published on crates.io; skipping."
               return 0
@@ -394,7 +394,7 @@ jobs:
           skip-existing: true
 
   update-homebrew-tap:
-    name: Update openkeep/homebrew-tap formulas (optional, token-gated)
+    name: Update OpenAgenticFlow/homebrew-tap formulas (optional, token-gated)
     needs: [github-release]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -408,7 +408,7 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Sync Formula/opentiara.rb & Formula/tiara-rs.rb to openkeep/homebrew-tap
+      - name: Sync Formula/opentiara.rb & Formula/tiara-rs.rb to OpenAgenticFlow/homebrew-tap
         env:
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
@@ -421,11 +421,11 @@ jobs:
           VERSION="${TAG#v}"
           TARBALL="opentiara-${TAG}.tar.gz"
           curl --fail --location --silent --show-error \
-            -o "$TARBALL" "https://github.com/openkeep/opentiara/archive/refs/tags/${TAG}.tar.gz"
+            -o "$TARBALL" "https://github.com/OpenAgenticFlow/tiara/archive/refs/tags/${TAG}.tar.gz"
           SHA="$(sha256sum "$TARBALL" | awk '{print $1}')"
           rm -f "$TARBALL"
 
-          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/openkeep/homebrew-tap.git" tap
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/OpenAgenticFlow/homebrew-tap.git" tap
           node scripts/generate-homebrew-formula.mjs \
             --version "$VERSION" \
             --sha256 "$SHA" \

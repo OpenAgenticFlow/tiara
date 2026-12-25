@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/openkeep/opentiara/blob/main/spec/hhp-1.0.schema.json",
+  "$id": "https://github.com/OpenAgenticFlow/tiara/blob/main/spec/hhp-1.0.schema.json",
   "title": "Human Handoff Protocol (HHP v1.0) Schema",
   "type": "object",
   "$defs": {
