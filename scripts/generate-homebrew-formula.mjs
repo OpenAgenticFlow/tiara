@@ -21,7 +21,7 @@ function parseArgs(argv) {
 }
 
 export function renderOpentiaraFormula({ version, tarballSha256 = null }) {
-  const cleanVer = String(version || "0.11.0").replace(/^v/, "");
+  const cleanVer = String(version || "1.0.0").replace(/^v/, "");
   const shaLine = tarballSha256 ? `\n  sha256 "${tarballSha256}"` : "";
   return `class Opentiara < Formula
   desc "Open-source Human Sidecar (MCP) for AI agents — Blind OTP, Live Takeover & PAUSED_FOR_HUMAN"
@@ -47,7 +47,7 @@ end
 }
 
 export function renderTiaraRsFormula({ version, tarballSha256 = null }) {
-  const cleanVer = String(version || "0.11.0").replace(/^v/, "");
+  const cleanVer = String(version || "1.0.0").replace(/^v/, "");
   const shaLine = tarballSha256 ? `\n  sha256 "${tarballSha256}"` : "";
   return `class TiaraRs < Formula
   desc "Pure-Rust OpenTiara Human Sidecar daemon with zeroize vault and <100 LOC HITL guard"
@@ -73,7 +73,7 @@ end
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
   const args = parseArgs(process.argv.slice(2));
-  const version = args.version || "0.11.0";
+  const version = args.version || "1.0.0";
   const tarballSha256 = args["tarball-sha256"] || args.sha256 || null;
   const outDir = args["out-dir"] || null;
 

@@ -12,8 +12,8 @@ android {
         applicationId = "dev.opentiara.companion"
         minSdk = 28
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.11.0"
+        versionCode = 15
+        versionName = "1.0.0"
     }
 
     buildFeatures {
