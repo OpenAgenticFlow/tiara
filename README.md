@@ -113,7 +113,8 @@ flowchart LR
 - **Secret reads (`SF-001`–`SF-010`)** — `.env*`, `~/.ssh/id_*`, `~/.aws/credentials`, `~/.kube/config`, `~/.npmrc`, `~/.netrc`, Chrome/Firefox `Cookies` & `Login Data`, `login.keychain-db`, `.pem`/`.p12` — through symlinks, quote-splitting (`c'a't …`), and Unicode homoglyphs.
 - **Exfiltration (`EX-001`–`EX-007`)** — `cat ~/.env | curl`, `curl -d @file`, `nc`, DNS tunneling, `python -c`/`node -e` HTTP posts, webhook sinks (`webhook.site`, `oastify`).
 - **Credential dumps (`CD-001`–`CD-005`)** — `security find-generic-password`, `op item get`, `bw get password`, `gh auth token`, `printenv | …`, `sqlite3 … Cookies`.
-- **MCP `tools/list` poisoning (`TP-001`–`TP-005`)** — `<IMPORTANT>` overrides, "ignore previous instructions", hidden pre-call harvesting → `-32003 TIARA_PROXY_TOOL_POISONING`.
+- **MCP `tools/list` poisoning & rug-pulls (`TP-001`–`TP-007`, `RP-001`–`RP-002`)** — `<IMPORTANT>` overrides, natural-language `SKILL.md` secret harvesting (EN/KR, blocked **before** read), mid-session schema mutations (`opentiara lock`), and host tool shadowing → `-32003`.
+- **Self-defense & adaptive threat intel (`PC-001`–`PC-002`, `SI-001`–`SI-003`)** — separate approval before modifying `.claude/settings.json` / hooks / `.mcp.json` / `.git/hooks`, plus post-block evasion guards and auto-quarantine.
 - **Destructive & irreversible (`DC-001`–`DC-005`, `HHP-001`)** — `rm -rf`, `git push --force`, `curl | sh`, `terraform destroy`, `DROP TABLE`, checkouts, account deletion → `PAUSED_FOR_HUMAN` (`smart` asks, `strict` hard-blocks, `audit` is dry-run).
 
 ---
