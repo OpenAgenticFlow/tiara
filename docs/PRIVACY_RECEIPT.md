@@ -67,8 +67,10 @@ All regexes are compiled through `assertLinearSafeRegex` (zero ReDoS), have **ze
 - A file read by an agent that has **no PostToolUse hook** installed is not visible (install with `opentiara setup --yes`).
 - Detection is pattern/validator based: unusual formats (e.g. unlabeled free-form addresses or passport numbers) may be missed, and some look-alike strings can be flagged. It is a receipt, not a compliance audit.
 
-## Phase 2 (not in this PR)
+## Phase 2 (Shipped in `v0.11`!)
 
-- Opt-in local **egress proxy** via `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL` (no MITM certificate needed) with **reversible placeholder substitution** (`{{TIARA_SECRET_N}}`) for LLM API calls, plus an explicit distinction between real external API auth (`401` on masked values → Blind Vault injection / block exfil).
-- Interactive prompt actions: `[Redact / 가려서 보내기]`, `[Block / 차단]`, `[Allow once / 이번만 허용]`.
-- Tracking: see the "AI Privacy Receipt & Monitoring" tracking issue on GitHub.
+Phase 2 is now live as the **Zero-Cert Local LLM Cloak Proxy** — see [docs/CLOAK_AND_YOLO.md](CLOAK_AND_YOLO.md):
+
+- Opt-in local loopback egress proxy via `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL` / `GOOGLE_GEMINI_BASE_URL` (`eval "$(npx -y opentiara cloak env)"`) — no MITM certificate needed.
+- Reversible RAM-only `{{TIARA_*_N}}` placeholder substitution with split-chunk SSE streaming rehydration, `401` real-auth pass-through safeguard, and `auto` / `block` / `ask` modes.
+- Every cloaked request records a masked-only `llm_cloak` event surfaced in `npx -y opentiara receipt`.

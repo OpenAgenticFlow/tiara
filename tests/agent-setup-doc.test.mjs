@@ -23,6 +23,8 @@ const CLI_SUBCOMMANDS = new Set([
   "allow",
   "scan",
   "lock",
+  "yolo",
+  "cloak",
   "receipt",
   "open",
   "menubar",

@@ -22,6 +22,8 @@ import { cmdConnect, cmdService } from "./cli/commands/connect.mjs";
 import { cmdOpen, cmdMenubar } from "./cli/commands/open.mjs";
 import { cmdWatch, cmdDemo } from "./cli/commands/demo.mjs";
 import { cmdLock } from "./cli/commands/lock.mjs";
+import { cmdYolo } from "./cli/commands/yolo.mjs";
+import { cmdCloak } from "./cli/commands/cloak.mjs";
 import { cmdValidate, cmdCdpTabs, cmdHarness, cmdCompletion, cmdProxy } from "./cli/commands/utility.mjs";
 import { cmdStart } from "./cli/hub.mjs";
 import { runUniversalHookCli } from "./firewall/universal-hook.mjs";
@@ -44,6 +46,17 @@ async function main() {
       }
     }
     await cmdProxy(rawArgv.slice(1));
+    return;
+  }
+  if (rawArgv[0] === "yolo") {
+    const dd = rawArgv.indexOf("--");
+    const head = dd === -1 ? rawArgv : rawArgv.slice(0, dd);
+    if (head.includes("--help") || head.includes("-h")) {
+      printHelp();
+      return;
+    }
+    const yoloOpts = parseArgs(head);
+    cmdYolo(rawArgv, yoloOpts);
     return;
   }
   const args = parseArgs(rawArgv);
@@ -69,6 +82,8 @@ async function main() {
     cmdScan(args);
   } else if (command === "lock") {
     cmdLock(args);
+  } else if (command === "cloak") {
+    cmdCloak(args);
   } else if (command === "open") {
     await cmdOpen(args);
   } else if (command === "menubar") {

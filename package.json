@@ -54,6 +54,7 @@
     "server.json",
     ".claude-plugin/",
     "docs/AGENT_SETUP.md",
+    "docs/CLOAK_AND_YOLO.md",
     "docs/COMPARISON.md",
     "docs/FAQ.md",
     "docs/LAUNCH_DEMO.md",

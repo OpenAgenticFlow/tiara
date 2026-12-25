@@ -14,6 +14,8 @@ Repository: https://github.com/openkeep/opentiara · npm: opentiara · Docs inde
 - [FAQ](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/FAQ.md)
 - [Comparison](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/COMPARISON.md)
 - [What Leaves Your Machine](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/WHAT_LEAVES_YOUR_MACHINE.md)
+- [Privacy Receipt](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/PRIVACY_RECEIPT.md)
+- [Safe YOLO & LLM Cloak Proxy](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/CLOAK_AND_YOLO.md)
 - [Security Architecture](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/SECURITY_ARCHITECTURE.md)
 - [HHP v1.0 spec](https://raw.githubusercontent.com/openkeep/opentiara/main/spec/HHP-1.0.md)
 - [Changelog](https://raw.githubusercontent.com/openkeep/opentiara/main/CHANGELOG.md)
