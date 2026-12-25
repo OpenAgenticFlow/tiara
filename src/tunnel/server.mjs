@@ -59,6 +59,7 @@ import {
   renderPairingLockHtml,
   sendJson,
 } from "./http-utils.mjs";
+import { createAuthCodeManager, isStrictlyLoopbackRequest } from "./auth-bootstrap.mjs";
 
 export { assertSafeBindHost };
 
@@ -128,92 +129,17 @@ export function createTiaraServer({
   const MAX_FRAME_STREAMS = 16;
   const failedPairAttempts = new Map();
   const MAX_FAILED_PAIR_KEYS = 4096;
-  const oneTimePairingCodes = new Map();
-  const MAX_ONE_TIME_CODES = 64;
-  const localBootstrapCodes = new Map();
-  const MAX_LOCAL_BOOTSTRAP_CODES = 32;
-  const LOCAL_BOOTSTRAP_TTL_MS = 60 * 1000;
-
-  function isStrictlyLoopbackRequest(req) {
-    const rawAddr = String(req?.socket?.remoteAddress || "").trim();
-    const isLoopbackAddr =
-      rawAddr === "127.0.0.1" || rawAddr === "::1" || rawAddr === "::ffff:127.0.0.1";
-    if (!isLoopbackAddr) return false;
-    const h = req?.headers || {};
-    if (
-      h["x-forwarded-for"] ||
-      h["forwarded"] ||
-      h["cf-connecting-ip"] ||
-      h["tailscale-user-login"] ||
-      h["x-real-ip"]
-    ) {
-      return false;
-    }
-    return true;
-  }
-
-  function mintLocalBootstrapUrl({ ticketId = null, view = null } = {}) {
-    const now = Date.now();
-    for (const [k, entry] of localBootstrapCodes.entries()) {
-      if (entry.expiresAt <= now) localBootstrapCodes.delete(k);
-    }
-    if (localBootstrapCodes.size >= MAX_LOCAL_BOOTSTRAP_CODES) {
-      const oldest = localBootstrapCodes.keys().next().value;
-      if (oldest) localBootstrapCodes.delete(oldest);
-    }
-    const code = crypto.randomBytes(32).toString("hex");
-    let targetHash = "";
-    if (ticketId && typeof ticketId === "string" && ticketId.trim()) {
-      targetHash = `#ticket=${encodeURIComponent(ticketId.trim())}`;
-    } else if (view === "firewall") {
-      targetHash = "#firewall";
-    } else if (view === "studio") {
-      targetHash = "#studio";
-    }
-    localBootstrapCodes.set(code, {
-      createdAt: now,
-      expiresAt: now + LOCAL_BOOTSTRAP_TTL_MS,
-      targetHash,
-    });
-    const addr = server.address();
-    const boundPort = addr && typeof addr === "object" ? addr.port : port;
-    return {
-      code,
-      url: `http://127.0.0.1:${boundPort}/auth/local?code=${code}`,
-      targetHash,
-      expiresInSec: Math.round(LOCAL_BOOTSTRAP_TTL_MS / 1000),
-    };
-  }
-
-  function mintOneTimePairingCode({ ttlMs = 5 * 60 * 1000 } = {}) {
-    const code = crypto.randomBytes(18).toString("base64url");
-    const now = Date.now();
-    for (const [k, exp] of oneTimePairingCodes.entries()) {
-      if (exp <= now) oneTimePairingCodes.delete(k);
-    }
-    if (oneTimePairingCodes.size >= MAX_ONE_TIME_CODES) {
-      const oldest = oneTimePairingCodes.keys().next().value;
-      if (oldest) oneTimePairingCodes.delete(oldest);
-    }
-    oneTimePairingCodes.set(code, now + Math.max(1000, Number(ttlMs) || 300_000));
-    return code;
-  }
-
-  function consumeOneTimePairingCode(candidate) {
-    if (typeof candidate !== "string" || candidate.length < 16) return false;
-    const now = Date.now();
-    for (const [stored, exp] of oneTimePairingCodes.entries()) {
-      if (exp <= now) {
-        oneTimePairingCodes.delete(stored);
-        continue;
-      }
-      if (isTokenValid(candidate, stored)) {
-        oneTimePairingCodes.delete(stored);
-        return true;
-      }
-    }
-    return false;
-  }
+  const {
+    localBootstrapCodes,
+    mintLocalBootstrapUrl,
+    mintOneTimePairingCode,
+    consumeOneTimePairingCode,
+  } = createAuthCodeManager({
+    getBoundPort: () => {
+      const addr = server.address();
+      return addr && typeof addr === "object" ? addr.port : port;
+    },
+  });
   const MAX_ACTIVE_SESSIONS = 32;
   const sessionStore = new PersistentSessionStore({
     filePath: sessionStorePath,

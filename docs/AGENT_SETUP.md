@@ -267,4 +267,3 @@ Network: the Hub listens on `127.0.0.1:7742` only; OpenTiara sends no telemetry 
 - [Security Architecture](SECURITY_ARCHITECTURE.md)
 - [Universal hooks reference](../integrations/universal/README.md)
 - [HHP v1.0 spec](../spec/HHP-1.0.md)
-- [Mobile onboarding (optional)](MOBILE_ONBOARDING.md)

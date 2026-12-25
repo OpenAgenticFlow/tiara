@@ -24,9 +24,9 @@ OpenTiara enforces a strict zero-knowledge trust boundary across **five layers**
 | :--- | :--- | :--- |
 | **Real-Time Agent Exfiltration Firewall** | `src/firewall/rules.mjs` · `src/firewall/index.mjs` · `src/firewall/attribution.mjs` · `src/firewall/scanner.mjs` | 5 linear-safe rule sets (`assertLinearSafeRegex`) blocking `.env`/`~/.ssh`/AWS/Chrome Cookies/Keychain theft, VPS/server attacks (`/proc/*/environ`, `.pgpass`, `.my.cnf`, k8s SA tokens, cloud IMDS `169.254.169.254`, `scp`/`rsync`), outbound `curl`/DNS/socket exfil, credential dumps & MCP `tools/list` poisoning (`-32003`) in `<0.1ms`, defeating NFKC/homoglyph/quote-splitting/ANSI-C hex/`$IFS`/brace-expansion/symlink evasions with exact `SKILL.md:line` forensic attribution |
 | **Bidirectional Output DLP & Injection Neutralizer** | `src/firewall/egress.mjs` · `integrations/claude-code/post-tool-use-hook.mjs` · `integrations/openclaw/` (`tool:post`) · `src/mcp/proxy.mjs` | 12 linear-safe egress DLP rules (`DLP-001`–`DLP-012`) redacting PEM keys, AWS, OpenAI, Anthropic, GitHub, Stripe, Slack, Google API keys, JWTs, DB URIs, Bearer tokens & secret env vars to `[REDACTED_BY_OPENTIARA:<TYPE>]` (**0 secret bytes to LLM**), plus indirect prompt-injection quarantine via `<untrusted_screen_output>` |
-| **App-Layer E2E (`tiara-e2e-v1`)** | `src/crypto/e2e.mjs` · `tiara-rs/src/crypto.rs` · `TiaraE2eCrypto.kt` | Ephemeral ECDH P-256 + HKDF-SHA256 + AES-256-GCM + AAD + anti-replay; 0 plaintext bytes even across Cloudflare Edge |
+| **App-Layer E2E (`tiara-e2e-v1`)** | `src/crypto/e2e.mjs` · `tiara-rs/src/crypto.rs` | Ephemeral ECDH P-256 + HKDF-SHA256 + AES-256-GCM + AAD + anti-replay; 0 plaintext bytes even across Cloudflare Edge |
 | **Blind CDP Firewall (`tiara-cdp-proxy`)** | `src/nodes/cdp-proxy.mjs` (`--cdp-proxy-port`) | Blocks agent `Runtime.evaluate` secret reads, `Network.getCookies`, `Fetch.enable`, and `Debugger.*` (`-32003`) |
-| **Hardware-Signed Approvals (`HHP-APPROVE-V1`)** | `src/crypto/device-signing.mjs` · `DeviceApprovalSigner.kt` | Android Keystore StrongBox/TEE ECDSA P-256 signatures over single-use `approvalNonce` |
+| **Device-Signed Approvals (`HHP-APPROVE-V1`)** | `src/crypto/device-signing.mjs` · `tiara-rs/src/crypto.rs` | Paired-device WebCrypto / OS Keychain ECDSA P-256 signatures over single-use `approvalNonce` |
 | **Declarative Policy Engine** | `src/core/policy.mjs` · `~/.opentiara/policy.yaml` | Origin denylists (`403 POLICY_DENIED`), amount/origin `critical` elevation, and channel escalation timers |
 | **Parameter Binding & Audit Chain** | `src/core/binding.mjs` · `src/core/audit-log.mjs` · `src/core/audit-anchor.mjs` | Single-use SHA-256 `approvalDigest` + `HHP-PAGE-V1` page-state binding, tamper-evident local `audit.jsonl`, and opt-in `HHP-AUDIT-ANCHOR-V1` external anchoring |
 | **Hard Browser Interceptor** | `src/mcp/proxy.mjs` · `src/nodes/cdp-proxy.mjs` | Transparent MCP stdio action proxy (`opentiara proxy`) + CDP `critical_origins` click/submit hard freeze (`TIARA_BLIND_CDP_FROZEN`) |
@@ -47,17 +47,28 @@ OpenTiara enforces a strict zero-knowledge trust boundary across **five layers**
 
 ---
 
-## Pure-Rust Daemon (`tiara-rs`) & `< 100 LOC` `tiara-guard`
+## 5-Crate Pure-Rust Security Workspace (`tiara-rs/`)
+
+OpenTiara follows the `esbuild` / `Biome` hybrid architecture: a **Pure-Rust multi-crate security core** (`<2ms` cold start, guaranteed `O(n)` finite-automaton regex matching, `zeroize` RAM secret wiping) paired with a zero-dependency Node.js `npx` launcher (`src/core/native-rust.mjs`) that transparently delegates to `tiara-rs` when installed and falls back cleanly to Node.js otherwise.
+
+| Crate | Path | Responsibility |
+| :--- | :--- | :--- |
+| **`tiara-guard`** | `tiara-rs/crates/tiara-guard/` | Auditable **`< 100 LOC`** (`97 LOC`) invariant kernel: `PAUSED_FOR_HUMAN`, NFKC/bidi/homoglyph defense, loopback host & CDP assertions |
+| **`tiara-firewall`** | `tiara-rs/crates/tiara-firewall/` | Linear-time `O(n)` firewall (`SF`/`EX`/`CD`/`TP`/`DC`/`PC`), Output DLP (`DLP-001`–`012`), Privacy PII (`PII-001`–`008`), `SI-001`–`003`, 9-agent `<2ms` lifecycle hook, static scanner, 0–100 trust scorecard |
+| **`tiara-mcp-proxy`** | `tiara-rs/crates/tiara-mcp-proxy/` | TOFU `mcp-lock.json` (`RP-001`/`RP-002`) + fail-closed stdio JSON-RPC 2.0 proxy (batch rejection `-32600`, tool poisoning block `-32003`, Output DLP) |
+| **`tiara-sandbox`** | `tiara-rs/crates/tiara-sandbox/` | OS-kernel Safe YOLO confinement (macOS Seatbelt / Linux Bubblewrap + live canary self-test) + `zeroize::Zeroizing<String>` RAM-only `CloakVault` & `StreamingRehydrator` |
+| **`tiara-rs`** | `tiara-rs/src/` | Static CLI & HTTP/SSE Hub (`hook`, `scan`, `score`, `lock`, `proxy`, `yolo`, `cloak`, `gauntlet`, `serve`, `mcp`, `cdp-tabs`, `guard-check`) |
 
 ```bash
 # Install via official Homebrew Tap or crates.io guard crate
 brew tap openkeep/tap && brew install tiara-rs
 cargo add tiara-guard
 
-# Build & verify from source
+# Build & verify full 5-crate workspace from source
 test "$(wc -l < tiara-rs/crates/tiara-guard/src/lib.rs)" -lt 100
-cargo test --manifest-path tiara-rs/Cargo.toml
+cargo test --workspace --manifest-path tiara-rs/Cargo.toml
 cargo build --release --manifest-path tiara-rs/Cargo.toml
+./tiara-rs/target/release/tiara-rs gauntlet --fuzz-iterations 2000
 ./tiara-rs/target/release/tiara-rs serve --host 127.0.0.1 --port 7742
 ```
 
@@ -81,24 +92,3 @@ hitl_guard:
   blocked_action_patterns:
     - "(?i)\\b(pay|wire|transfer|checkout|delete|submit_final|grant_oauth)\\b"
 ```
-
----
-
-## Real-Device Verified Screenshots (Samsung Galaxy `SM-S947N` · Android 17)
-
-<table width="100%">
-  <tr>
-    <td width="33%" align="center" valign="top">
-      <img src="assets/android-companion-approval.png" alt="OpenTiara Android Companion — PAUSED_FOR_HUMAN Approval Card" width="100%"><br>
-      <sub><strong>1-Tap Hardware-Signed Approval</strong><br><code>PAUSED_FOR_HUMAN</code> · ECDSA P-256 (<code>hw=true</code>)</sub>
-    </td>
-    <td width="33%" align="center" valign="top">
-      <img src="assets/android-companion-takeover.png" alt="OpenTiara Pocket Inbox — 5s Live Chrome Touch Takeover" width="100%"><br>
-      <sub><strong>5-Second Live Chrome Takeover</strong><br>Blind Vault + Blind OTP · live DOM touch mirror</sub>
-    </td>
-    <td width="33%" align="center" valign="top">
-      <img src="assets/android-companion-pair-shield.png" alt="OpenTiara Android Companion — Pair & Shield" width="100%"><br>
-      <sub><strong>Pair &amp; Zero-Trust Shield</strong><br>QR pairing · Keystore AES-256-GCM · Blind-OTP</sub>
-    </td>
-  </tr>
-</table>

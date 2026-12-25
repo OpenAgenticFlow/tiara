@@ -1,0 +1,7 @@
+# Mark test fixtures, examples, generated web bundle & packaging formulas so
+# GitHub Linguist reflects actual shipping runtime code (Rust core + slim JS CLI/Hub).
+tests/** linguist-vendored
+test-harness/** linguist-vendored
+examples/** linguist-documentation
+src/web/index.html linguist-generated
+packaging/** linguist-generated

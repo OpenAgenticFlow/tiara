@@ -3,6 +3,7 @@ pub mod binding;
 pub mod capture;
 pub mod cdp;
 pub mod crypto;
+pub mod gauntlet;
 pub mod mcp;
 pub mod server;
 pub mod vault;
