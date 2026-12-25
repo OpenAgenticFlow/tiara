@@ -101,6 +101,8 @@ async function main() {
     await cmdService(args);
   } else if (command === "audit") {
     await cmdAudit(args);
+  } else if (command === "gauntlet") {
+    await cmdAudit({ ...args, _: ["audit", "security", ...args._.slice(1)] });
   } else if (command === "receipt") {
     await cmdReceipt(args);
   } else if (command === "policy") {

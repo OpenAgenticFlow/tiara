@@ -34,6 +34,7 @@ const CLI_SUBCOMMANDS = new Set([
   "connect",
   "service",
   "audit",
+  "gauntlet",
   "policy",
   "extension",
   "native-host",
@@ -292,4 +293,43 @@ test("README agent tabs open 9 dedicated install pages with a shared tab bar, al
   assert.equal(/<script[^>]+src=/.test(html), false, "install.html must stay zero-dependency (no external scripts)");
   assert.equal(/<link[^>]+href="https?:/.test(html), false, "install.html must not load remote stylesheets/fonts");
   assert.equal(/@import\s+url\(\s*["']?https?:/.test(html), false, "install.html must not import remote CSS");
+});
+
+test("README top-nav anchors resolve cleanly and no active docs reference removed legacy mobile paths", () => {
+  const readme = fs.readFileSync(README_PATH, "utf8");
+  const explicitIds = new Set([...readme.matchAll(/<a\s+id="([^"]+)"/g)].map((m) => m[1]));
+  const headingSlugs = new Set(
+    [...readme.matchAll(/^#{1,6}\s+(.+)$/gm)].map((m) =>
+      m[1]
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s-]/gu, "")
+        .replace(/\s+/g, "-"),
+    ),
+  );
+  for (const m of readme.matchAll(/href="#([^"]+)"/g)) {
+    const target = m[1];
+    assert.ok(
+      explicitIds.has(target) || headingSlugs.has(target),
+      `Broken README anchor link: #${target}`,
+    );
+  }
+
+  const staleRe = /MOBILE_ONBOARDING\.md|mobile\/android|mobile\/ios/i;
+  const checkFiles = [
+    README_PATH,
+    path.join(REPO_ROOT, "CONTRIBUTING.md"),
+    path.join(REPO_ROOT, ".github", "PULL_REQUEST_TEMPLATE.md"),
+    ...fs
+      .readdirSync(path.join(REPO_ROOT, "docs"))
+      .filter((f) => f.endsWith(".md"))
+      .map((f) => path.join(REPO_ROOT, "docs", f)),
+  ];
+  for (const file of checkFiles) {
+    const content = fs.readFileSync(file, "utf8");
+    assert.equal(
+      staleRe.test(content),
+      false,
+      `Stale legacy mobile reference found in ${path.relative(REPO_ROOT, file)}`,
+    );
+  }
 });

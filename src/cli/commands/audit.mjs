@@ -4,6 +4,7 @@ import path from "node:path";
 import { AUDIT_ANCHOR_PROTOCOL } from "../../core/audit-anchor.mjs";
 import { DEFAULT_AUDIT_LOG_PATH, verifyAuditAgainstAnchor, verifyAuditChain } from "../../core/audit-log.mjs";
 import { exportAuditToCef, exportAuditToOtlpJson } from "../../core/siem-export.mjs";
+import { tryDelegateToRust } from "../../core/native-rust.mjs";
 import { formatGauntletReport, runSecurityGauntlet } from "../../firewall/gauntlet.mjs";
 import {
   buildPrivacyReceipt,
@@ -73,12 +74,34 @@ export async function cmdAudit(opts) {
   if (action === "security") {
     const fuzzIterations = Math.max(10, Number(opts["fuzz-iterations"]) || 500);
     const report = await runSecurityGauntlet({ fuzzIterations });
+    let rustGauntlet = null;
+    if (!opts["node-only"]) {
+      const delegated = tryDelegateToRust(
+        ["gauntlet", "--fuzz-iterations", String(fuzzIterations), "--json"],
+        { inheritStdio: false },
+      );
+      if (delegated.delegated) {
+        try {
+          rustGauntlet = JSON.parse(delegated.stdout);
+        } catch {
+          rustGauntlet = { ok: false, runtime: "rust", error: delegated.stderr || "Invalid Rust gauntlet JSON" };
+        }
+      }
+    }
+    const allOk = Boolean(report.ok && (!rustGauntlet || rustGauntlet.ok));
     if (opts.json) {
-      console.log(JSON.stringify(report, null, 2));
+      console.log(JSON.stringify({ ...report, ok: allOk, ...(rustGauntlet ? { rustGauntlet } : {}) }, null, 2));
     } else {
       console.log(formatGauntletReport(report, { color: Boolean(process.stdout.isTTY) }));
+      if (rustGauntlet) {
+        const status = rustGauntlet.ok ? "PASSED" : "FAILED";
+        const ms = typeof rustGauntlet.elapsed_ms === "number" ? `${rustGauntlet.elapsed_ms.toFixed(1)}ms` : "";
+        console.log(
+          `\n🦀 Pure-Rust Security Gauntlet (tiara-rs) — ${status} (${rustGauntlet.passed ?? 0}/${rustGauntlet.total ?? 5} suites${ms ? `, ${ms}` : ""})`,
+        );
+      }
     }
-    if (!report.ok) process.exit(1);
+    if (!allOk) process.exit(1);
     return;
   }
 

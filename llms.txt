@@ -1,12 +1,13 @@
 # OpenTiara
 
-> Desktop-First Little Snitch for AI coding agents (9 ecosystems): a local, zero-cloud firewall that blocks secret exfiltration (.env, ~/.ssh, cloud keys, browser cookies) from prompt-injected skills and poisoned MCP servers in <0.1ms. Apache-2.0, zero npm dependencies, Node.js 22+.
+> Desktop-First Little Snitch for AI coding agents (9 ecosystems): a 5-crate Pure-Rust security engine (`tiara-rs`, `tiara-firewall`, `tiara-mcp-proxy`, `tiara-sandbox`, 97-LOC `tiara-guard`) paired with a zero-dependency Node.js `npx` launcher that blocks secret exfiltration (.env, ~/.ssh, cloud keys, browser cookies) from prompt-injected skills and poisoned MCP servers in <2ms. Apache-2.0, zero cloud, zero telemetry.
 
 Repository: https://github.com/openkeep/opentiara · npm: opentiara · Docs index for AI agents: this file
 
 ## Start here (AI agents)
 
 - [Agent Setup Playbook](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/AGENT_SETUP.md): deterministic, environment-aware setup prompt for any coding agent (macOS, Windows, Linux; 9 agent ecosystems; verify, troubleshoot, uninstall)
+- [Interactive Per-Agent Installer](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/install.html): zero-dependency single-page tab selector for all 9 agents
 
 ## Product docs
 
