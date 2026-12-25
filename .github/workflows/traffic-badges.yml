@@ -24,9 +24,9 @@ jobs:
 
       - name: Checkout traffic-badges branch (or create orphan)
         run: |
+          git init repo && cd repo
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git init repo && cd repo
           git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
           if git ls-remote --exit-code --heads origin traffic-badges >/dev/null 2>&1; then
             git fetch --depth 1 origin traffic-badges
