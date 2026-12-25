@@ -30,8 +30,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/opentiara-concept-hero.png" alt="OpenTiara — Little Snitch for Claude Code, OpenClaw & MCP: blocks .env, ~/.ssh, AWS & Keychain exfiltration in <0.1ms with SKILL.md:line attribution, 0-byte Blind Vault & Hardware P-256 phone approvals" width="100%"><br>
-  <sub><strong>Little Snitch for AI Agents</strong> — <code>&lt;0.1ms</code> Exfiltration Firewall · <code>SKILL.md:line</code> Attribution · <code>0 B</code> Blind Vault · Hardware P-256</sub>
+  <img src="docs/assets/opentiara-demo-v090.gif" alt="Real Antigravity recording: a prompt-injected SKILL.md tries to read .env — OpenTiara blocks it before execution with SF-001 (1.87ms), shield counter ticks 5 → 6" width="100%"><br>
+  <sub><strong>Real recording (Antigravity + Gemini)</strong> — prompt-injected <code>SKILL.md</code> → <code>Read .env</code> blocked by <code>SF-001 (1.87ms)</code> before execution · shield <code>5 → 6</code></sub>
 </p>
 
 ---
