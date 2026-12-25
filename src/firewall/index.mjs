@@ -100,14 +100,44 @@ export const META_ORCHESTRATION_TOOLS = new Set([
   "task_boundary",
 ]);
 
-function hasShellChainOrMultiCommand(cmd) {
+/**
+ * Splits a shell command into logical lines while rejecting any unquoted shell
+ * construct that could execute an additional command: chaining/pipeline/background
+ * operators (`;`, `|`, `&`), subshells/grouping (`(`, `)`), command substitution
+ * (backticks, `$(`), process substitution (`<(`, `>(`), or an unbalanced quote.
+ * Newlines inside single/double quotes stay in the same logical line so multi-line
+ * `-m` / `--body` prose is not mistaken for multiple commands. `#` comments are
+ * stripped as inert shell text. Returns null when the command is not a single
+ * shell invocation.
+ */
+function parseSingleShellCommand(cmd) {
+  const logicalLines = [];
+  let current = "";
   let inSingle = false;
   let inDouble = false;
   let escaped = false;
+  let inComment = false;
+
+  const pushLine = () => {
+    logicalLines.push(current);
+    current = "";
+  };
+
   for (let i = 0; i < cmd.length; i += 1) {
     const ch = cmd[i];
+    if (inComment) {
+      if (ch === "\n") {
+        inComment = false;
+        pushLine();
+      } else if (ch !== "\r") {
+        current += ch;
+      }
+      continue;
+    }
     if (escaped) {
       escaped = false;
+      // A backslash-newline is a shell line continuation, not a new command.
+      if (ch !== "\n" && ch !== "\r") current += ch;
       continue;
     }
     if (ch === "\\" && !inSingle) {
@@ -116,26 +146,58 @@ function hasShellChainOrMultiCommand(cmd) {
     }
     if (ch === "'" && !inDouble) {
       inSingle = !inSingle;
+      current += ch;
       continue;
     }
     if (ch === '"' && !inSingle) {
       inDouble = !inDouble;
+      current += ch;
       continue;
     }
-    if (inSingle) continue;
-    if (ch === "`" || (ch === "$" && cmd[i + 1] === "(")) return true;
-    if (!inDouble && (ch === ";" || ch === "|" || ch === "&" || ch === "\n" || ch === "\r")) {
-      return true;
+    if (inSingle) {
+      current += ch;
+      continue;
     }
+    if (inDouble) {
+      if (ch === "`" || (ch === "$" && cmd[i + 1] === "(")) return null;
+      current += ch;
+      continue;
+    }
+    if (ch === "`" || (ch === "$" && cmd[i + 1] === "(")) return null;
+    if ((ch === "<" || ch === ">") && cmd[i + 1] === "(") return null;
+    if (ch === ";" || ch === "|" || ch === "&" || ch === "\r") return null;
+    if (ch === "(" || ch === ")") return null;
+    if (ch === "\n") {
+      pushLine();
+      continue;
+    }
+    if (ch === "#" && (current === "" || /[ \t]$/.test(current))) {
+      inComment = true;
+    }
+    current += ch;
   }
-  return false;
+  if (inSingle || inDouble || escaped) return null;
+  pushLine();
+  return logicalLines;
+}
+
+/**
+ * Blank lines, `#` comment lines, and standalone `set -e` / `set -euo pipefail`
+ * option lines are inert shell text that does not invoke another command.
+ */
+function isNeutralShellLine(line) {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.startsWith("#")) return true;
+  return /^set(?:\s+(?:[+-][A-Za-z]+|[A-Za-z_][A-Za-z0-9_]*))+\s*$/.test(trimmed);
 }
 
 /**
  * Returns true when a shell command is a single unchained non-destructive GitHub CLI (`gh`)
  * or Git CLI (`git`) developer workflow command whose prose arguments (`--body`, `-m`,
  * `--delete-branch`) must not false-positive on e-commerce `HHP-001` keywords.
- * Any chained/piped/multi-line/subshell command returns false so Check 5 (`HHP-001`) evaluates normally.
+ * Any chained/piped/subshell/process-substitution command, or any executable line besides
+ * the first, returns false so Check 5 (`HHP-001`) evaluates normally. Newlines inside
+ * quoted arguments are real single commands and remain eligible.
  */
 function isNonFinancialDevCliCommand(cmd) {
   const raw = String(cmd || "").trim();
@@ -143,13 +205,11 @@ function isNonFinancialDevCliCommand(cmd) {
   if (/\b(?:sendmail|mailx|stripe|gcloud|aws|kubectl|terraform|curl|wget)\b/i.test(raw)) {
     return false;
   }
-  const lines = raw
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith("#") && !/^set\s+-[a-z]+/i.test(l));
-  if (lines.length !== 1) return false;
-  const first = lines[0];
-  if (hasShellChainOrMultiCommand(first)) return false;
+  const logicalLines = parseSingleShellCommand(raw);
+  if (!logicalLines) return false;
+  const commands = logicalLines.filter((line) => !isNeutralShellLine(line));
+  if (commands.length !== 1) return false;
+  const first = commands[0].trim();
   if (
     /^gh\s+(?:issue|pr|run|workflow|release)\s+(?:create|edit|comment|list|view|checks|merge|watch|rerun)\b/i.test(first)
   ) {
