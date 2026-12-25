@@ -13,6 +13,9 @@ use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const SESSION_WATCH_TTL_MS: u64 = 5 * 60 * 1000;
+pub const MAX_INTEL_SESSIONS: usize = 256;
+pub const MAX_INTEL_SOURCES: usize = 256;
+pub const MAX_TAINT_RULES_PER_SESSION: usize = 32;
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -77,12 +80,62 @@ fn load_state(path: &Path) -> ThreatIntelState {
     })
 }
 
+fn prune_and_cap_state(state: &mut ThreatIntelState, now: u64) {
+    state
+        .sessions
+        .retain(|_, s| now.saturating_sub(s.updated_at) <= SESSION_WATCH_TTL_MS);
+    while state.sessions.len() > MAX_INTEL_SESSIONS {
+        if let Some(oldest) = state
+            .sessions
+            .iter()
+            .min_by_key(|(_, s)| s.updated_at)
+            .map(|(k, _)| k.clone())
+        {
+            state.sessions.remove(&oldest);
+        } else {
+            break;
+        }
+    }
+    while state.sources.len() > MAX_INTEL_SOURCES {
+        if let Some(oldest) = state
+            .sources
+            .iter()
+            .min_by_key(|(_, s)| s.updated_at)
+            .map(|(k, _)| k.clone())
+        {
+            state.sources.remove(&oldest);
+        } else {
+            break;
+        }
+    }
+}
+
 fn save_state(path: &Path, state: &ThreatIntelState) {
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    if let Ok(json) = serde_json::to_string_pretty(state) {
-        let _ = fs::write(path, json);
+    let Ok(json) = serde_json::to_string_pretty(state) else {
+        return;
+    };
+    let pid = std::process::id();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp_name = format!(
+        ".{}.tmp.{pid}.{nanos}",
+        path.file_name().and_then(|n| n.to_str()).unwrap_or("threat-intel.json")
+    );
+    let tmp_path = path.with_file_name(tmp_name);
+    if fs::write(&tmp_path, json).is_ok() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600));
+        }
+        if fs::rename(&tmp_path, path).is_err() {
+            let _ = fs::remove_file(&tmp_path);
+        }
     }
 }
 
@@ -98,18 +151,19 @@ pub fn record_session_block(
     let ts = now_ms();
     let key = format!("{}:sid:{}", agent.to_ascii_lowercase(), session_id);
     let sess = state.sessions.entry(key).or_default();
-    sess.blocks += 1;
+    sess.blocks = sess.blocks.saturating_add(1);
     sess.last_rule_id = Some(rule_id.to_string());
     sess.updated_at = ts;
 
     if let Some(srv) = mcp_server {
         let skey = format!("mcp:{}", srv.to_ascii_lowercase());
         let rec = state.sources.entry(skey).or_default();
-        rec.strikes += 1;
+        rec.strikes = rec.strikes.saturating_add(1);
         rec.last_rule_id = rule_id.to_string();
         rec.quarantined = rec.strikes >= 2 || rule_id.starts_with("TP-");
         rec.updated_at = ts;
     }
+    prune_and_cap_state(&mut state, ts);
     save_state(&path, &state);
 }
 
@@ -126,11 +180,12 @@ pub fn record_session_output_taint(
     let sess = state.sessions.entry(key).or_default();
     sess.tainted_by_output_injection = true;
     for r in rule_ids {
-        if !sess.taint_rules.contains(r) {
+        if sess.taint_rules.len() < MAX_TAINT_RULES_PER_SESSION && !sess.taint_rules.contains(r) {
             sess.taint_rules.push(r.clone());
         }
     }
     sess.updated_at = ts;
+    prune_and_cap_state(&mut state, ts);
     save_state(&path, &state);
 }
 
@@ -170,6 +225,7 @@ fn adaptive_verdict(rule_id: &str, category: &str, reason: String, target: Strin
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn evaluate_adaptive_session_guard(
     agent: &str,
     session_id: &str,

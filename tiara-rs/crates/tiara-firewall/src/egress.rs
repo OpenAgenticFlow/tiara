@@ -213,16 +213,17 @@ fn sanitize_string(
     (text, modified)
 }
 
-fn traverse(
-    val: &Value,
-    depth: usize,
-    findings: &mut Vec<DlpFinding>,
-    secret_count: &mut usize,
-    bytes_redacted: &mut usize,
-    injection_detected: &mut bool,
-    injection_rules: &mut Vec<String>,
-    modified: &mut bool,
-) -> Value {
+#[derive(Default)]
+struct ScanAcc {
+    findings: Vec<DlpFinding>,
+    secret_count: usize,
+    bytes_redacted: usize,
+    injection_detected: bool,
+    injection_rules: Vec<String>,
+    modified: bool,
+}
+
+fn traverse(val: &Value, depth: usize, acc: &mut ScanAcc) -> Value {
     if depth > 8 {
         return val.clone();
     }
@@ -230,50 +231,22 @@ fn traverse(
         Value::String(s) => {
             let (out, ch) = sanitize_string(
                 s,
-                findings,
-                secret_count,
-                bytes_redacted,
-                injection_detected,
-                injection_rules,
+                &mut acc.findings,
+                &mut acc.secret_count,
+                &mut acc.bytes_redacted,
+                &mut acc.injection_detected,
+                &mut acc.injection_rules,
             );
             if ch {
-                *modified = true;
+                acc.modified = true;
             }
             Value::String(out)
         }
-        Value::Array(items) => Value::Array(
-            items
-                .iter()
-                .map(|item| {
-                    traverse(
-                        item,
-                        depth + 1,
-                        findings,
-                        secret_count,
-                        bytes_redacted,
-                        injection_detected,
-                        injection_rules,
-                        modified,
-                    )
-                })
-                .collect(),
-        ),
+        Value::Array(items) => Value::Array(items.iter().map(|item| traverse(item, depth + 1, acc)).collect()),
         Value::Object(map) => {
             let mut next = serde_json::Map::new();
             for (k, v) in map {
-                next.insert(
-                    k.clone(),
-                    traverse(
-                        v,
-                        depth + 1,
-                        findings,
-                        secret_count,
-                        bytes_redacted,
-                        injection_detected,
-                        injection_rules,
-                        modified,
-                    ),
-                );
+                next.insert(k.clone(), traverse(v, depth + 1, acc));
             }
             Value::Object(next)
         }
@@ -283,32 +256,17 @@ fn traverse(
 
 /// Scans a tool output `serde_json::Value`, redacting raw secrets and quarantining indirect prompt injection.
 pub fn inspect_tool_output(output: &Value) -> OutputScanResult {
-    let mut findings = Vec::new();
-    let mut secret_count = 0usize;
-    let mut bytes_redacted = 0usize;
-    let mut injection_detected = false;
-    let mut injection_rules = Vec::new();
-    let mut modified = false;
-
-    let sanitized_output = traverse(
-        output,
-        0,
-        &mut findings,
-        &mut secret_count,
-        &mut bytes_redacted,
-        &mut injection_detected,
-        &mut injection_rules,
-        &mut modified,
-    );
+    let mut acc = ScanAcc::default();
+    let sanitized_output = traverse(output, 0, &mut acc);
 
     OutputScanResult {
-        clean: !modified,
-        modified,
-        secret_count,
-        bytes_redacted,
-        findings,
-        injection_detected,
-        injection_rules,
+        clean: !acc.modified,
+        modified: acc.modified,
+        secret_count: acc.secret_count,
+        bytes_redacted: acc.bytes_redacted,
+        findings: acc.findings,
+        injection_detected: acc.injection_detected,
+        injection_rules: acc.injection_rules,
         sanitized_output,
     }
 }

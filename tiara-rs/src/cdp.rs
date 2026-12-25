@@ -67,7 +67,7 @@ pub fn sha1_digest(data: &[u8]) -> [u8; 20] {
     }
     msg.extend_from_slice(&bit_len.to_be_bytes());
 
-    for chunk in msg.chunks_exact(64) {
+    for chunk in msg.as_chunks::<64>().0 {
         let mut w = [0u32; 80];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
@@ -321,10 +321,7 @@ fn http_get_loopback_json(base_url: &str, path: &str) -> Result<Value, VaultErro
 
 fn decode_chunked_bytes(mut input: &[u8]) -> Result<Vec<u8>, VaultError> {
     let mut out = Vec::new();
-    loop {
-        let Some(pos) = input.windows(2).position(|w| w == b"\r\n") else {
-            break;
-        };
+    while let Some(pos) = input.windows(2).position(|w| w == b"\r\n") {
         let line = std::str::from_utf8(&input[..pos]).unwrap_or("").trim();
         let hex = line.split(';').next().unwrap_or("").trim();
         let size = usize::from_str_radix(hex, 16)

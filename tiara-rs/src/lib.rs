@@ -6,4 +6,5 @@ pub mod crypto;
 pub mod gauntlet;
 pub mod mcp;
 pub mod server;
+pub mod totp;
 pub mod vault;

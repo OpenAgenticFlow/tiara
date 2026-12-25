@@ -34,7 +34,7 @@ pub fn luhn_valid(digits: &str) -> bool {
         sum += n;
         double = !double;
     }
-    sum % 10 == 0
+    sum.is_multiple_of(10)
 }
 
 fn all_same_digit(digits: &str) -> bool {
@@ -90,10 +90,7 @@ pub fn validate_phone(val: &str) -> bool {
     }
     // Reject IPv4 and version tuples
     let dots = raw.matches('.').count();
-    if dots == 3 || (dots == 2 && !raw.chars().all(|c| c.is_ascii_digit() || c == '.')) {
-        return false;
-    }
-    true
+    !(dots == 3 || (dots == 2 && !raw.chars().all(|c| c.is_ascii_digit() || c == '.')))
 }
 
 pub fn validate_ssn(val: &str) -> bool {
@@ -164,6 +161,27 @@ pub fn pii_rules() -> &'static [PiiRule] {
     PII_RULES.get_or_init(|| {
         vec![
             PiiRule {
+                id: "PII-005",
+                pii_type: "CARD",
+                severity: "high",
+                regex: Regex::new(r"\b(?:\d[ -]?){12,18}\d\b").unwrap(),
+                validate: validate_card,
+            },
+            PiiRule {
+                id: "PII-004",
+                pii_type: "KR_RRN",
+                severity: "high",
+                regex: Regex::new(r"\b\d{6}-[1-8]\d{6}\b").unwrap(),
+                validate: validate_kr_rrn,
+            },
+            PiiRule {
+                id: "PII-003",
+                pii_type: "SSN",
+                severity: "high",
+                regex: Regex::new(r"\b\d{3}-\d{2}-\d{4}\b").unwrap(),
+                validate: validate_ssn,
+            },
+            PiiRule {
                 id: "PII-001",
                 pii_type: "EMAIL",
                 severity: "medium",
@@ -176,27 +194,6 @@ pub fn pii_rules() -> &'static [PiiRule] {
                 severity: "medium",
                 regex: Regex::new(r"(?:\+[0-9]{1,3}[ .-]?)?(?:\([0-9]{2,4}\)[ .-]?|[0-9]{2,4}[ .-])[0-9]{3,4}[ .-][0-9]{4}\b").unwrap(),
                 validate: validate_phone,
-            },
-            PiiRule {
-                id: "PII-003",
-                pii_type: "SSN",
-                severity: "high",
-                regex: Regex::new(r"\b\d{3}-\d{2}-\d{4}\b").unwrap(),
-                validate: validate_ssn,
-            },
-            PiiRule {
-                id: "PII-004",
-                pii_type: "KR_RRN",
-                severity: "high",
-                regex: Regex::new(r"\b\d{6}-[1-8]\d{6}\b").unwrap(),
-                validate: validate_kr_rrn,
-            },
-            PiiRule {
-                id: "PII-005",
-                pii_type: "CARD",
-                severity: "high",
-                regex: Regex::new(r"\b(?:\d[ -]?){12,18}\d\b").unwrap(),
-                validate: validate_card,
             },
             PiiRule {
                 id: "PII-006",
@@ -301,27 +298,49 @@ pub fn scan_personal_data(text: &str) -> PiiScanResult {
         text
     };
 
-    let mut findings = Vec::new();
-    let mut total = 0usize;
-    let mut types = Vec::new();
-
-    for rule in pii_rules() {
-        let mut count = 0usize;
-        let mut first: Option<(String, usize, String)> = None;
+    let rules = pii_rules();
+    // Collect all validated candidate spans and resolve overlaps by (start, longest-first, rule-priority)
+    let mut candidates: Vec<(usize, usize, usize)> = Vec::new();
+    for (rule_idx, rule) in rules.iter().enumerate() {
+        let mut per_rule = 0usize;
         for m in rule.regex.find_iter(slice) {
-            let val = m.as_str();
-            if !(rule.validate)(val) {
+            if !(rule.validate)(m.as_str()) {
                 continue;
             }
-            count += 1;
-            if first.is_none() {
-                first = Some((mask_preview(rule.pii_type, val), val.len(), sha256_short(val)));
-            }
-            if count >= 200 {
+            candidates.push((m.start(), m.end(), rule_idx));
+            per_rule += 1;
+            if per_rule >= 200 {
                 break;
             }
         }
-        if let Some((preview, length, hash)) = first {
+    }
+    candidates.sort_by_key(|&(start, end, rule_idx)| (start, std::cmp::Reverse(end - start), rule_idx));
+
+    let mut per_rule_counts = vec![0usize; rules.len()];
+    let mut per_rule_first: Vec<Option<(String, usize, String)>> = vec![None; rules.len()];
+    let mut last_end = 0usize;
+    for (start, end, rule_idx) in candidates {
+        if start < last_end {
+            continue;
+        }
+        last_end = end;
+        let val = &slice[start..end];
+        per_rule_counts[rule_idx] += 1;
+        if per_rule_first[rule_idx].is_none() {
+            per_rule_first[rule_idx] = Some((
+                mask_preview(rules[rule_idx].pii_type, val),
+                val.len(),
+                sha256_short(val),
+            ));
+        }
+    }
+
+    let mut findings = Vec::new();
+    let mut total = 0usize;
+    let mut types = Vec::new();
+    for (rule_idx, rule) in rules.iter().enumerate() {
+        if let Some((preview, length, hash)) = per_rule_first[rule_idx].take() {
+            let count = per_rule_counts[rule_idx];
             findings.push(PiiFinding {
                 rule_id: rule.id.to_string(),
                 pii_type: rule.pii_type.to_string(),

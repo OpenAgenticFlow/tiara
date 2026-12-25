@@ -136,6 +136,71 @@ pub fn mcp_tools() -> Value {
             }
         },
         {
+            "name": "tiara_request_blind_totp",
+            "description": "Compute a single-use RFC 6238 TOTP code in zeroized RAM and inject it directly into an origin-pinned selector without exposing plaintext bytes to the LLM.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["origin", "vault_ref", "selector"],
+                "properties": {
+                    "origin": { "type": "string" },
+                    "vault_ref": { "type": "string" },
+                    "selector": { "type": "string" },
+                    "agent": { "type": "string" },
+                    "require_approval": { "type": "boolean" },
+                    "timeout_sec": { "type": "number" },
+                    "wait": { "type": "boolean" }
+                }
+            },
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": false,
+                "openWorldHint": true
+            }
+        },
+        {
+            "name": "tiara_verify_execution",
+            "description": "Verify and atomically consume a single-use HHP-BIND-V1 approval before committing an irreversible action.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["ticket_id"],
+                "properties": {
+                    "ticket_id": { "type": "string" },
+                    "action": { "type": "string" },
+                    "origin": { "type": "string" },
+                    "params": { "type": "object" },
+                    "page_state": { "type": "object" },
+                    "page_state_digest": { "type": "string" }
+                }
+            },
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": false,
+                "openWorldHint": false
+            }
+        },
+        {
+            "name": "tiara_record_outcome",
+            "description": "Record the post-execution outcome (committed, failed, or unknown_outcome) and seal the HHP-RECEIPT-V1 audit chain.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["ticket_id", "status"],
+                "properties": {
+                    "ticket_id": { "type": "string" },
+                    "status": { "type": "string", "enum": ["committed", "failed", "unknown_outcome"] },
+                    "external_ref": { "type": "string" },
+                    "summary": { "type": "string" }
+                }
+            },
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            }
+        },
+        {
             "name": "tiara_status",
             "description": "Inspect OpenTiara Hub health and sanitized active handoff tickets (never returns secrets).",
             "inputSchema": {
@@ -152,13 +217,56 @@ pub fn mcp_tools() -> Value {
     ])
 }
 
+pub const MAX_MCP_LINE_BYTES: usize = 1024 * 1024;
+
 pub fn run_mcp_io<R: BufRead, W: Write>(
-    reader: R,
+    mut reader: R,
     mut writer: W,
     store: &HandoffStore,
 ) -> std::io::Result<()> {
-    for line_res in reader.lines() {
-        let line = line_res?;
+    let mut buf = Vec::with_capacity(4096);
+    loop {
+        buf.clear();
+        let mut oversized = false;
+        let mut eof = false;
+        loop {
+            let chunk = reader.fill_buf()?;
+            if chunk.is_empty() {
+                eof = true;
+                break;
+            }
+            if let Some(nl) = chunk.iter().position(|&b| b == b'\n') {
+                if !oversized && buf.len() + nl <= MAX_MCP_LINE_BYTES {
+                    buf.extend_from_slice(&chunk[..nl]);
+                } else {
+                    oversized = true;
+                }
+                reader.consume(nl + 1);
+                break;
+            }
+            if !oversized && buf.len() + chunk.len() <= MAX_MCP_LINE_BYTES {
+                buf.extend_from_slice(chunk);
+            } else {
+                oversized = true;
+                buf.clear();
+            }
+            let len = chunk.len();
+            reader.consume(len);
+        }
+        if eof && buf.is_empty() && !oversized {
+            break;
+        }
+        if oversized {
+            let err_resp = json!({
+                "jsonrpc": "2.0",
+                "id": Value::Null,
+                "error": { "code": -32600, "message": "Invalid Request: MCP frame exceeds 1 MiB limit" }
+            });
+            writeln!(writer, "{err_resp}")?;
+            writer.flush()?;
+            continue;
+        }
+        let line = String::from_utf8_lossy(&buf);
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
@@ -230,7 +338,7 @@ pub fn handle_jsonrpc_message(msg: &Value, store: &HandoffStore) -> Option<Value
                     "capabilities": { "tools": {} },
                     "serverInfo": {
                         "name": "opentiara",
-                        "version": "0.4.2"
+                        "version": env!("CARGO_PKG_VERSION")
                     }
                 }
             }))
@@ -308,9 +416,12 @@ fn is_known_tool(name: &str) -> bool {
     matches!(
         name,
         "tiara_request_blind_otp"
+            | "tiara_request_blind_totp"
             | "tiara_request_blind_fill"
             | "tiara_request_approval"
             | "tiara_request_human_approval"
+            | "tiara_verify_execution"
+            | "tiara_record_outcome"
             | "tiara_request_takeover"
             | "tiara_sanitize_screen_output"
             | "tiara_status"
@@ -375,14 +486,98 @@ fn execute_tool(name: &str, args: &Value, store: &HandoffStore) -> Result<Value,
                 "secretExposedToLlm": false
             }))
         }
+        "tiara_request_blind_totp" => {
+            let origin = args.get("origin").and_then(|v| v.as_str()).unwrap_or("");
+            let vault_ref = args.get("vault_ref").or_else(|| args.get("vaultRef")).and_then(|v| v.as_str()).unwrap_or("");
+            let selector = args.get("selector").and_then(|v| v.as_str()).unwrap_or("");
+            let require_approval = args
+                .get("require_approval")
+                .or_else(|| args.get("requireApproval"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let timeout_sec = args.get("timeout_sec").or_else(|| args.get("timeoutSec")).and_then(|v| v.as_u64());
+            let ticket = store.request_blind_totp(agent, origin, vault_ref, selector, require_approval, timeout_sec)?;
+            if !require_approval || ticket.status == "COMPLETED" {
+                return Ok(json!({
+                    "status": "injected",
+                    "ticketId": ticket.id,
+                    "origin": ticket.origin,
+                    "selector": ticket.selector,
+                    "masked": ticket.masked,
+                    "secretExposedToLlm": false
+                }));
+            }
+            if wait {
+                let dur = Duration::from_secs(timeout_sec.unwrap_or(60).clamp(1, 600));
+                let settled = store.wait_for_ticket(&ticket.id, dur)?;
+                return Ok(json!({
+                    "status": if settled.status == "COMPLETED" { "injected" } else { settled.status.as_str() },
+                    "ticketId": settled.id,
+                    "origin": settled.origin,
+                    "selector": settled.selector,
+                    "masked": settled.masked,
+                    "secretExposedToLlm": false
+                }));
+            }
+            Ok(json!({
+                "status": PAUSE_STATE,
+                "ticketId": ticket.id,
+                "origin": ticket.origin,
+                "selector": ticket.selector,
+                "masked": Value::Null,
+                "secretExposedToLlm": false
+            }))
+        }
+        "tiara_verify_execution" => {
+            let ticket_id = args
+                .get("ticket_id")
+                .or_else(|| args.get("ticketId"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let action = args.get("action").and_then(|v| v.as_str());
+            let origin = args.get("origin").and_then(|v| v.as_str());
+            let params = args.get("params");
+            let page_state = args.get("page_state").or_else(|| args.get("pageState"));
+            let page_state_digest = args
+                .get("page_state_digest")
+                .or_else(|| args.get("pageStateDigest"))
+                .and_then(|v| v.as_str());
+            store.verify_approved_execution(ticket_id, action, origin, params, page_state, page_state_digest)
+        }
+        "tiara_record_outcome" => {
+            let ticket_id = args
+                .get("ticket_id")
+                .or_else(|| args.get("ticketId"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let status = args.get("status").and_then(|v| v.as_str()).unwrap_or("");
+            let external_ref = args
+                .get("external_ref")
+                .or_else(|| args.get("externalRef"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let summary = args.get("summary").and_then(|v| v.as_str()).unwrap_or("");
+            store.record_execution_outcome(ticket_id, status, external_ref, summary, false)
+        }
         "tiara_request_approval" | "tiara_request_human_approval" => {
             let action = args.get("action").and_then(|v| v.as_str()).unwrap_or("");
             let summary = args.get("summary").and_then(|v| v.as_str()).unwrap_or("");
             let origin = args.get("origin").and_then(|v| v.as_str());
-            let risk = args.get("risk_level").and_then(|v| v.as_str());
-            let timeout_sec = args.get("timeout_sec").and_then(|v| v.as_u64());
+            let risk = args.get("risk_level").or_else(|| args.get("riskLevel")).and_then(|v| v.as_str());
+            let timeout_sec = args.get("timeout_sec").or_else(|| args.get("timeoutSec")).and_then(|v| v.as_u64());
+            let bound_params = args.get("bound_params").or_else(|| args.get("boundParams"));
+            let page_state = args.get("page_state").or_else(|| args.get("pageState"));
             let _p0_flagged = requires_human_approval(&format!("{action} {summary}"), &[]);
-            let ticket = store.request_approval(agent, action, summary, origin, risk, timeout_sec)?;
+            let ticket = store.request_approval_with_binding(
+                agent,
+                action,
+                summary,
+                origin,
+                risk,
+                timeout_sec,
+                bound_params,
+                page_state,
+            )?;
             if wait {
                 let dur = Duration::from_secs(timeout_sec.unwrap_or(300).clamp(1, 900));
                 let settled = store.wait_for_ticket(&ticket.id, dur)?;

@@ -4,6 +4,10 @@ version = "1.0.0"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/openkeep/opentiara"
+documentation = "https://docs.rs/tiara-firewall"
+readme = "README.md"
+keywords = ["security", "firewall", "ai-agent", "dlp", "pii"]
+categories = ["authentication", "development-tools"]
 description = "Pure-Rust O(n) linear-time AI agent exfiltration firewall, Output DLP, Privacy Receipt, Session Threat Intel, 9-agent hook, scanner & scorecard."
 
 [dependencies]

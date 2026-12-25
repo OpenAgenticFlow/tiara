@@ -1,19 +1,43 @@
-use crate::crypto::{is_e2e_content_type, DeviceKeyRegistry, E2eEnvelope, TiaraE2eHub};
-use crate::vault::{generate_token, HandoffStore, HandoffTicket, VaultError};
+use crate::crypto::{
+    is_e2e_content_type, ApprovalVerifyRequest, DeviceKeyRegistry, E2eEnvelope, TiaraE2eHub,
+};
+use crate::vault::{generate_token, lock_unpoisoned, HandoffStore, HandoffTicket, VaultError};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::hint::black_box;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use tiara_guard::assert_safe_bind_host;
+use zeroize::Zeroizing;
 
 pub const MAX_JSON_BODY_BYTES: usize = 64 * 1024;
+pub const MAX_CONCURRENT_CONNECTIONS: usize = 64;
+pub const MAX_SESSION_TOKENS: usize = 32;
+const MAX_RATE_LIMIT_KEYS: usize = 2048;
 const MAX_FAILED_PAIR_ATTEMPTS: u32 = 10;
 const PAIR_RATE_WINDOW: Duration = Duration::from_secs(60);
+
+struct ServerContext {
+    expected_token: Zeroizing<String>,
+    safe_host: String,
+    store: HandoffStore,
+    rate_limiter: Mutex<RateLimiter>,
+    session_tokens: Mutex<VecDeque<Zeroizing<String>>>,
+    e2e_hub: TiaraE2eHub,
+    device_registry: DeviceKeyRegistry,
+}
+
+struct ConnectionPermit(Arc<AtomicUsize>);
+
+impl Drop for ConnectionPermit {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
@@ -94,8 +118,18 @@ impl RateLimiter {
 
     fn record_failure(&mut self, key: &str) {
         let now = Instant::now();
-        if self.attempts.len() > 1024 {
+        if self.attempts.len() >= MAX_RATE_LIMIT_KEYS {
             self.attempts.retain(|_, (_, reset_at)| now < *reset_at);
+            if self.attempts.len() >= MAX_RATE_LIMIT_KEYS {
+                if let Some(evict) = self
+                    .attempts
+                    .iter()
+                    .min_by_key(|(_, (_, reset_at))| *reset_at)
+                    .map(|(k, _)| k.clone())
+                {
+                    self.attempts.remove(&evict);
+                }
+            }
         }
         match self.attempts.get_mut(key) {
             Some((count, reset_at)) if now < *reset_at => {
@@ -150,13 +184,16 @@ pub fn start_server(
         .map_err(|e| VaultError::new("BIND_FAILED", 500, format!("Failed to read local_addr: {e}")))?;
 
     let stop = Arc::new(AtomicBool::new(false));
-    let rate_limiter = Arc::new(Mutex::new(RateLimiter::default()));
-    let session_tokens: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    let e2e_hub = TiaraE2eHub::generate();
-    let device_registry = DeviceKeyRegistry::default();
-    let token = config.token.clone();
-    let host_clone = safe_host.clone();
-    let store_clone = store.clone();
+    let active_conns = Arc::new(AtomicUsize::new(0));
+    let ctx = Arc::new(ServerContext {
+        expected_token: Zeroizing::new(config.token.clone()),
+        safe_host: safe_host.clone(),
+        store: store.clone(),
+        rate_limiter: Mutex::new(RateLimiter::default()),
+        session_tokens: Mutex::new(VecDeque::with_capacity(MAX_SESSION_TOKENS)),
+        e2e_hub: TiaraE2eHub::generate(),
+        device_registry: DeviceKeyRegistry::default(),
+    });
     let stop_clone = Arc::clone(&stop);
 
     let join = thread::spawn(move || {
@@ -164,19 +201,27 @@ pub fn start_server(
             if stop_clone.load(Ordering::SeqCst) {
                 break;
             }
-            let Ok(stream) = incoming else { continue };
+            let Ok(mut stream) = incoming else { continue };
             if stop_clone.load(Ordering::SeqCst) {
                 break;
             }
-            let tok = token.clone();
-            let hst = host_clone.clone();
-            let st = store_clone.clone();
-            let rl = Arc::clone(&rate_limiter);
-            let sess = Arc::clone(&session_tokens);
-            let e2e = e2e_hub.clone();
-            let dev = device_registry.clone();
+            let prev = active_conns.fetch_add(1, Ordering::AcqRel);
+            if prev >= MAX_CONCURRENT_CONNECTIONS {
+                active_conns.fetch_sub(1, Ordering::AcqRel);
+                let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
+                let _ = send_json(
+                    &mut stream,
+                    503,
+                    &json!({ "error": "Server busy", "code": "TOO_MANY_CONNECTIONS" }),
+                    None,
+                );
+                continue;
+            }
+            let permit = ConnectionPermit(Arc::clone(&active_conns));
+            let ctx_ref = Arc::clone(&ctx);
             thread::spawn(move || {
-                let _ = handle_connection(stream, &tok, &hst, &st, &rl, &sess, &e2e, &dev);
+                let _permit = permit;
+                let _ = handle_connection(stream, &ctx_ref);
             });
         }
     });
@@ -208,16 +253,14 @@ fn parse_api_body(
     parse_json_object(body_bytes)
 }
 
-fn handle_connection(
-    mut stream: TcpStream,
-    expected_token: &str,
-    safe_host: &str,
-    store: &HandoffStore,
-    rate_limiter: &Mutex<RateLimiter>,
-    session_tokens: &Mutex<Vec<String>>,
-    e2e_hub: &TiaraE2eHub,
-    device_registry: &DeviceKeyRegistry,
-) -> std::io::Result<()> {
+fn handle_connection(mut stream: TcpStream, ctx: &ServerContext) -> std::io::Result<()> {
+    let expected_token = ctx.expected_token.as_str();
+    let safe_host = ctx.safe_host.as_str();
+    let store = &ctx.store;
+    let rate_limiter = &ctx.rate_limiter;
+    let session_tokens = &ctx.session_tokens;
+    let e2e_hub = &ctx.e2e_hub;
+    let device_registry = &ctx.device_registry;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let peer_key = stream
@@ -330,7 +373,7 @@ fn handle_connection(
 
     // Route: POST /auth/pair
     if method == "POST" && pathname == "/auth/pair" {
-        if rate_limiter.lock().unwrap().is_limited(&peer_key) {
+        if lock_unpoisoned(rate_limiter).is_limited(&peer_key) {
             return send_json(
                 &mut stream,
                 429,
@@ -347,19 +390,19 @@ fn handle_connection(
         };
         let candidate = body.get("token").and_then(|v| v.as_str()).unwrap_or("");
         if !constant_time_eq(candidate, expected_token) {
-            rate_limiter.lock().unwrap().record_failure(&peer_key);
+            lock_unpoisoned(rate_limiter).record_failure(&peer_key);
             return send_json(&mut stream, 401, &json!({ "error": "Invalid pairing token" }), None);
         }
-        rate_limiter.lock().unwrap().clear(&peer_key);
-        let minted = generate_token();
+        lock_unpoisoned(rate_limiter).clear(&peer_key);
+        let minted = Zeroizing::new(generate_token());
         {
-            let mut sessions = session_tokens.lock().unwrap();
-            if sessions.len() >= 32 {
-                sessions.remove(0);
+            let mut sessions = lock_unpoisoned(session_tokens);
+            if sessions.len() >= MAX_SESSION_TOKENS {
+                sessions.pop_front();
             }
-            sessions.push(minted.clone());
+            sessions.push_back(minted.clone());
         }
-        let cookie = build_session_cookie(&minted, &headers);
+        let cookie = build_session_cookie(minted.as_str(), &headers);
         return send_json(&mut stream, 200, &json!({ "ok": true }), Some(&cookie));
     }
 
@@ -367,8 +410,8 @@ fn handle_connection(
     if method == "POST" && pathname == "/auth/logout" {
         let cookie_val = extract_cookie_token(&headers);
         if !cookie_val.is_empty() {
-            let mut sessions = session_tokens.lock().unwrap();
-            sessions.retain(|s| !constant_time_eq(&cookie_val, s));
+            let mut sessions = lock_unpoisoned(session_tokens);
+            sessions.retain(|s| !constant_time_eq(&cookie_val, s.as_str()));
         }
         let clear = build_clear_cookie(&headers);
         return send_json(&mut stream, 200, &json!({ "ok": true }), Some(&clear));
@@ -385,10 +428,10 @@ fn handle_connection(
             if cookie_val.is_empty() {
                 false
             } else {
-                let sessions = session_tokens.lock().unwrap();
+                let sessions = lock_unpoisoned(session_tokens);
                 let mut hit = false;
                 for s in sessions.iter() {
-                    if constant_time_eq(&cookie_val, s) {
+                    if constant_time_eq(&cookie_val, s.as_str()) {
                         hit = true;
                     }
                 }
@@ -445,10 +488,10 @@ fn handle_connection(
             if cookie_val.is_empty() {
                 false
             } else {
-                let sessions = session_tokens.lock().unwrap();
+                let sessions = lock_unpoisoned(session_tokens);
                 let mut hit = false;
                 for s in sessions.iter() {
-                    if constant_time_eq(&cookie_val, s) {
+                    if constant_time_eq(&cookie_val, s.as_str()) {
                         hit = true;
                     }
                 }
@@ -698,6 +741,18 @@ fn handle_connection(
                     let timeout = u64_field(&body, "timeoutSec", "timeout_sec");
                     store.request_blind_otp(agent, origin, selector, hint, timeout)
                 }
+                "blind_totp" => {
+                    let origin = body.get("origin").and_then(|v| v.as_str()).unwrap_or("");
+                    let vault_ref = str_field(&body, "vaultRef", "vault_ref").unwrap_or("");
+                    let selector = body.get("selector").and_then(|v| v.as_str()).unwrap_or("");
+                    let require_approval = body
+                        .get("requireApproval")
+                        .or_else(|| body.get("require_approval"))
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let timeout = u64_field(&body, "timeoutSec", "timeout_sec");
+                    store.request_blind_totp(agent, origin, vault_ref, selector, require_approval, timeout)
+                }
                 "blind_fill" => {
                     let origin = body.get("origin").and_then(|v| v.as_str()).unwrap_or("");
                     let vault_ref = str_field(&body, "vaultRef", "vault_ref").unwrap_or("");
@@ -742,6 +797,25 @@ fn handle_connection(
                 Ok(t) => t,
                 Err(err) => return send_vault_error(&mut stream, &err),
             };
+
+            if kind == "blind_totp" && ticket.status == "COMPLETED" {
+                return send_json(
+                    &mut stream,
+                    200,
+                    &json!({
+                        "ticket": ticket,
+                        "result": {
+                            "status": "injected",
+                            "ticketId": ticket.id,
+                            "origin": ticket.origin,
+                            "selector": ticket.selector,
+                            "masked": ticket.masked,
+                            "secretExposedToLlm": false,
+                        }
+                    }),
+                    None,
+                );
+            }
 
             if wait {
                 let wait_ms = ticket.expires_at.saturating_sub(crate::vault::now_ms()).max(50);
@@ -861,17 +935,17 @@ fn handle_connection(
                         };
                         let expected_nonce = existing.approval_nonce.as_deref().unwrap_or("");
                         let approval_digest = existing.approval_digest.as_deref().unwrap_or("");
-                        match device_registry.verify_approval(
-                            &existing.id,
-                            &existing.origin,
-                            &existing.action,
-                            &existing.risk_level,
+                        match device_registry.verify_approval_request(&ApprovalVerifyRequest {
+                            ticket_id: &existing.id,
+                            origin: &existing.origin,
+                            action: &existing.action,
+                            risk_level: &existing.risk_level,
                             expected_nonce,
                             approval_digest,
-                            key_id,
-                            sig,
+                            device_key_id: key_id,
+                            device_signature_b64u: sig,
                             signed_nonce,
-                        ) {
+                        }) {
                             Ok(att) => Some(att),
                             Err(err) => return send_vault_error(&mut stream, &err),
                         }

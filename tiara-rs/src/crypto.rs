@@ -389,6 +389,22 @@ pub fn build_approval_signing_payload(
     }
 }
 
+pub const MAX_REGISTERED_DEVICES: usize = 128;
+
+/// Typed approval verification request for `HHP-APPROVE-V1`.
+#[derive(Debug, Clone, Copy)]
+pub struct ApprovalVerifyRequest<'a> {
+    pub ticket_id: &'a str,
+    pub origin: &'a str,
+    pub action: &'a str,
+    pub risk_level: &'a str,
+    pub expected_nonce: &'a str,
+    pub approval_digest: &'a str,
+    pub device_key_id: &'a str,
+    pub device_signature_b64u: &'a str,
+    pub signed_nonce: &'a str,
+}
+
 impl DeviceKeyRegistry {
     pub fn register(
         &self,
@@ -413,7 +429,15 @@ impl DeviceKeyRegistry {
             hardware_backed,
             algorithm: APPROVE_SIGNING_ALGORITHM.to_string(),
         };
-        self.devices.lock().unwrap().insert(
+        let mut guard = self.devices.lock().unwrap_or_else(|e| e.into_inner());
+        if !guard.contains_key(&key_id) && guard.len() >= MAX_REGISTERED_DEVICES {
+            return Err(VaultError::new(
+                "DEVICE_LIMIT_EXCEEDED",
+                429,
+                format!("Maximum registered devices ({MAX_REGISTERED_DEVICES}) reached."),
+            ));
+        }
+        guard.insert(
             key_id,
             RegisteredDevice {
                 meta: meta.clone(),
@@ -427,7 +451,7 @@ impl DeviceKeyRegistry {
     pub fn get_spki_b64u(&self, key_id: &str) -> Option<String> {
         self.devices
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .get(key_id.trim())
             .map(|d| d.spki_b64u.clone())
     }
@@ -435,39 +459,31 @@ impl DeviceKeyRegistry {
     pub fn list(&self) -> Vec<DeviceKeyPublic> {
         self.devices
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .values()
             .map(|d| d.meta.clone())
             .collect()
     }
 
     pub fn count(&self) -> usize {
-        self.devices.lock().unwrap().len()
+        self.devices.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 
-    pub fn verify_approval(
+    pub fn verify_approval_request(
         &self,
-        ticket_id: &str,
-        origin: &str,
-        action: &str,
-        risk_level: &str,
-        expected_nonce: &str,
-        approval_digest: &str,
-        device_key_id: &str,
-        device_signature_b64u: &str,
-        signed_nonce: &str,
+        req: &ApprovalVerifyRequest<'_>,
     ) -> Result<ApprovalAttestation, VaultError> {
         let reg = self
             .devices
             .lock()
-            .unwrap()
-            .get(device_key_id.trim())
+            .unwrap_or_else(|e| e.into_inner())
+            .get(req.device_key_id.trim())
             .cloned()
             .ok_or_else(|| {
                 VaultError::new("UNKNOWN_DEVICE_KEY", 403, "Unknown device signing keyId")
             })?;
 
-        if expected_nonce.is_empty() || signed_nonce != expected_nonce {
+        if req.expected_nonce.is_empty() || req.signed_nonce != req.expected_nonce {
             return Err(VaultError::new(
                 "INVALID_APPROVAL_NONCE",
                 403,
@@ -476,8 +492,8 @@ impl DeviceKeyRegistry {
         }
 
         {
-            let nonces = self.consumed_nonces.lock().unwrap();
-            if nonces.contains(expected_nonce) {
+            let nonces = self.consumed_nonces.lock().unwrap_or_else(|e| e.into_inner());
+            if nonces.contains(req.expected_nonce) {
                 return Err(VaultError::new(
                     "NONCE_REPLAYED",
                     409,
@@ -486,19 +502,19 @@ impl DeviceKeyRegistry {
             }
         }
 
-        let sig_der = URL_SAFE_NO_PAD.decode(device_signature_b64u).map_err(|_| {
+        let sig_der = URL_SAFE_NO_PAD.decode(req.device_signature_b64u).map_err(|_| {
             VaultError::new("INVALID_DEVICE_SIGNATURE", 400, "Invalid base64url signature")
         })?;
         let der_sig = DerSignature::from_bytes(&sig_der).map_err(|_| {
             VaultError::new("INVALID_DEVICE_SIGNATURE", 403, "Malformed DER ECDSA signature")
         })?;
         let payload = build_approval_signing_payload(
-            ticket_id,
-            origin,
-            action,
-            risk_level,
-            expected_nonce,
-            approval_digest,
+            req.ticket_id,
+            req.origin,
+            req.action,
+            req.risk_level,
+            req.expected_nonce,
+            req.approval_digest,
         );
         reg.verifying_key.verify(&payload, &der_sig).map_err(|_| {
             VaultError::new(
@@ -509,8 +525,8 @@ impl DeviceKeyRegistry {
         })?;
 
         {
-            let mut nonces = self.consumed_nonces.lock().unwrap();
-            nonces.insert(expected_nonce.to_string());
+            let mut nonces = self.consumed_nonces.lock().unwrap_or_else(|e| e.into_inner());
+            nonces.insert(req.expected_nonce.to_string());
         }
 
         Ok(ApprovalAttestation {
