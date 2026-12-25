@@ -26,11 +26,13 @@ export const VERSION_MANIFESTS = [
   ".claude-plugin/plugin.json",
   ".claude-plugin/marketplace.json",
   "extensions/chrome/manifest.json",
-  "mobile/android/app/build.gradle.kts",
   "sdk/python/pyproject.toml",
   "sdk/python/opentiara/__init__.py",
   "tiara-rs/Cargo.toml",
   "tiara-rs/crates/tiara-guard/Cargo.toml",
+  "tiara-rs/crates/tiara-firewall/Cargo.toml",
+  "tiara-rs/crates/tiara-mcp-proxy/Cargo.toml",
+  "tiara-rs/crates/tiara-sandbox/Cargo.toml",
   "tiara-rs/Cargo.lock",
   "tiara-rs/crates/tiara-guard/Cargo.lock",
   "src/cli/commands/mcp.mjs",
@@ -199,18 +201,6 @@ export function verifyVersions(rootDir = REPO_ROOT) {
     return [{ field: "version", actual: requireString(manifest.version, "manifest.json", "version") }];
   });
 
-  collect("mobile/android/app/build.gradle.kts", () => {
-    const text = readText(rootDir, "mobile/android/app/build.gradle.kts");
-    const matches = matchAllRequired(
-      text,
-      /^[ \t]*versionName[ \t]*=[ \t]*"([^"]+)"/gm,
-      "build.gradle.kts",
-      "versionName",
-      { exact: 1 },
-    );
-    return matches.map((m) => ({ field: "versionName", actual: m.actual }));
-  });
-
   collect("sdk/python/pyproject.toml", () => {
     const text = readText(rootDir, "sdk/python/pyproject.toml");
     return [{ field: "[project] version", actual: tomlSectionVersion(text, "project", "pyproject.toml") }];
@@ -257,11 +247,22 @@ export function verifyVersions(rootDir = REPO_ROOT) {
     ];
   });
 
+  for (const crateName of ["tiara-firewall", "tiara-mcp-proxy", "tiara-sandbox"]) {
+    const rel = `tiara-rs/crates/${crateName}/Cargo.toml`;
+    collect(rel, () => {
+      const text = readText(rootDir, rel);
+      return [{ field: "[package] version", actual: tomlSectionVersion(text, "package", rel) }];
+    });
+  }
+
   collect("tiara-rs/Cargo.lock", () => {
     const text = readText(rootDir, "tiara-rs/Cargo.lock");
     return [
       { field: 'package "tiara-rs" version', actual: cargoLockPackageVersion(text, "tiara-rs") },
       { field: 'package "tiara-guard" version', actual: cargoLockPackageVersion(text, "tiara-guard") },
+      { field: 'package "tiara-firewall" version', actual: cargoLockPackageVersion(text, "tiara-firewall") },
+      { field: 'package "tiara-mcp-proxy" version', actual: cargoLockPackageVersion(text, "tiara-mcp-proxy") },
+      { field: 'package "tiara-sandbox" version', actual: cargoLockPackageVersion(text, "tiara-sandbox") },
     ];
   });
 

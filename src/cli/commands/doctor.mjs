@@ -14,6 +14,7 @@ import {
 } from "../../core/config.mjs";
 import { HandoffQueue } from "../../core/handoff-queue.mjs";
 import { isKeepAwakeSupported } from "../../core/keep-awake.mjs";
+import { getNativeEngineStatus } from "../../core/native-rust.mjs";
 import { detectInstalledAgents } from "../../core/onboarding.mjs";
 import { TiaraOrchestrator } from "../../core/orchestrator.mjs";
 import { getServiceStatus } from "../../core/service.mjs";
@@ -169,6 +170,7 @@ export async function cmdDoctor(opts) {
   const pkgVersion = JSON.parse(
     fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"),
   ).version;
+  const nativeEngine = getNativeEngineStatus();
   const leakCheck = opts["leak-check"] ? await runLeakSelfCheck() : null;
 
   const report = {
@@ -176,6 +178,7 @@ export async function cmdDoctor(opts) {
     openTiaraVersion: pkgVersion,
     nodeVersion: process.version,
     nodeSupported: nodeMajor >= 22,
+    nativeEngine,
     chromeBinary,
     cdp: {
       connected: cdpProbe.connected,
@@ -230,6 +233,9 @@ export async function cmdDoctor(opts) {
   const foundAgentNames = detectedAgents.filter((a) => a.detected).map((a) => a.name);
   console.log(`OpenTiara v${report.openTiaraVersion} Doctor\n`);
   console.log(`  Node.js            : ${report.nodeVersion} (${report.nodeSupported ? "OK" : "Requires >= 22"})`);
+  console.log(
+    `  Native Engine      : ${report.nativeEngine.available ? `rust-native (${report.nativeEngine.version} @ ${report.nativeEngine.binary})` : "node-js-fallback (install tiara-rs for <2ms Rust engine)"}`,
+  );
   console.log(`  Chrome Binary      : ${report.chromeBinary || "Not found (set OPENTIARA_CHROME_BIN)"}`);
   console.log(
     `  Chrome CDP         : ${report.cdp.connected ? `Connected (${report.cdp.tabCount} tab(s) @ ${report.cdp.cdpUrl}, mode=${report.cdp.discoveryMode || "http"})` : `Not connected (${cdpUrl})`}`,

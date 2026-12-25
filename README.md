@@ -138,7 +138,7 @@ flowchart LR
 
 Also auto-wires Claude Desktop, Docker/VM and Ollama via `opentiara connect --all` ([`integrations/`](integrations/README.md)).
 
-**Pure Rust (`tiara-rs`):** `brew tap openkeep/tap && brew install tiara-rs` (or `cargo add tiara-guard`) — HTTP/SSE Hub + `tiara-e2e-v1` + `HHP-APPROVE-V1` in a static binary, plus a 97-LOC `tiara-guard`. `tiara-rs serve --port 7742` · `tiara-rs mcp --cdp-url http://127.0.0.1:9222`.
+**Pure-Rust 5-Crate Security Core (`tiara-rs`):** `brew tap openkeep/tap && brew install tiara-rs` (or `cargo add tiara-guard`) — multi-crate Rust engine (`tiara-firewall` `O(n)` automaton, `tiara-mcp-proxy`, `tiara-sandbox` Seatbelt/Bubblewrap + `zeroize` RAM vault, `<100 LOC` `tiara-guard`, `tiara-rs` CLI) paired with a zero-dep `npx` launcher (`<2ms` native binary with automatic Node.js fallback). `tiara-rs gauntlet` · `tiara-rs hook antigravity` · `tiara-rs serve --port 7742`.
 
 ---
 
@@ -150,7 +150,7 @@ No phone required. `npx -y opentiara setup --yes` arms a **macOS Menu Bar shield
   <img src="docs/assets/opentiara-desktop-studio.png" alt="OpenTiara Console — AI Agent Wire, Chrome viewport, live firewall feed and desktop approvals side by side" width="100%">
 </p>
 
-Optional add-ons: **ntfy / Telegram / Slack / Discord** alerts (`OPENTIARA_NTFY_TOPIC`, …) and a **zero-install PWA or 3.4 MB Android APK** for away-from-desk 5-second takeover and StrongBox P-256 signing ([`docs/MOBILE_ONBOARDING.md`](docs/MOBILE_ONBOARDING.md) · [`mobile/android/`](mobile/android/README.md)).
+Optional add-ons: **ntfy / Telegram / Slack / Discord** alerts (`OPENTIARA_NTFY_TOPIC`, …) and a **zero-install browser PWA** over Tailscale or Cloudflare Quick Tunnel for away-from-desk 5-second takeover.
 
 ---
 
@@ -162,11 +162,11 @@ Optional add-ons: **ntfy / Telegram / Slack / Discord** alerts (`OPENTIARA_NTFY_
 | Poisoned MCP `tools/list` | `opentiara proxy` | Inspects `tools/call` and upstream `tools/list` in `<0.1ms`; blocks with `-32003` before the LLM sees it |
 | Agent scrapes OTP/cookies over CDP | Blind CDP Firewall (`tiara-cdp-proxy`) | Loopback allowlist; blocks `Network.getCookies`, `Fetch.*`, `Debugger.*`, secret `Runtime.evaluate` |
 | Price/target changes after approval (TOCTOU) | Page-State Binding (`HHP-PAGE-V1`) | Re-checks live DOM non-secret amounts/buttons; aborts with `409 DOM_STATE_DRIFT` |
-| Tunnel edge inspects OTP or approval | App-Layer E2E (`tiara-e2e-v1`) | ECDH P-256 + HKDF-SHA256 + AES-256-GCM, method/path/ts AAD, 120 s replay cache — Node, Rust, Android |
-| Forged human approval | Hardware Signing (`HHP-APPROVE-V1`) | Android StrongBox/TEE ECDSA P-256 over canonical challenge + single-use `approvalNonce` |
+| Tunnel edge inspects OTP or approval | App-Layer E2E (`tiara-e2e-v1`) | ECDH P-256 + HKDF-SHA256 + AES-256-GCM, method/path/ts AAD, 120 s replay cache — Node & Pure-Rust |
+| Forged human approval | Hardware / Device Signing (`HHP-APPROVE-V1`) | Paired-device ECDSA P-256 over canonical challenge + single-use `approvalNonce` |
 | Tampered audit log | `HHP-RECEIPT-V1` + `opentiara audit verify` | SHA-256 `audit.jsonl`, OTLP/CEF SIEM export, Ed25519 org policy lock & M-of-N quorum ([`docs/TEAM_GOVERNANCE.md`](docs/TEAM_GOVERNANCE.md)) |
 
-**Local-first by design:** 0 runtime deps (`"dependencies": {}`, CI-enforced) · 0 cloud · 0 telemetry ([what leaves your machine](docs/WHAT_LEAVES_YOUR_MACHINE.md)) · secrets never enter LLM context · 265+ Node tests, 5-suite [Adversarial Security Gauntlet](docs/SECURITY_GAUNTLET.md) (2,000 fuzz iters, 62/62 catch, 0 FP, `0.27ms` max ReDoS), 8 dual-runtime HHP v1.0 suites, Rust + Android parity, SLSA provenance ([`docs/SECURITY_ARCHITECTURE.md`](docs/SECURITY_ARCHITECTURE.md)).
+**Local-first by design:** 5-crate Pure-Rust security engine + 0 runtime deps in Node (`"dependencies": {}`, CI-enforced) · 0 cloud · 0 telemetry ([what leaves your machine](docs/WHAT_LEAVES_YOUR_MACHINE.md)) · secrets never enter LLM context · 265+ Node tests, 5-suite [Adversarial Security Gauntlet](docs/SECURITY_GAUNTLET.md) (Node + Pure-Rust `tiara-rs gauntlet`, 2,000 fuzz iters, 0 FP, `zeroize` RAM vault), 8 dual-runtime HHP v1.0 suites, SLSA provenance ([`docs/SECURITY_ARCHITECTURE.md`](docs/SECURITY_ARCHITECTURE.md)).
 
 ---
 

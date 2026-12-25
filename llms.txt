@@ -24,6 +24,5 @@ Repository: https://github.com/openkeep/opentiara · npm: opentiara · Docs inde
 
 ## Optional
 
-- [Mobile onboarding (phone companion)](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/MOBILE_ONBOARDING.md)
 - [Launch demo](https://raw.githubusercontent.com/openkeep/opentiara/main/docs/LAUNCH_DEMO.md)
 - [Universal hooks reference](https://raw.githubusercontent.com/openkeep/opentiara/main/integrations/universal/README.md)

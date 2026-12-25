@@ -7,11 +7,26 @@ repository = "https://github.com/openkeep/opentiara"
 description = "Pure-Rust OpenTiara Human Sidecar daemon with zeroize vault, <100 LOC guard, HTTP control plane, and HHP v1.0 MCP server."
 
 [workspace]
-members = [".", "crates/tiara-guard"]
-default-members = [".", "crates/tiara-guard"]
+members = [
+    ".",
+    "crates/tiara-guard",
+    "crates/tiara-firewall",
+    "crates/tiara-mcp-proxy",
+    "crates/tiara-sandbox",
+]
+default-members = [
+    ".",
+    "crates/tiara-guard",
+    "crates/tiara-firewall",
+    "crates/tiara-mcp-proxy",
+    "crates/tiara-sandbox",
+]
 
 [dependencies]
 tiara-guard = { version = "1.0.0", path = "crates/tiara-guard" }
+tiara-firewall = { version = "1.0.0", path = "crates/tiara-firewall" }
+tiara-mcp-proxy = { version = "1.0.0", path = "crates/tiara-mcp-proxy" }
+tiara-sandbox = { version = "1.0.0", path = "crates/tiara-sandbox" }
 zeroize = "1.8"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

@@ -28,29 +28,11 @@ import {
 } from "../guard/index.mjs";
 import { normalizeOrigin } from "../vault/index.mjs";
 import { redactSnippet } from "../firewall/attribution.mjs";
-
-const TERMINAL_STATUSES = new Set([
-  "COMPLETED",
-  "APPROVED",
-  "REJECTED",
-  "HANDED_BACK",
-  "EXPIRED",
-  "KILLED",
-  "FAILED",
-]);
-
-function normalizeOptionalOrigin(raw) {
-  if (typeof raw !== "string" || !raw.trim()) return "";
-  try {
-    const parsed = new URL(raw.trim());
-    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-      return parsed.origin;
-    }
-    return "";
-  } catch {
-    return "";
-  }
-}
+import {
+  TERMINAL_STATUSES,
+  decodeDataUriBinary,
+  normalizeOptionalOrigin,
+} from "./handoff/ticket-media.mjs";
 
 /**
  * Layer 2 (tiara-core): Concurrent multi-agent Handoff Queue powering the
@@ -136,19 +118,7 @@ export class HandoffQueue extends EventTarget {
 
   getTicketFrameBinary(ticketId) {
     const ticket = this.#tickets.get(ticketId);
-    if (!ticket || typeof ticket.viewport !== "string" || !ticket.viewport.startsWith("data:")) {
-      return null;
-    }
-    const commaIdx = ticket.viewport.indexOf(",");
-    if (commaIdx === -1) return null;
-    const header = ticket.viewport.slice(5, commaIdx);
-    const payload = ticket.viewport.slice(commaIdx + 1);
-    const isBase64 = header.endsWith(";base64");
-    const contentType = (isBase64 ? header.slice(0, -7) : header.split(";")[0]) || "application/octet-stream";
-    const buffer = isBase64
-      ? Buffer.from(payload, "base64")
-      : Buffer.from(decodeURIComponent(payload), "utf8");
-    return { contentType, buffer };
+    return ticket ? decodeDataUriBinary(ticket.viewport) : null;
   }
 
   /**
