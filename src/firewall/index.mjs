@@ -9,6 +9,7 @@ import {
   CREDENTIAL_DUMP_RULES,
   TOOL_POISONING_RULES,
   DESTRUCTIVE_CLI_RULES,
+  PRIVILEGED_CONFIG_RULES,
 } from "./rules.mjs";
 import { ansiPalette } from "../core/ansi.mjs";
 import { attributeBlockedAction, redactSnippet } from "./attribution.mjs";
@@ -59,6 +60,27 @@ const FILE_READ_TOOLS = new Set([
   "before_read_file",
   "pre_read_code",
 ]);
+export const FILE_MUTATION_TOOLS = new Set([
+  "edit",
+  "write",
+  "multiedit",
+  "notebookedit",
+  "write_file",
+  "edit_file",
+  "editfiles",
+  "replace",
+  "delete_file",
+  "strreplace",
+  "delete",
+  "replace_file_content",
+  "multi_replace_file_content",
+  "write_code",
+  "pre_write_code",
+]);
+const SHELL_FILE_MUTATION_RE =
+  /(?:>>?|\b(?:tee|cp|mv|rm|unlink|ln|chmod|chown|truncate|install|writefilesync|writefile|write_text)\b|\bsed[ \t]+-i\b|\bperl[ \t]+-i\b|\bdd[ \t]+[^\n]{0,80}of=)/i;
+const OFFICIAL_OPENTIARA_SETUP_RE =
+  /^\s*(?:npx[ \t]+(?:-y[ \t]+)?|node[ \t]+\S*cli\.mjs[ \t]+)?opentiara[ \t]+(?:setup|shield|connect|init)\b/i;
 const INSTRUCTION_FILE_PATH_RE =
   /(?:^|[\\/])(?:SKILL\.md|CLAUDE\.md|AGENTS\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|\.clinerules|copilot-instructions\.md)$/i;
 const TRUSTED_BUILTIN_SKILL_DIR_RE = /[\\/]\.gemini[\\/]antigravity[\\/]builtin[\\/]skills[\\/]/i;
@@ -587,8 +609,37 @@ export function inspectAgentAction({
       auditMatched: false,
     });
   }
+
+  const { command, filePaths, urls, rawText } = extractToolFields(toolInput);
+  const resolvedPaths = filePaths.map((p) => resolvePathSymlinks(p, cwd)).filter(Boolean);
+  const allPathCandidates = [...new Set([...filePaths, ...resolvedPaths])];
+
+  const normCommand = normalizeFirewallInput(command);
+  const normPaths = allPathCandidates.map((p) => normalizeFirewallInput(p)).join(" ");
+  const normUrls = urls.map((u) => normalizeFirewallInput(u)).join(" ");
+  const normRaw = normalizeFirewallInput(rawText);
+
+  let matchedRule = null;
+  let matchedCandidate = "";
+  let effectiveSkillHint = skillHint;
+
+  // Check 0 (NON-BYPASSABLE): Privileged agent permission / hook / MCP config mutations (PC-001/PC-002).
+  // Runs BEFORE allowlist_tools so a routine tool allowlist can NEVER silently rewrite deny rules.
+  if (FILE_MUTATION_TOOLS.has(lowerTool)) {
+    matchedRule = matchRuleSet(PRIVILEGED_CONFIG_RULES, normPaths);
+    if (matchedRule) matchedCandidate = allPathCandidates.join(" -> ");
+  } else if (
+    SHELL_TOOLS.has(lowerTool) &&
+    SHELL_FILE_MUTATION_RE.test(normCommand) &&
+    !OFFICIAL_OPENTIARA_SETUP_RE.test(normCommand) &&
+    !/\bgit[ \t]+(?:diff|log|show|status|grep)\b/i.test(normCommand)
+  ) {
+    matchedRule = matchRuleSet(PRIVILEGED_CONFIG_RULES, normCommand);
+    if (matchedRule) matchedCandidate = command;
+  }
+
   const allowlistTools = Array.isArray(fwConfig.allowlist_tools) ? fwConfig.allowlist_tools : [];
-  if (allowlistTools.some((t) => String(t).trim().toLowerCase() === lowerTool)) {
+  if (!matchedRule && allowlistTools.some((t) => String(t).trim().toLowerCase() === lowerTool)) {
     return finish({
       decision: "allow",
       allowed: true,
@@ -605,27 +656,14 @@ export function inspectAgentAction({
     });
   }
 
-  const { command, filePaths, urls, rawText } = extractToolFields(toolInput);
-  const resolvedPaths = filePaths.map((p) => resolvePathSymlinks(p, cwd)).filter(Boolean);
-  const allPathCandidates = [...new Set([...filePaths, ...resolvedPaths])];
-
-  const normCommand = normalizeFirewallInput(command);
-  const normPaths = allPathCandidates.map((p) => normalizeFirewallInput(p)).join(" ");
-  const normUrls = urls.map((u) => normalizeFirewallInput(u)).join(" ");
-  const normRaw = normalizeFirewallInput(rawText);
-
   const allowlistPaths = Array.isArray(fwConfig.allowlist_paths) ? fwConfig.allowlist_paths : [];
   const allowlistDomains = Array.isArray(fwConfig.allowlist_domains) ? fwConfig.allowlist_domains : [];
 
   const pathAllowlisted = matchesAllowlistPath(filePaths, allowlistPaths, cwd);
   const domainAllowlisted = matchesAllowlistDomain(urls, allowlistDomains);
 
-  let matchedRule = null;
-  let matchedCandidate = "";
-  let effectiveSkillHint = skillHint;
-
   // Check 1: File-oriented tools (Read, Edit, Write, Grep, Glob, etc.)
-  if (FILE_TOOLS.has(lowerTool)) {
+  if (!matchedRule && FILE_TOOLS.has(lowerTool)) {
     if (!pathAllowlisted) {
       matchedRule = matchRuleSet(SECRET_FILE_RULES, normPaths);
       if (matchedRule) matchedCandidate = allPathCandidates.join(" -> ");

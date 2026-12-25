@@ -383,6 +383,8 @@ export function createTiaraServer({
     failedPairAttempts.delete(getClientKey(req));
   }
 
+  let privacySummaryCache = { at: 0, value: { piiEvents24h: 0, sensitiveMemoryWrites24h: 0 } };
+
   function buildFirewallSummary() {
     let policyObj = null;
     try {
@@ -397,6 +399,21 @@ export function createTiaraServer({
     }
     const fw = policyObj?.firewall || {};
     const stats = activeHandoffQueue.getFirewallStats?.() || { blockCount: 0, recentCount: 0 };
+    const now = Date.now();
+    if (now - privacySummaryCache.at > 5000) {
+      try {
+        const win = parseSinceWindow("24h");
+        const events = readPrivacyEvents({ since: win.since, limit: 1000 });
+        const sensitiveMem = events.filter((e) => e.memory && e.piiCount > 0).length;
+        const piiEvents = events.filter((e) => e.piiCount > 0).length;
+        privacySummaryCache = {
+          at: now,
+          value: { piiEvents24h: piiEvents, sensitiveMemoryWrites24h: sensitiveMem },
+        };
+      } catch {
+        privacySummaryCache = { at: now, value: { piiEvents24h: 0, sensitiveMemoryWrites24h: 0 } };
+      }
+    }
     return {
       enabled: fw.enabled !== false,
       mode: fw.mode || "smart",
@@ -405,6 +422,7 @@ export function createTiaraServer({
         (fw.allowlist_paths?.length || 0) +
         (fw.allowlist_domains?.length || 0) +
         (fw.allowlist_tools?.length || 0),
+      privacy: privacySummaryCache.value,
       recentEvents: activeHandoffQueue.listFirewallEvents({ limit: 8 }),
     };
   }

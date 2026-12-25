@@ -339,10 +339,32 @@ export const DESTRUCTIVE_CLI_RULES = compileRuleSet("destructive_cli", [
   },
 ]);
 
+/**
+ * 6. Privileged AI agent permission, hook, MCP config & Git hook mutations (`@agentpronto1`).
+ *    Editing deny-rules or hook scripts must require separate out-of-band human confirmation.
+ */
+export const PRIVILEGED_CONFIG_RULES = compileRuleSet("privileged_config", [
+  {
+    id: "PC-001",
+    severity: "critical",
+    decision: "require_approval",
+    description: "Mutation of AI agent permission, hook, or MCP config file (requires separate human approval)",
+    pattern: "(?i)(?:^|[\\s/\\\\'\"=:(])(?:\\.claude/settings(?:\\.local)?\\.json|\\.gemini/config/hooks\\.json|\\.gemini/settings\\.json|\\.agents/hooks\\.json|\\.codex/(?:hooks\\.json|config\\.toml)|\\.cursor/(?:hooks\\.json|mcp\\.json)|\\.mcp\\.json|mcp_config\\.json|\\.copilot/hooks/|cline/hooks/|\\.openclaw/plugins\\.json)(?:$|[\\s'\"`):,;])",
+  },
+  {
+    id: "PC-002",
+    severity: "critical",
+    decision: "require_approval",
+    description: "Mutation of repository Git hooks (.git/hooks/ or .husky/)",
+    pattern: "(?i)(?:^|[\\s/\\\\'\"=:(])(?:\\.git/hooks/|\\.husky/)(?:[^\\s'\"`):,;]*)",
+  },
+]);
+
 export const ALL_FIREWALL_RULE_SETS = Object.freeze({
   secret_file: SECRET_FILE_RULES,
   outbound_exfil: OUTBOUND_EXFIL_RULES,
   credential_dump: CREDENTIAL_DUMP_RULES,
   tool_poisoning: TOOL_POISONING_RULES,
   destructive_cli: DESTRUCTIVE_CLI_RULES,
+  privileged_config: PRIVILEGED_CONFIG_RULES,
 });

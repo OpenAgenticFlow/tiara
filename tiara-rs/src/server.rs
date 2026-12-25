@@ -625,6 +625,40 @@ fn handle_connection(
             return send_json(&mut stream, 200, &json!({ "ok": true, "anchor": anchor }), None);
         }
 
+        if method == "GET" && pathname == "/api/privacy/receipt" {
+            let entries = store.audit_log.list(200);
+            let blocked_count = entries
+                .iter()
+                .filter(|e| e.status == "BLOCKED" || e.decision == "denied" || e.decision == "rejected")
+                .count();
+            let approval_count = entries
+                .iter()
+                .filter(|e| e.status == "PAUSED_FOR_HUMAN" || e.decision == "approved")
+                .count();
+            return send_json(
+                &mut stream,
+                200,
+                &json!({
+                    "ok": true,
+                    "schema": "TIARA-PRIVACY-RECEIPT-V1",
+                    "runtime": "tiara-rs",
+                    "observeOnly": true,
+                    "counts": {
+                        "totalEvents": 0,
+                        "piiEvents": 0,
+                        "reads": 0,
+                        "shares": 0,
+                        "memoryWrites": 0,
+                        "sensitiveMemoryWrites": 0,
+                        "blocked": blocked_count,
+                        "approvals": approval_count,
+                    },
+                    "note": "Rust tiara-rs exposes audit-backed counts; run Node.js hooks (`opentiara receipt`) for full PII-001..PII-008 file observation."
+                }),
+                None,
+            );
+        }
+
         if method == "GET" && pathname == "/api/receipts" {
             let limit = query_usize(query_str, "limit").unwrap_or(50);
             return send_json(

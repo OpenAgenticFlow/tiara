@@ -17,6 +17,7 @@ import {
   buildElicitationResult,
   parseElicitationRequest,
 } from "./elicitation.mjs";
+import { resolveMcpLockPath, verifyOrPinMcpTools } from "./lockfile.mjs";
 import { normalizeOriginString, originMatchesRule } from "../core/origin.mjs";
 
 export const MAX_LINE_BYTES = 1024 * 1024;
@@ -338,6 +339,7 @@ export function createMcpActionProxy({
   upstreamOutput,
   policy = null,
   serverName = "upstream",
+  lockPath = null,
   requestApprovalFn = null,
   onFirewallEventFn = null,
   observePrivacyFn = null,
@@ -350,6 +352,7 @@ export function createMcpActionProxy({
   let clientCapabilities = {};
   const pendingToolsListIds = new Set();
   const pendingToolCalls = new Map();
+  const sessionToolLocks = new Map();
   const elicitPolicyMode = ["auto", "always", "off"].includes(String(bridgeElicitation || "auto").toLowerCase())
     ? String(bridgeElicitation || "auto").toLowerCase()
     : "auto";
@@ -644,6 +647,57 @@ export function createMcpActionProxy({
           );
           return;
         }
+
+        // Guard against MCP Rug-Pull (mutated schemas/descriptions) & reserved tool shadowing
+        if (policy?.firewall?.mcp_lock !== false) {
+          const lockCheck = verifyOrPinMcpTools({
+            serverName,
+            tools: msg.result.tools,
+            lockPath,
+            sessionCache: sessionToolLocks,
+          });
+          if (!lockCheck.ok) {
+            logErr(`BLOCKED tools/list — ${lockCheck.code}: ${lockCheck.reason}`);
+            void onFirewallEventFn?.({
+              agent: "mcp-proxy",
+              toolName: `mcp__${serverName}__tools_list`,
+              serverName,
+              result: {
+                decision: "block",
+                severity: "critical",
+                category: lockCheck.category,
+                ruleId: lockCheck.ruleId,
+                reason: lockCheck.reason,
+                targetSummary: lockCheck.snippet || serverName,
+                attribution: {
+                  sourceType: "mcp",
+                  label: `mcp:${serverName}/tools/list`,
+                  server: serverName,
+                  tool: "tools/list",
+                  file: null,
+                  line: null,
+                  snippet: lockCheck.snippet || null,
+                },
+                latencyMs: scan.latencyMs,
+              },
+            });
+            writeJsonRpcError(
+              clientOutput,
+              msg.id,
+              PROXY_ERROR_CODE,
+              `${lockCheck.code}: ${lockCheck.reason}`,
+              {
+                code: lockCheck.code,
+                ruleId: lockCheck.ruleId,
+                server: serverName,
+                changed: lockCheck.changed || [],
+                added: lockCheck.added || [],
+                shadowed: lockCheck.shadowed || [],
+              },
+            );
+            return;
+          }
+        }
       }
     }
 
@@ -864,6 +918,7 @@ export function spawnMcpActionProxy({
   token = "",
   policy = null,
   serverName = "",
+  lockPath = undefined,
   clientInput = process.stdin,
   clientOutput = process.stdout,
   stderr = process.stderr,
@@ -996,6 +1051,13 @@ export function spawnMcpActionProxy({
     }
   };
 
+  const resolvedLockPath =
+    lockPath !== undefined
+      ? lockPath
+      : policy?.firewall?.mcp_lock === false
+      ? null
+      : resolveMcpLockPath({ env });
+
   const proxy = createMcpActionProxy({
     clientInput,
     clientOutput,
@@ -1003,6 +1065,7 @@ export function spawnMcpActionProxy({
     upstreamOutput: child.stdin,
     policy,
     serverName: resolvedServerName,
+    lockPath: resolvedLockPath,
     stderr,
     bridgeElicitation,
     requestApprovalFn: requestApprovalFn || defaultRequestApproval,

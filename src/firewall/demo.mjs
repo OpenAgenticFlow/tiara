@@ -346,7 +346,7 @@ export async function runSafeOnboardingDemo({
   }
 
   log(
-    `  ${green}✓ Guard frozen (${guardDecision.reason}) -> ${initialStatus} -> ${finalStatus}${liveHub ? " (live Hub verified)" : " (local simulation)"} · 0 real actions executed.${reset}`,
+    `  ${green}✓ Guard frozen (${guardDecision.reason || "Immutable P0 irreversible action policy"}) -> ${initialStatus} -> ${finalStatus}${liveHub ? " (live Hub verified)" : " (local simulation)"} · 0 real actions executed.${reset}`,
   );
   log("");
 

@@ -201,12 +201,27 @@ export function getServiceStatus({
   homeDir = os.homedir(),
   cliPath = "src/cli.mjs",
   existsSync = fs.existsSync,
+  spawnSyncFn = spawnSync,
 } = {}) {
   const def = getServiceDefinition({ platform, homeDir, cliPath });
   if (!def.supported) {
     return { supported: false, platform, installed: false, servicePath: null };
   }
-  const installed = platform === "win32" ? false : Boolean(def.servicePath && existsSync(def.servicePath));
+  let installed = false;
+  if (platform === "win32") {
+    try {
+      const res = spawnSyncFn("schtasks", ["/Query", "/TN", def.label], {
+        stdio: "ignore",
+        timeout: 2500,
+        shell: false,
+      });
+      installed = Boolean(res && res.status === 0);
+    } catch {
+      installed = false;
+    }
+  } else {
+    installed = Boolean(def.servicePath && existsSync(def.servicePath));
+  }
   return {
     supported: true,
     platform,

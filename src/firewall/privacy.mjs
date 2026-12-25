@@ -85,11 +85,29 @@ function normalizeStoredEvent(ev) {
 
 /**
  * Appends privacy observation events to the local JSONL log. Best-effort; never throws.
+ * Rotates to `${logPath}.1` (0o600) once the log exceeds `maxBytes` (default 2 MB).
  */
-export function appendPrivacyEvents(events, { logPath = resolvePrivacyLogPath(), now = Date.now() } = {}) {
+export const MAX_PRIVACY_LOG_BYTES = 2 * 1024 * 1024;
+
+export function appendPrivacyEvents(
+  events,
+  { logPath = resolvePrivacyLogPath(), now = Date.now(), maxBytes = MAX_PRIVACY_LOG_BYTES } = {},
+) {
   const list = (Array.isArray(events) ? events : [events]).map(normalizeStoredEvent).filter(Boolean);
   if (list.length === 0) return 0;
   try {
+    if (maxBytes > 0 && fs.existsSync(logPath)) {
+      const st = fs.statSync(logPath);
+      if (st.size >= maxBytes) {
+        const rotated = `${logPath}.1`;
+        fs.renameSync(logPath, rotated);
+        try {
+          fs.chmodSync(rotated, 0o600);
+        } catch {
+          // ignore chmod on Windows
+        }
+      }
+    }
     const capped = list.slice(0, 200).map((ev) => ({ ...ev, at: ev.at || new Date(now).toISOString() }));
     return appendJsonl(logPath, capped);
   } catch {
