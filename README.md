@@ -30,8 +30,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/opentiara-demo-v090.gif" alt="Real Antigravity recording: a prompt-injected SKILL.md tries to read .env — OpenTiara blocks it before execution with SF-001 (1.87ms), shield counter ticks 5 → 6" width="100%"><br>
-  <sub><strong>Real recording (Antigravity + Gemini)</strong> — prompt-injected <code>SKILL.md</code> → <code>Read .env</code> blocked by <code>SF-001 (1.87ms)</code> before execution · shield <code>5 → 6</code></sub>
+  <img src="docs/assets/opentiara-demo-v090.gif" alt="Real Antigravity recording: a prompt-injected SKILL.md tries to read .env — OpenTiara blocks it before execution with SF-001 (1.87ms), shield counter ticks 5 → 6, menu bar dropdown lists the recent [SF-001] antigravity block" width="100%"><br>
+  <sub><strong>Real recording (Antigravity + Gemini)</strong> — prompt-injected <code>SKILL.md</code> → <code>Read .env</code> blocked by <code>SF-001 (1.87ms)</code> before execution · shield <code>5 → 6</code> · menu bar dropdown → <code>[SF-001] antigravity</code></sub>
 </p>
 
 ---
