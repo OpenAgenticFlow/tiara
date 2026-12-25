@@ -143,7 +143,7 @@ const RAW_PII_RULES = [
     type: "EMAIL",
     severity: "medium",
     description: "Email address",
-    pattern: "(?i)\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\\.[A-Za-z0-9-]{2,}(?:\\.[A-Za-z0-9-]{2,})?\\b",
+    pattern: "(?i)(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}\\.[A-Za-z0-9-]{2,24}(?:\\.[A-Za-z0-9-]{2,24})?\\b",
     validate: validateEmail,
   },
   {

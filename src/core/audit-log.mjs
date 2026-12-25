@@ -343,6 +343,9 @@ export class AuditLog {
       approvalDigest: String(approvalDigest || ""),
       note: redactNote(note),
       meta: meta ? redactMeta(meta) : null,
+      ...(process.env.OPENTIARA_MESH_NODE_ID
+        ? { hostLabel: String(process.env.OPENTIARA_MESH_NODE_ID).trim().slice(0, 96) }
+        : {}),
       prevHash,
     };
     const hash = computeEntryHash(prevHash, body);

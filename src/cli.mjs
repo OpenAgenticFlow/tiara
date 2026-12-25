@@ -24,6 +24,7 @@ import { cmdWatch, cmdDemo } from "./cli/commands/demo.mjs";
 import { cmdLock } from "./cli/commands/lock.mjs";
 import { cmdYolo } from "./cli/commands/yolo.mjs";
 import { cmdCloak } from "./cli/commands/cloak.mjs";
+import { cmdScore } from "./cli/commands/score.mjs";
 import { cmdValidate, cmdCdpTabs, cmdHarness, cmdCompletion, cmdProxy } from "./cli/commands/utility.mjs";
 import { cmdStart } from "./cli/hub.mjs";
 import { runUniversalHookCli } from "./firewall/universal-hook.mjs";
@@ -84,6 +85,8 @@ async function main() {
     cmdLock(args);
   } else if (command === "cloak") {
     cmdCloak(args);
+  } else if (command === "score") {
+    cmdScore(args);
   } else if (command === "open") {
     await cmdOpen(args);
   } else if (command === "menubar") {

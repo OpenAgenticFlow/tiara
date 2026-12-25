@@ -48,13 +48,17 @@ export function formatApprovalDialogContent(ticket) {
   const originLine = ticket?.origin
     ? `\nTarget:  ${String(ticket.origin).slice(0, 120)}`
     : "";
+  const riskWarningsLine =
+    Array.isArray(ticket?.riskWarnings) && ticket.riskWarnings.length > 0
+      ? `\nRisk Terms:  ${ticket.riskWarnings.slice(0, 4).join(", ")}`
+      : "";
 
   const body = sanitizeDialogText(
     [
       `${riskBadge} RISK  ·  Paused Before Execution`,
       "──────────────────────────────",
       `Agent:   ${agent}`,
-      `Action:  ${action}${originLine}`,
+      `Action:  ${action}${originLine}${riskWarningsLine}`,
       "",
       "What the AI Wants to Do:",
       summary,

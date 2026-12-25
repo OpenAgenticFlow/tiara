@@ -4,6 +4,7 @@ import {
   canonicalizeBoundParams,
   computeApprovalDigest,
   computePageStateDigest,
+  extractCheckoutRiskWarnings,
   normalizeIdempotencyKey,
   normalizePageStateSnapshot,
   verifyExecutionBinding,
@@ -1024,6 +1025,46 @@ export class HandoffQueue extends EventTarget {
     };
   }
 
+  #sweepExpiredExecutionLeases(nowMs = Date.now()) {
+    for (const ticket of this.#tickets.values()) {
+      if (
+        ticket.executionState === "EXECUTING" &&
+        Number.isFinite(ticket.executionLeaseExpiresAt) &&
+        nowMs > ticket.executionLeaseExpiresAt
+      ) {
+        ticket.executionState = "UNKNOWN_OUTCOME";
+        ticket.updatedAt = new Date(nowMs).toISOString();
+        ticket.timeline.push(
+          this.#entry(
+            "danger",
+            "Execution lease expired without confirmed outcome — locked in UNKNOWN_OUTCOME until reconciled.",
+          ),
+        );
+        this.#auditLog.record({
+          event: "execution_lease_expired_unknown_outcome",
+          agent: ticket.agent,
+          ticketId: ticket.id,
+          origin: ticket.origin,
+          action: ticket.action,
+          status: ticket.status,
+          approvalDigest: ticket.approvalDigest || "",
+          meta: { executionState: "UNKNOWN_OUTCOME" },
+        });
+        this.#emit("update", ticket);
+      }
+    }
+  }
+
+  #normalizeOriginKey(rawOrigin) {
+    const raw = String(rawOrigin || "").trim();
+    if (!raw) return "";
+    try {
+      return new URL(raw).origin.toLowerCase();
+    } catch {
+      return raw.toLowerCase();
+    }
+  }
+
   async requestApproval({
     agent = "mcp-agent",
     action,
@@ -1049,6 +1090,7 @@ export class HandoffQueue extends EventTarget {
     }
 
     const normIdemKey = normalizeIdempotencyKey(idempotencyKey);
+    this.#sweepExpiredExecutionLeases();
     const ttlMs = Math.max(5, Math.min(900, Number(timeoutSec) || 300)) * 1000;
     const guardCheck = requiresHumanApproval(`${action} ${summary}`);
     const tab = await this.#resolveTab(tabUrl || origin || null);
@@ -1236,10 +1278,66 @@ export class HandoffQueue extends EventTarget {
       });
     }
 
-    const effectiveRiskLevel = capEval.identityChanged
-      ? "critical"
-      : policyDecision.effectiveRiskLevel;
+    // Keyless UNKNOWN_OUTCOME retry lock (@slooppzs / u/Red_Tomato_Sauce):
+    // Refuse retries for the same (origin, action) while an earlier ticket is stuck in UNKNOWN_OUTCOME.
+    const originKey = this.#normalizeOriginKey(resolvedOrigin);
+    const trimmedAction = action.trim();
+    for (const existing of this.#tickets.values()) {
+      if (existing.executionState !== "UNKNOWN_OUTCOME") continue;
+      if (existing.action !== trimmedAction) continue;
+      if (this.#normalizeOriginKey(existing.origin) !== originKey) continue;
+      const sameKey = Boolean(normIdemKey && existing.idempotencyKey === normIdemKey);
+      const sameMerchant = Boolean(
+        canonBound?.canonicalObject?.merchant_id &&
+          existing.boundParams?.merchant_id &&
+          String(canonBound.canonicalObject.merchant_id) === String(existing.boundParams.merchant_id),
+      );
+      const sameDigest = existing.approvalDigest === approvalDigest;
+      if (sameKey || sameMerchant || sameDigest || (!normIdemKey && !existing.idempotencyKey)) {
+        throw new SecurityInvariantError(
+          `Previous execution for "${trimmedAction}" at "${resolvedOrigin || "local"}" has an unconfirmed UNKNOWN_OUTCOME (ticket ${existing.id}); reconcile via tiara_record_outcome before retrying.`,
+          {
+            code: "UNKNOWN_OUTCOME_RECONCILIATION_REQUIRED",
+            statusCode: 409,
+            details: {
+              ticketId: existing.id,
+              executionState: "UNKNOWN_OUTCOME",
+              origin: existing.origin,
+              action: existing.action,
+            },
+          },
+        );
+      }
+    }
+
+    const effectiveRiskLevel = (() => {
+      let level = capEval.identityChanged ? "critical" : policyDecision.effectiveRiskLevel;
+      const rawWarnings = extractCheckoutRiskWarnings({
+        title: pageState?.title,
+        heading: pageState?.heading,
+        summary: summary.trim(),
+        primaryButtons: pageState?.primaryButtons,
+        riskWarnings: pageState?.riskWarnings,
+      });
+      const paramWarnings = canonBound ? extractCheckoutRiskWarnings(canonBound.canonicalJson) : [];
+      const merged = Array.from(new Set([...rawWarnings, ...paramWarnings])).sort();
+      if (merged.length > 0 && level === "medium") level = "high";
+      if (
+        (merged.includes("NON_REFUNDABLE") || merged.includes("FINAL_SALE")) &&
+        policyDecision.extractedAmount !== null
+      ) {
+        level = "critical";
+      }
+      return { level, riskWarnings: merged };
+    })();
     const combinedRules = [...policyDecision.matchedRules, ...capEval.matchedRules];
+    const requiredApprovals = (() => {
+      const quorum = this.#policy?.quorum;
+      if (!quorum) return 1;
+      if (effectiveRiskLevel.level === "critical") return Math.max(1, Number(quorum.critical_approvals) || 1);
+      if (effectiveRiskLevel.level === "high") return Math.max(1, Number(quorum.high_approvals) || 1);
+      return 1;
+    })();
 
     const ticket = {
       id: ticketId,
@@ -1256,7 +1354,13 @@ export class HandoffQueue extends EventTarget {
       transport: tab?.transport || "simulator",
       action: action.trim(),
       summary: summary.trim(),
-      riskLevel: effectiveRiskLevel,
+      riskLevel: effectiveRiskLevel.level,
+      ...(effectiveRiskLevel.riskWarnings.length > 0
+        ? { riskWarnings: effectiveRiskLevel.riskWarnings }
+        : {}),
+      requiredApprovals,
+      approvals: [],
+      quorumRemaining: requiredApprovals,
       policyRules: combinedRules,
       merchantId: policyDecision.merchantId || null,
       riskGroup: policyDecision.riskGroup || "default",
@@ -1506,7 +1610,7 @@ export class HandoffQueue extends EventTarget {
     };
   }
 
-  async approve(ticketId, { note = "", attestation = null, elicitationContent = null } = {}) {
+  async approve(ticketId, { note = "", attestation = null, elicitationContent = null, approverId = null } = {}) {
     const ticket = this.#tickets.get(ticketId);
     const ctrl = this.#controllers.get(ticketId);
     if (!ticket || !ctrl || ticket.status !== PAUSE_STATE) {
@@ -1543,6 +1647,55 @@ export class HandoffQueue extends EventTarget {
     if ((ticket.kind === "blind_fill" || ticket.kind === "blind_totp") && typeof ctrl.onApproveFill === "function") {
       await ctrl.onApproveFill({ note, attestation });
       return this.getTicket(ticketId);
+    }
+
+    // M-of-N quorum approval check (#119)
+    const requiredQuorum = Math.max(1, Number(ticket.requiredApprovals) || 1);
+    const actorId = attestation?.verified
+      ? `device:${attestation.keyId}`
+      : String(approverId || "local-operator").trim();
+    if (!Array.isArray(ticket.approvals)) ticket.approvals = [];
+    if (requiredQuorum > 1) {
+      if (ticket.approvals.some((a) => a.actorId === actorId)) {
+        throw new SecurityInvariantError(
+          `Approver "${actorId}" already approved ticket ${ticket.id}. Distinct approvers are required for ${requiredQuorum}-of-N quorum.`,
+          { code: "DUPLICATE_QUORUM_APPROVER", statusCode: 409 },
+        );
+      }
+      ticket.approvals.push({
+        actorId,
+        approvedAt: new Date().toISOString(),
+        note: String(note || ""),
+        attestation: attestation || null,
+      });
+      ticket.quorumRemaining = Math.max(0, requiredQuorum - ticket.approvals.length);
+      ticket.updatedAt = new Date().toISOString();
+      if (ticket.approvals.length < requiredQuorum) {
+        ticket.timeline.push(
+          this.#entry(
+            "hitl",
+            `Quorum approval ${ticket.approvals.length}/${requiredQuorum} recorded from ${actorId} — waiting for ${ticket.quorumRemaining} more distinct approver(s).`,
+          ),
+        );
+        this.#auditLog.record({
+          event: "quorum_partial_approval",
+          agent: ticket.agent,
+          ticketId: ticket.id,
+          origin: ticket.origin,
+          action: ticket.action,
+          status: ticket.status,
+          decision: "partial",
+          approvalDigest: ticket.approvalDigest || "",
+          meta: {
+            actorId,
+            received: ticket.approvals.length,
+            required: requiredQuorum,
+            remaining: ticket.quorumRemaining,
+          },
+        });
+        this.#emit("update", ticket);
+        return this.getTicket(ticketId);
+      }
     }
 
     this.#clearTimers(ctrl);
@@ -1604,6 +1757,7 @@ export class HandoffQueue extends EventTarget {
     } = {},
   ) {
     const ticket = this.#tickets.get(ticketId);
+    this.#sweepExpiredExecutionLeases();
     const normIdemKey = normalizeIdempotencyKey(idempotencyKey);
 
     // Handle post-approval idempotency retries cleanly (#71)
@@ -2478,7 +2632,7 @@ export class HandoffQueue extends EventTarget {
 
   #terminateTicket(ticket, ctrl, reason) {
     if (ctrl) this.#clearTimers(ctrl);
-    this.#vault.cancelChallenge(ticket.id);
+    this.#vault?.cancelChallenge?.(ticket.id);
     this.#spendingLedger.release({ ticketId: ticket.id, reason: "killed" });
     ticket.status = "KILLED";
     ticket.finishedAt = new Date().toISOString();

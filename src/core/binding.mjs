@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { SecurityInvariantError } from "../guard/index.mjs";
+import { assertLinearSafeRegex, SecurityInvariantError } from "../guard/index.mjs";
 
 const MAX_BOUND_PARAMS_BYTES = 8 * 1024;
 const MAX_PAGE_STATE_BYTES = 8 * 1024;
@@ -7,6 +7,55 @@ const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const IDEMPOTENCY_KEY_RE = /^[\x21-\x7e]{1,128}$/;
 
 export const PAGE_STATE_PROTOCOL = "HHP-PAGE-V1";
+
+export const EXTRACTABLE_RISK_WARNING_PATTERNS = Object.freeze([
+  Object.freeze({
+    code: "FINAL_SALE",
+    regex: assertLinearSafeRegex("(?i)(?:\\bfinal[ \\t]+sale\\b|\\ball[ \\t]+sales[ \\t]+final\\b)"),
+  }),
+  Object.freeze({
+    code: "NON_REFUNDABLE",
+    regex: assertLinearSafeRegex("(?i)(?:\\bnon[- ]?refundable\\b|\\bno[ \\t]+refunds?\\b|\\bno[ \\t]+returns?\\b|환불[ \\t]*불가|반품[ \\t]*불가|청약철회[ \\t]*불가)"),
+  }),
+  Object.freeze({
+    code: "AUTO_RENEWAL",
+    regex: assertLinearSafeRegex("(?i)(?:\\bauto[- ]?renew(?:s|al|ing)?\\b|\\bautomatically[ \\t]+renews?\\b|\\brecurring[ \\t]+(?:charge|billing|payment)s?\\b|자동[ \\t]*결제|자동[ \\t]*갱신)"),
+  }),
+]);
+
+/**
+ * Extracts normalized checkout risk warning codes (`FINAL_SALE`, `NON_REFUNDABLE`,
+ * `AUTO_RENEWAL`) from text or a page-state snapshot without mutating digests.
+ */
+export function extractCheckoutRiskWarnings(input) {
+  let haystack = "";
+  if (typeof input === "string") {
+    haystack = input;
+  } else if (input && typeof input === "object") {
+    const parts = [
+      input.title || "",
+      input.heading || "",
+      input.summary || "",
+      ...(Array.isArray(input.primaryButtons) ? input.primaryButtons : []),
+      ...(Array.isArray(input.riskWarnings) ? input.riskWarnings : []),
+    ];
+    haystack = parts.join(" ");
+  }
+  if (!haystack) return [];
+  const found = new Set();
+  for (const item of EXTRACTABLE_RISK_WARNING_PATTERNS) {
+    if (item.regex.test(haystack)) found.add(item.code);
+  }
+  if (input && typeof input === "object" && Array.isArray(input.riskWarnings)) {
+    for (const w of input.riskWarnings) {
+      const code = String(w || "").trim().toUpperCase();
+      if (code === "FINAL_SALE" || code === "NON_REFUNDABLE" || code === "AUTO_RENEWAL") {
+        found.add(code);
+      }
+    }
+  }
+  return Array.from(found).sort();
+}
 
 export const EXECUTION_STATES = Object.freeze([
   "PENDING",
@@ -160,6 +209,16 @@ export function normalizePageStateSnapshot(raw) {
     primaryButtons,
     formActions,
   };
+  // Preserve byte-identical HHP-PAGE-V1 digest when riskWarnings is absent/empty.
+  if (Array.isArray(raw.riskWarnings) && raw.riskWarnings.length > 0) {
+    const normWarnings = normalizePageList(
+      raw.riskWarnings.map((w) => String(w || "").trim().toUpperCase()).filter(Boolean),
+      { maxItems: 6, maxLen: 32 },
+    );
+    if (normWarnings.length > 0) {
+      snapshot.riskWarnings = normWarnings;
+    }
+  }
   const json = JSON.stringify(snapshot);
   if (Buffer.byteLength(json, "utf8") > MAX_PAGE_STATE_BYTES) {
     snapshot.visibleAmounts = snapshot.visibleAmounts.slice(0, 4);

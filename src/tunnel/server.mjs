@@ -941,6 +941,7 @@ export function createTiaraServer({
           return sendJson(res, 200, {
             ok: true,
             host: safeHost,
+            meshNodeId: process.env.OPENTIARA_MESH_NODE_ID || null,
             cdp,
             extensionBridge: activeExtensionBridge
               ? activeExtensionBridge.status()
@@ -1514,9 +1515,16 @@ export function createTiaraServer({
               );
             }
 
+            const approverId =
+              (typeof body.approverId === "string" && body.approverId.trim()) ||
+              String(req.headers["x-tiara-approver"] || "").trim() ||
+              String(req.headers["tailscale-user-login"] || "").trim() ||
+              (cookieOk ? `session:${String(extractSessionCookie(req) || "").slice(0, 12)}` : "bearer-operator");
+
             const ticket = await activeHandoffQueue.approve(ticketId, {
               note: body.note,
               attestation,
+              approverId,
               elicitationContent: body.elicitationContent ?? body.elicitation_content ?? null,
             });
             if (activeAuditAnchorManager.mode === "per-approval") {

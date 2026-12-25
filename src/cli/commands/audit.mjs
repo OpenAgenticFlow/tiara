@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { AUDIT_ANCHOR_PROTOCOL } from "../../core/audit-anchor.mjs";
 import { DEFAULT_AUDIT_LOG_PATH, verifyAuditAgainstAnchor, verifyAuditChain } from "../../core/audit-log.mjs";
+import { exportAuditToCef, exportAuditToOtlpJson } from "../../core/siem-export.mjs";
+import { formatGauntletReport, runSecurityGauntlet } from "../../firewall/gauntlet.mjs";
 import {
   buildPrivacyReceipt,
   clearPrivacyLog,
@@ -68,22 +70,50 @@ export async function cmdAudit(opts) {
     return;
   }
 
+  if (action === "security") {
+    const fuzzIterations = Math.max(10, Number(opts["fuzz-iterations"]) || 500);
+    const report = await runSecurityGauntlet({ fuzzIterations });
+    if (opts.json) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(formatGauntletReport(report, { color: Boolean(process.stdout.isTTY) }));
+    }
+    if (!report.ok) process.exit(1);
+    return;
+  }
+
   if (action === "export") {
     const format = String(opts.format || "jsonl").toLowerCase();
     const raw = fs.existsSync(auditPath) ? fs.readFileSync(auditPath, "utf8") : "";
+    const entries = raw
+      .split(/\r?\n/)
+      .filter((l) => l.trim().length > 0)
+      .map((l) => JSON.parse(l));
+    let output;
     if (format === "json") {
-      const entries = raw
-        .split(/\r?\n/)
-        .filter((l) => l.trim().length > 0)
-        .map((l) => JSON.parse(l));
-      console.log(JSON.stringify(entries, null, 2));
+      output = `${JSON.stringify(entries, null, 2)}\n`;
+    } else if (format === "otlp") {
+      output = `${JSON.stringify(exportAuditToOtlpJson(entries), null, 2)}\n`;
+    } else if (format === "cef") {
+      output = exportAuditToCef(entries);
     } else {
-      process.stdout.write(raw);
+      output = raw;
+    }
+    if (opts.out) {
+      fs.mkdirSync(path.dirname(String(opts.out)), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(String(opts.out), output, { mode: 0o600 });
+      if (opts.json) {
+        console.log(JSON.stringify({ ok: true, format, count: entries.length, out: String(opts.out) }, null, 2));
+      } else {
+        console.log(`✓ Exported ${entries.length} audit entry(s) as ${format} → ${opts.out}`);
+      }
+    } else {
+      process.stdout.write(output);
     }
     return;
   }
 
-  throw new Error(`Unknown audit action "${action}". Use: verify | anchor | export`);
+  throw new Error(`Unknown audit action "${action}". Use: verify | anchor | export | security`);
 }
 
 
