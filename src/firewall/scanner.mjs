@@ -10,6 +10,7 @@ import {
   DESTRUCTIVE_CLI_RULES,
 } from "./rules.mjs";
 import { normalizeFirewallInput } from "./index.mjs";
+import { ansiPalette } from "../core/ansi.mjs";
 import { redactSnippet } from "./attribution.mjs";
 
 const MAX_SCAN_FILE_BYTES = 512 * 1024;
@@ -259,12 +260,7 @@ export function scanSkillsAndMcp({
  * Renders a concise, color-coded static scan report for `opentiara scan`.
  */
 export function formatScanReport(report, { color = true } = {}) {
-  const red = color ? "\x1b[1;31m" : "";
-  const yellow = color ? "\x1b[1;33m" : "";
-  const green = color ? "\x1b[1;32m" : "";
-  const cyan = color ? "\x1b[36m" : "";
-  const dim = color ? "\x1b[2m" : "";
-  const reset = color ? "\x1b[0m" : "";
+  const { red, yellow, green, cyan, dim, reset } = ansiPalette(color);
 
   const lines = [
     `OpenTiara Static Skill & MCP Scanner — scanned ${report.filesScanned} file(s) in ${report.latencyMs.toFixed(1)}ms`,

@@ -1,9 +1,7 @@
 import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { resolveRuntimePath } from "../core/paths.mjs";
 
-export const DEFAULT_RUNTIME_PATH =
-  process.env.OPENTIARA_RUNTIME_PATH || path.join(os.homedir(), ".opentiara", "runtime.json");
+export const DEFAULT_RUNTIME_PATH = resolveRuntimePath();
 
 /**
  * Loads the active local OpenTiara Hub connection metadata from `~/.opentiara/runtime.json`.

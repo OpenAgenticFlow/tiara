@@ -33,7 +33,7 @@ export const VERSION_MANIFESTS = [
   "tiara-rs/crates/tiara-guard/Cargo.toml",
   "tiara-rs/Cargo.lock",
   "tiara-rs/crates/tiara-guard/Cargo.lock",
-  "src/cli.mjs",
+  "src/cli/commands/mcp.mjs",
   "src/mcp/stdio.mjs",
   "src/tunnel/server.mjs",
   "packaging/homebrew/opentiara.rb",
@@ -275,12 +275,12 @@ export function verifyVersions(rootDir = REPO_ROOT) {
     ];
   });
 
-  collect("src/cli.mjs", () => {
-    const text = readText(rootDir, "src/cli.mjs");
+  collect("src/cli/commands/mcp.mjs", () => {
+    const text = readText(rootDir, "src/cli/commands/mcp.mjs");
     const matches = matchAllRequired(
       text,
       /serverVersion:\s*"([^"]+)"/g,
-      "src/cli.mjs",
+      "src/cli/commands/mcp.mjs",
       "serverVersion",
     );
     return matches.map((m) => ({ field: "serverVersion", actual: m.actual }));

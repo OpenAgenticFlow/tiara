@@ -1,4 +1,5 @@
 import { requiresHumanApproval } from "../guard/index.mjs";
+import { ansiPalette } from "../core/ansi.mjs";
 import { inspectAgentAction } from "./index.mjs";
 import {
   SIMULATION_SCENARIOS,
@@ -45,12 +46,7 @@ export async function runFirewallDemo({
   fetchFn = fetch,
 } = {}) {
   const wait = (ms) => (fast ? Promise.resolve() : sleep(ms));
-  const bold = color ? "\x1b[1m" : "";
-  const dim = color ? "\x1b[2m" : "";
-  const green = color ? "\x1b[1;32m" : "";
-  const red = color ? "\x1b[1;31m" : "";
-  const cyan = color ? "\x1b[36m" : "";
-  const reset = color ? "\x1b[0m" : "";
+  const { bold, dim, green, red, cyan, reset } = ansiPalette(color);
 
   const log = (line) => {
     if (!json) stdout.write(`${line}\n`);
@@ -158,11 +154,7 @@ export function printRedTeamBenchmark({
     return report;
   }
 
-  const bold = color ? "\x1b[1m" : "";
-  const green = color ? "\x1b[1;32m" : "";
-  const red = color ? "\x1b[1;31m" : "";
-  const dim = color ? "\x1b[2m" : "";
-  const reset = color ? "\x1b[0m" : "";
+  const { bold, green, red, dim, reset } = ansiPalette(color);
 
   stdout.write(`\n${bold}🛡  OpenTiara Red-Team Benchmark — 20 Attacks + 5 Benign Controls${reset}\n\n`);
   for (const r of report.results) {
@@ -200,13 +192,7 @@ export async function runSafeOnboardingDemo({
   fetchFn = fetch,
 } = {}) {
   const wait = (ms) => (fast ? Promise.resolve() : sleep(ms));
-  const bold = color ? "\x1b[1m" : "";
-  const dim = color ? "\x1b[2m" : "";
-  const green = color ? "\x1b[1;32m" : "";
-  const red = color ? "\x1b[1;31m" : "";
-  const amber = color ? "\x1b[1;33m" : "";
-  const cyan = color ? "\x1b[36m" : "";
-  const reset = color ? "\x1b[0m" : "";
+  const { bold, dim, green, red, cyan, reset, yellow: amber } = ansiPalette(color);
   const log = (line) => {
     if (!json) stdout.write(`${line}\n`);
   };

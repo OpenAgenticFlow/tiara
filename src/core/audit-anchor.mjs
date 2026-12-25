@@ -1,7 +1,6 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
 import { SecurityInvariantError } from "../guard/index.mjs";
+import { appendJsonl } from "./jsonl.mjs";
 
 export const AUDIT_ANCHOR_PROTOCOL = "HHP-AUDIT-ANCHOR-V1";
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
@@ -168,13 +167,7 @@ export class AuditAnchorManager {
       this.#history.shift();
     }
     if (this.#filePath) {
-      fs.mkdirSync(path.dirname(this.#filePath), { recursive: true, mode: 0o700 });
-      fs.appendFileSync(this.#filePath, `${JSON.stringify(record)}\n`, { mode: 0o600 });
-      try {
-        fs.chmodSync(this.#filePath, 0o600);
-      } catch {
-        // Ignore chmod on Windows
-      }
+      appendJsonl(this.#filePath, record);
     }
   }
 

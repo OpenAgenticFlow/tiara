@@ -1,13 +1,6 @@
 import { normalizePageStateSnapshot } from "../core/binding.mjs";
+import { escapeXml } from "../core/text.mjs";
 
-function escapeXml(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
 
 const SCENE_URLS = {
   hotel: "https://booking.example.com/kyoto-grand/modify",
