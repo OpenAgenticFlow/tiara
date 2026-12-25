@@ -164,7 +164,10 @@ test("npm pack tarball includes runtime icon and README install pages while excl
   });
   assert.equal(res.status, 0, res.stderr);
   const parsed = JSON.parse(res.stdout);
-  const files = new Set((parsed[0]?.files || []).map((f) => f.path));
+  const entry = Array.isArray(parsed)
+    ? parsed[0]
+    : (parsed?.opentiara ?? Object.values(parsed || {})[0]);
+  const files = new Set((entry?.files || []).map((f) => f.path));
   assert.ok(files.has("docs/assets/opentiara-icon.png"), "tarball must include opentiara-icon.png for macOS dialogs & /icon.png");
   assert.ok(files.has("docs/install.html"), "tarball must include docs/install.html linked by README");
   assert.ok(files.has("docs/install/antigravity.md"), "tarball must include docs/install/*.md pages linked by README");

@@ -1,6 +1,6 @@
 [package]
 name = "tiara-sandbox"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/OpenAgenticFlow/tiara"
@@ -11,7 +11,7 @@ categories = ["os", "cryptography"]
 description = "Pure-Rust OS-kernel Safe YOLO sandbox (macOS Seatbelt / Linux Bubblewrap) and zeroize-backed RAM-only LLM Cloak Vault."
 
 [dependencies]
-tiara-firewall = { version = "1.0.1", path = "../tiara-firewall" }
+tiara-firewall = { version = "1.0.2", path = "../tiara-firewall" }
 zeroize = "1.8"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
