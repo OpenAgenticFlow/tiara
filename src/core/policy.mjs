@@ -396,6 +396,68 @@ function vaultRefMatchesRule(vaultRef, ruleRef) {
 }
 
 /**
+ * Enforces `policy.blocked_origins` across all Blind Auth & HITL flows (`OT-SEC-2026-017`).
+ * Throws SecurityInvariantError (`403 POLICY_DENIED`) if the target origin matches a blocked rule.
+ */
+export function assertOriginNotBlocked(policy, origin, actionLabel = "Request") {
+  if (!policy || !origin) return;
+  const normalized = parsePolicyObject(policy);
+  for (const blockedRule of normalized.blocked_origins) {
+    if (originMatchesRule(origin, blockedRule)) {
+      throw new SecurityInvariantError(
+        `${actionLabel} for origin "${origin}" denied by policy rule "${blockedRule}".`,
+        {
+          code: "POLICY_DENIED",
+          statusCode: 403,
+        },
+      );
+    }
+  }
+}
+
+const PRIVATE_WEBMAIL_HOST_RE =
+  /(?:^|\.)(?:mail\.google\.com|outlook\.live\.com|outlook\.office(?:365)?\.com|mail\.yahoo\.com|mail\.proton\.me|mail\.naver\.com|mail\.daum\.net)$/i;
+
+/**
+ * Sanitizes browser CDP tab metadata before returning `tiara_status` to an untrusted LLM
+ * so query/hash tokens, webmail inbox subjects, and personal email addresses never leak.
+ */
+export function sanitizeCdpTabForLlm(tab) {
+  const rawUrl = String(tab?.url || "").trim();
+  const rawTitle = String(tab?.title || "").trim();
+  let safeUrl = "";
+  let host = "";
+  if (rawUrl) {
+    try {
+      const parsed = new URL(rawUrl);
+      host = (parsed.hostname || "").toLowerCase();
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        safeUrl = `${parsed.origin}${parsed.pathname || "/"}`;
+      } else {
+        safeUrl = `${parsed.protocol}//${host}`;
+      }
+    } catch {
+      safeUrl = rawUrl.split(/[?#]/)[0].slice(0, 120);
+    }
+  }
+
+  let safeTitle = rawTitle;
+  if (host && PRIVATE_WEBMAIL_HOST_RE.test(host)) {
+    safeTitle = `${host} (mail tab redacted)`;
+  } else if (safeTitle) {
+    safeTitle = safeTitle
+      .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email-redacted]")
+      .replace(/\b(?:sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{12,}|AKIA[0-9A-Z]{16})\b/g, "[token-redacted]")
+      .slice(0, 96);
+  }
+
+  return {
+    title: safeTitle,
+    url: safeUrl,
+  };
+}
+
+/**
  * Returns true if the given origin/URL matches any rule in policy.critical_origins.
  */
 export function isOriginCritical(policy, origin) {

@@ -12,6 +12,7 @@ import {
 } from "../channels/index.mjs";
 import { HandoffQueue } from "../src/core/handoff-queue.mjs";
 import { TiaraOrchestrator } from "../src/core/orchestrator.mjs";
+import { parsePolicyObject } from "../src/core/policy.mjs";
 import { ChromeCdpNode, SimulatorNode } from "../src/nodes/index.mjs";
 import { createTiaraServer } from "../src/tunnel/server.mjs";
 import { BlindOtpVault } from "../src/vault/index.mjs";
@@ -218,6 +219,11 @@ test("Zero-dependency PyPI opentiara Python SDK passes full E2E unittest suite a
     vault,
     simulatorNode,
     chromeCdpNode,
+    policy: parsePolicyObject({
+      vault_bindings: {
+        "keychain:github-totp": ["https://github.com"],
+      },
+    }),
     frameIntervalMs: 0,
     secretResolver: async () => ({ ok: true, secret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", provider: "mock-vault" }),
   });

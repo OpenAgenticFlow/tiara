@@ -1389,21 +1389,33 @@ impl HandoffStore {
             }
         }
 
-        if let Some(expected_digest) = t.approval_digest.clone() {
-            if params.is_some() || live_digest.is_some() {
-                let candidate_digest = compute_approval_digest(
-                    action.unwrap_or(&t.action),
-                    origin.unwrap_or(&t.origin),
-                    params.or(t.bound_params.as_ref()),
-                    live_digest.as_deref().or(t.page_state_digest.as_deref()),
-                )?;
-                if candidate_digest != expected_digest {
-                    return Err(VaultError::new(
-                        "APPROVAL_BINDING_MISMATCH",
-                        403,
-                        "Execution bound parameters digest mismatch.",
-                    ));
-                }
+        let has_bound_params = t.bound_params.is_some();
+        let has_page_state = t.page_state_digest.is_some();
+        if has_bound_params || has_page_state {
+            let expected_digest = t.approval_digest.clone().unwrap_or_default();
+            let candidate_digest = compute_approval_digest(
+                action.unwrap_or(&t.action),
+                origin.unwrap_or(&t.origin),
+                if has_bound_params { params } else { None },
+                if has_page_state {
+                    live_digest.as_deref().or(t.page_state_digest.as_deref())
+                } else {
+                    None
+                },
+            )?;
+            let eq = expected_digest.len() == candidate_digest.len()
+                && expected_digest
+                    .as_bytes()
+                    .iter()
+                    .zip(candidate_digest.as_bytes())
+                    .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+                    == 0;
+            if !eq {
+                return Err(VaultError::new(
+                    "APPROVAL_BINDING_MISMATCH",
+                    403,
+                    "Execution bound parameters digest mismatch.",
+                ));
             }
         }
 
@@ -1445,9 +1457,10 @@ impl HandoffStore {
         status: &str,
         external_ref: &str,
         summary: &str,
+        trusted_reconciler: bool,
     ) -> Result<Value, VaultError> {
         let norm_status = status.trim().to_ascii_lowercase();
-        let exec_state = match norm_status.as_str() {
+        let requested_state = match norm_status.as_str() {
             "committed" => "COMMITTED",
             "failed" => "FAILED",
             "unknown_outcome" => "UNKNOWN_OUTCOME",
@@ -1460,22 +1473,54 @@ impl HandoffStore {
             }
         };
         let now = format_iso_utc(now_ms());
-        let outcome = json!({
-            "status": norm_status,
-            "externalRef": external_ref.chars().take(160).collect::<String>(),
-            "summary": summary.chars().take(320).collect::<String>(),
-            "reconciledBy": "api",
-            "recordedAt": now,
-        });
-        let (agent, act) = {
+        let reconciled_by = if trusted_reconciler { "pocket_tap" } else { "agent_mcp" };
+        let (agent, act, exec_state, outcome) = {
             let mut guard = self.tickets.lock().unwrap();
             let t = guard.get_mut(ticket_id).ok_or_else(|| {
                 VaultError::new("TICKET_NOT_FOUND", 404, "Handoff ticket not found.")
             })?;
-            t.execution_state = Some(exec_state.to_string());
-            t.execution_outcome = Some(outcome.clone());
+            if t.status != "APPROVED" {
+                return Err(VaultError::new(
+                    "APPROVAL_NOT_GRANTED",
+                    403,
+                    format!("Ticket {} is not APPROVED (status: {}).", t.id, t.status),
+                ));
+            }
+            match t.execution_state.as_deref() {
+                Some("EXECUTING") | Some("UNKNOWN_OUTCOME") => {}
+                Some("COMMITTED") if requested_state == "COMMITTED" => {
+                    let existing = t.execution_outcome.clone().unwrap_or_else(|| json!({}));
+                    return Ok(json!({
+                        "ok": true,
+                        "deduplicated": true,
+                        "ticketId": ticket_id,
+                        "executionState": "COMMITTED",
+                        "executionOutcome": existing,
+                    }));
+                }
+                other => {
+                    return Err(VaultError::new(
+                        "INVALID_EXECUTION_TRANSITION",
+                        409,
+                        format!(
+                            "Cannot record outcome \"{requested_state}\" from executionState \"{}\".",
+                            other.unwrap_or("NONE")
+                        ),
+                    ));
+                }
+            }
+            let final_state = requested_state;
+            let out = json!({
+                "status": norm_status,
+                "externalRef": external_ref.chars().take(160).collect::<String>(),
+                "summary": summary.chars().take(320).collect::<String>(),
+                "reconciledBy": reconciled_by,
+                "recordedAt": now,
+            });
+            t.execution_state = Some(final_state.to_string());
+            t.execution_outcome = Some(out.clone());
             t.updated_at = now;
-            (t.agent.clone(), t.action.clone())
+            (t.agent.clone(), t.action.clone(), final_state, out)
         };
         self.audit_log.record(
             "EXECUTION_OUTCOME",
@@ -1640,5 +1685,75 @@ impl HandoffStore {
             let (new_guard, _) = self.wait_cv.wait_timeout(guard, deadline - now_inst).unwrap();
             guard = new_guard;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verify_execution_enforces_bound_params_and_outcome_state_machine() {
+        let store = HandoffStore::new(None).unwrap();
+        let bound = json!({ "amount": "$42.00", "recipient": "kyoto-hotel" });
+        let ticket = store
+            .request_approval_with_binding(
+                "test-agent",
+                "wire_transfer",
+                "Wire $42.00",
+                Some("https://bank.example.com"),
+                Some("critical"),
+                Some(60),
+                Some(&bound),
+                None,
+            )
+            .unwrap();
+
+        // Cannot record outcome while still PAUSED_FOR_HUMAN
+        let pre_err = store
+            .record_execution_outcome(&ticket.id, "committed", "tx_1", "early", false)
+            .unwrap_err();
+        assert_eq!(pre_err.code, "APPROVAL_NOT_GRANTED");
+
+        store.approve(&ticket.id, "ok").unwrap();
+
+        // Cannot skip verify_approved_execution (APPROVED -> COMMITTED blocked)
+        let skip_err = store
+            .record_execution_outcome(&ticket.id, "committed", "tx_1", "skip", false)
+            .unwrap_err();
+        assert_eq!(skip_err.code, "INVALID_EXECUTION_TRANSITION");
+
+        // Omitting bound params MUST fail-closed (no fallback to stored bound_params)
+        let omit_err = store
+            .verify_approved_execution(
+                &ticket.id,
+                Some("wire_transfer"),
+                Some("https://bank.example.com"),
+                None,
+                None,
+                None,
+            )
+            .unwrap_err();
+        assert_eq!(omit_err.code, "APPROVAL_BINDING_MISMATCH");
+
+        // Matching bound params consumes approval and transitions to EXECUTING
+        let verified = store
+            .verify_approved_execution(
+                &ticket.id,
+                Some("wire_transfer"),
+                Some("https://bank.example.com"),
+                Some(&bound),
+                None,
+                None,
+            )
+            .unwrap();
+        assert_eq!(verified["verified"], true);
+
+        // Now outcome transitions EXECUTING -> COMMITTED cleanly
+        let out = store
+            .record_execution_outcome(&ticket.id, "committed", "tx_1", "settled", true)
+            .unwrap();
+        assert_eq!(out["executionState"], "COMMITTED");
+        assert_eq!(out["executionOutcome"]["reconciledBy"], "pocket_tap");
     }
 }

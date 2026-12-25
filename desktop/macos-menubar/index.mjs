@@ -11,6 +11,7 @@ const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
 export const MACOS_MENUBAR_BUNDLE_ID = "dev.opentiara.menubar";
 export const MACOS_MENUBAR_SWIFT_PATH = path.join(__dirname, "OpenTiaraMenuBar.swift");
+export const MACOS_MENUBAR_ICON_PNG_PATH = path.join(REPO_ROOT, "docs", "assets", "opentiara-icon.png");
 export const MACOS_MENUBAR_APP_NAME = "OpenTiaraMenuBar.app";
 export const MACOS_MENUBAR_EXECUTABLE = "OpenTiaraMenuBar";
 
@@ -217,6 +218,13 @@ export function buildMacOsMenuBarApp({
 
   const infoPlist = generateMenuBarInfoPlist({ version });
   fs.writeFileSync(paths.plistPath, infoPlist, { mode: 0o644 });
+
+  if (fs.existsSync(MACOS_MENUBAR_ICON_PNG_PATH)) {
+    fs.copyFileSync(
+      MACOS_MENUBAR_ICON_PNG_PATH,
+      path.join(paths.resourcesDir, "opentiara-icon.png"),
+    );
+  }
 
   const icnsPath = ensureMacOsIcns({
     cacheDir: paths.stateDir,

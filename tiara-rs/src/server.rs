@@ -786,7 +786,13 @@ fn handle_connection(
                     let status = body.get("status").and_then(|v| v.as_str()).unwrap_or("");
                     let ext_ref = str_field(&body, "externalRef", "external_ref").unwrap_or("");
                     let summary = body.get("summary").and_then(|v| v.as_str()).unwrap_or("");
-                    return match store.record_execution_outcome(ticket_id, status, ext_ref, summary) {
+                    return match store.record_execution_outcome(
+                        ticket_id,
+                        status,
+                        ext_ref,
+                        summary,
+                        cookie_ok,
+                    ) {
                         Ok(res) => send_json(&mut stream, 200, &res, None),
                         Err(err) => send_vault_error(&mut stream, &err),
                     };

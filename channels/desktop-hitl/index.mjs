@@ -28,31 +28,45 @@ export function sanitizeKdialogText(raw, maxLen = 900) {
   return sanitizeDialogText(raw, maxLen).replace(/<(?=\/?[a-zA-Z!])/g, "‹");
 }
 
+function riskBadgeLabel(rawRisk) {
+  const upper = String(rawRisk || "high").toUpperCase();
+  if (upper === "CRITICAL") return "🔴 CRITICAL";
+  if (upper === "HIGH") return "🟠 HIGH";
+  if (upper === "MEDIUM") return "🟡 MEDIUM";
+  return `⚪ ${upper}`;
+}
+
 /**
  * Shared human-readable content formatter for `PAUSED_FOR_HUMAN` approval prompts.
  */
 export function formatApprovalDialogContent(ticket) {
   const agent = String(ticket?.agent || "AI Agent").slice(0, 60);
   const action = String(ticket?.action || ticket?.kind || "sensitive_action").slice(0, 80);
-  const risk = String(ticket?.riskLevel || "high").toUpperCase();
+  const riskBadge = riskBadgeLabel(ticket?.riskLevel || "high");
   const summary = String(ticket?.summary || "An AI agent requested human approval.").slice(0, 320);
-  const origin = ticket?.origin ? `\nTarget: ${String(ticket.origin).slice(0, 120)}` : "";
+  const originLine = ticket?.origin
+    ? `\n🌐  Target:  ${String(ticket.origin).slice(0, 120)}`
+    : "";
 
   const body = sanitizeDialogText(
     [
-      `Agent: ${agent}`,
-      `Action: ${action}  [Risk: ${risk}]${origin}`,
+      `⏸️  PAUSED BEFORE EXECUTION  ·  Risk: ${riskBadge}`,
+      "──────────────────────────────",
+      `🤖  Agent:   ${agent}`,
+      `⚡  Action:  ${action}${originLine}`,
       "",
-      "What the AI wants to do:",
+      "📋  What the AI Wants to Do",
       summary,
       "",
-      "OpenTiara paused this action before execution.",
-      "Click Approve Once to allow it, Block to cancel it, or Open Console to inspect details.",
+      "──────────────────────────────",
+      "✅  Approve Once — Run this single action",
+      "🛑  Block — Cancel immediately (Safe Default)",
+      "🖥️  Open Console — Inspect full details",
     ].join("\n"),
     900,
   );
   return {
-    title: "OpenTiara — Action Approval Required",
+    title: "👑 OpenTiara — Action Approval Required",
     body,
   };
 }
@@ -62,28 +76,37 @@ export function formatApprovalDialogContent(ticket) {
  */
 export function formatFirewallDialogContent(alert, { includeAllowButton = true } = {}) {
   const ruleId = String(alert?.ruleId || alert?.action || "FW").slice(0, 24);
-  const severity = String(alert?.severity || alert?.riskLevel || "critical").toUpperCase();
+  const sevBadge = riskBadgeLabel(alert?.severity || alert?.riskLevel || "critical");
   const latency =
-    typeof alert?.latencyMs === "number" ? ` (${alert.latencyMs.toFixed(2)}ms)` : "";
+    typeof alert?.latencyMs === "number" ? ` in ${alert.latencyMs.toFixed(2)}ms` : "";
   const agent = String(alert?.agent || "AI Agent").slice(0, 48);
   const source = String(alert?.attribution?.label || alert?.toolName || agent).slice(0, 100);
   const target = String(alert?.targetSummary || "").slice(0, 200);
   const reason = String(alert?.reason || alert?.summary || "Blocked by OpenTiara firewall policy.").slice(0, 220);
 
   const lines = [
-    `Rule: [${ruleId}]${latency} · ${severity}`,
-    `Source: ${agent} (${source})`,
+    `🚫  BLOCKED${latency}  ·  ${sevBadge} [${ruleId}]`,
+    "──────────────────────────────",
+    `🤖  Agent:   ${agent}`,
+    `📍  Source:  ${source}`,
   ];
-  if (target) lines.push(`Blocked Target: ${target}`);
-  lines.push(`Why blocked: ${reason}`, "");
-  lines.push(
-    includeAllowButton
-      ? "Blocked before execution. Keep Blocked to stay safe, Always Allow if trusted, or Open Console to review."
-      : "Blocked before execution. Open OpenTiara Console (`npx -y opentiara open`) to inspect or allowlist.",
-  );
+  if (target) lines.push(`🎯  Target:  ${target}`);
+  lines.push("", "💡  Why Blocked", reason, "", "──────────────────────────────");
+  if (includeAllowButton) {
+    lines.push(
+      "🛡️  Keep Blocked — Stay protected (Default)",
+      "🔓  Always Allow — Trust in policy.yaml",
+      "🖥️  Open Console — View full forensic trace",
+    );
+  } else {
+    lines.push(
+      "🛡️  Keep Blocked — Stay protected",
+      "🖥️  Console: npx -y opentiara open",
+    );
+  }
 
   return {
-    title: "OpenTiara Firewall Blocked",
+    title: "🛡️ OpenTiara — Threat Blocked",
     body: sanitizeDialogText(lines.join("\n"), 900),
   };
 }
@@ -242,7 +265,7 @@ export const WINDOWS_DIALOG_PS_SCRIPT = [
   "$form.FormBorderStyle = 'FixedDialog'",
   "$form.MaximizeBox = $false",
   "$form.MinimizeBox = $false",
-  "$form.ClientSize = New-Object System.Drawing.Size(500, 270)",
+  "$form.ClientSize = New-Object System.Drawing.Size(540, 320)",
   "$box = New-Object System.Windows.Forms.TextBox",
   "$box.Multiline = $true",
   "$box.ReadOnly = $true",
@@ -250,16 +273,16 @@ export const WINDOWS_DIALOG_PS_SCRIPT = [
   "$box.BorderStyle = 'FixedSingle'",
   "$box.BackColor = [System.Drawing.SystemColors]::Window",
   "$box.Location = New-Object System.Drawing.Point(16, 16)",
-  "$box.Size = New-Object System.Drawing.Size(468, 192)",
+  "$box.Size = New-Object System.Drawing.Size(508, 240)",
   "$box.Text = ([string]$p.body).Replace(\"`n\", \"`r`n\")",
   "$form.Controls.Add($box)",
-  "$x = 484",
+  "$x = 524",
   "foreach ($b in $p.buttons) {",
   "  $btn = New-Object System.Windows.Forms.Button",
   "  $btn.Text = [string]$b.label",
-  "  $btn.Size = New-Object System.Drawing.Size(124, 32)",
-  "  $x -= 132",
-  "  $btn.Location = New-Object System.Drawing.Point($x, 222)",
+  "  $btn.Size = New-Object System.Drawing.Size(128, 32)",
+  "  $x -= 136",
+  "  $btn.Location = New-Object System.Drawing.Point($x, 272)",
   "  $act = [string]$b.action",
   "  $btn.Tag = $act",
   "  $btn.Add_Click({ $script:result = [string]$this.Tag; $form.Close() })",
@@ -565,9 +588,71 @@ export function parseLinuxDialogAction(
   return null;
 }
 
+const SHELL_COMMAND_WORDS = new Set([
+  "cat",
+  "head",
+  "tail",
+  "less",
+  "more",
+  "grep",
+  "egrep",
+  "fgrep",
+  "rg",
+  "awk",
+  "sed",
+  "bat",
+  "nl",
+  "cp",
+  "mv",
+  "rm",
+  "ls",
+  "stat",
+  "file",
+  "strings",
+  "base64",
+  "xxd",
+  "hexdump",
+  "od",
+  "source",
+  "bash",
+  "sh",
+  "zsh",
+  "python",
+  "python3",
+  "node",
+  "ruby",
+  "perl",
+  "sudo",
+]);
+
+function extractPathCandidateFromTarget(target) {
+  const tokens = String(target || "")
+    .split(/\s+->\s+|\s+/)
+    .map((t) => t.trim().replace(/^['"(]+|['"),;]+$/g, "").replace(/:[0-9]+$/, ""))
+    .filter(Boolean);
+  for (const tok of tokens) {
+    if (tok.startsWith("-")) continue;
+    if (/^[0-9]+$/.test(tok)) continue;
+    if (SHELL_COMMAND_WORDS.has(tok.toLowerCase())) continue;
+    if (
+      tok.startsWith("/") ||
+      tok.startsWith("~/") ||
+      tok.startsWith("./") ||
+      tok.startsWith("../") ||
+      tok.startsWith(".") ||
+      tok.includes("/") ||
+      tok.includes("\\") ||
+      /\.[A-Za-z0-9]{1,8}$/.test(tok)
+    ) {
+      return tok;
+    }
+  }
+  return null;
+}
+
 /**
  * Derives the best `{ kind, value }` allowlist rule when the user clicks "Always Allow"
- * on a firewall block dialog.
+ * on a firewall block dialog (`OT-SEC-2026-014`).
  */
 export function deriveFirewallAllowTarget(alert) {
   const category = String(alert?.category || "").toLowerCase();
@@ -575,8 +660,17 @@ export function deriveFirewallAllowTarget(alert) {
   const toolName = String(alert?.toolName || alert?.attribution?.tool || "").trim();
 
   if (category === "secret_file" && target) {
-    const firstToken = target.split(/\s+->\s+|\s+/)[0]?.trim();
-    if (firstToken) return { kind: "path", value: firstToken };
+    const pathToken = extractPathCandidateFromTarget(target);
+    if (pathToken) return { kind: "path", value: pathToken };
+  }
+  if (
+    (category === "tool_poisoning" || category === "adaptive_quarantine") &&
+    alert?.attribution?.file
+  ) {
+    return {
+      kind: "path",
+      value: String(alert.attribution.file).replace(/:[0-9]+$/, "").trim(),
+    };
   }
   const urlMatch = target.match(/https?:\/\/([^/\s:]+)/i);
   if (urlMatch?.[1]) {
@@ -585,8 +679,9 @@ export function deriveFirewallAllowTarget(alert) {
   if (toolName) {
     return { kind: "tool", value: toolName };
   }
-  if (target) {
-    return { kind: "path", value: target.slice(0, 120) };
+  const fallbackPath = extractPathCandidateFromTarget(target);
+  if (fallbackPath) {
+    return { kind: "path", value: fallbackPath.slice(0, 120) };
   }
   return null;
 }
