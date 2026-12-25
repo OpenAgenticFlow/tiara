@@ -18,6 +18,71 @@ use tiara_firewall::{
 
 pub const JSON_RPC_INVALID_REQUEST: i64 = -32600;
 pub const TIARA_BLOCKED_CODE: i64 = -32003;
+pub const MAX_MCP_FRAME_BYTES: usize = 1024 * 1024;
+pub const MAX_PENDING_TOOLS_LIST_IDS: usize = 256;
+
+/// Reads a single `\n`-delimited frame from `reader` without ever allocating more
+/// than `max_bytes`. If a frame exceeds `max_bytes`, the remainder up to the next
+/// `\n` is drained without buffering and `Ok(Some(Err(total_bytes)))` is returned
+/// so the caller can emit `-32600 TIARA_PROXY_FRAME_TOO_LARGE` and stay in sync.
+pub fn read_bounded_line<R: BufRead>(
+    reader: &mut R,
+    max_bytes: usize,
+) -> io::Result<Option<Result<String, usize>>> {
+    let mut buf = Vec::new();
+    let mut total = 0usize;
+    let mut oversized = false;
+    loop {
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() {
+            if total == 0 {
+                return Ok(None);
+            }
+            if oversized {
+                return Ok(Some(Err(total)));
+            }
+            if buf.last() == Some(&b'\r') {
+                buf.pop();
+            }
+            return Ok(Some(Ok(String::from_utf8_lossy(&buf).into_owned())));
+        }
+        if let Some(nl) = chunk.iter().position(|&b| b == b'\n') {
+            total = total.saturating_add(nl);
+            if !oversized && buf.len() + nl <= max_bytes {
+                buf.extend_from_slice(&chunk[..nl]);
+            } else {
+                oversized = true;
+                buf.clear();
+            }
+            reader.consume(nl + 1);
+            if oversized {
+                return Ok(Some(Err(total)));
+            }
+            if buf.last() == Some(&b'\r') {
+                buf.pop();
+            }
+            return Ok(Some(Ok(String::from_utf8_lossy(&buf).into_owned())));
+        }
+        let len = chunk.len();
+        total = total.saturating_add(len);
+        if !oversized && buf.len() + len <= max_bytes {
+            buf.extend_from_slice(chunk);
+        } else {
+            oversized = true;
+            buf.clear();
+        }
+        reader.consume(len);
+    }
+}
+
+fn insert_pending_id_bounded(set: &mut HashSet<String>, id: String) {
+    if set.len() >= MAX_PENDING_TOOLS_LIST_IDS {
+        if let Some(evict) = set.iter().next().cloned() {
+            set.remove(&evict);
+        }
+    }
+    set.insert(id);
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProxyFrameAction {
@@ -79,7 +144,7 @@ pub fn process_client_frame(
     let method = msg.get("method").and_then(|v| v.as_str()).unwrap_or("");
     if method == "tools/list" {
         if let Some(id) = msg.get("id") {
-            pending_tools_list_ids.insert(id.to_string());
+            insert_pending_id_bounded(pending_tools_list_ids, id.to_string());
         }
         return ProxyFrameAction::Forward(raw_line.to_string());
     }
@@ -237,23 +302,38 @@ pub fn run_stdio_mcp_proxy(
     let pending_ids = Arc::new(Mutex::new(HashSet::<String>::new()));
     let client_stdout = Arc::new(Mutex::new(io::stdout()));
 
-    // Upstream -> Client reader thread
+    // Upstream -> Client reader thread (bounded 1 MiB frames)
     let pending_clone = Arc::clone(&pending_ids);
     let out_clone = Arc::clone(&client_stdout);
     let srv_clone = server_name.to_string();
     let lock_clone = lock_path.clone();
     let up_thread = thread::spawn(move || {
         let mut session_locks = HashMap::new();
-        let reader = BufReader::new(up_stdout);
-        for line in reader.lines().map_while(Result::ok) {
+        let mut reader = BufReader::new(up_stdout);
+        while let Ok(Some(frame_res)) = read_bounded_line(&mut reader, MAX_MCP_FRAME_BYTES) {
+            let line = match frame_res {
+                Ok(l) => l,
+                Err(bytes) => {
+                    let err_frame = json_rpc_error(
+                        &Value::Null,
+                        JSON_RPC_INVALID_REQUEST,
+                        &format!("Upstream MCP frame exceeded 1 MiB limit ({bytes} bytes)."),
+                        json!({ "code": "TIARA_PROXY_FRAME_TOO_LARGE" }),
+                    );
+                    let mut out = out_clone.lock().unwrap_or_else(|e| e.into_inner());
+                    let _ = writeln!(out, "{err_frame}");
+                    let _ = out.flush();
+                    continue;
+                }
+            };
             if line.trim().is_empty() {
                 continue;
             }
             let action = {
-                let mut guard = pending_clone.lock().unwrap();
+                let mut guard = pending_clone.lock().unwrap_or_else(|e| e.into_inner());
                 process_upstream_frame(&line, &srv_clone, lock_clone.as_deref(), &mut guard, &mut session_locks)
             };
-            let mut out = out_clone.lock().unwrap();
+            let mut out = out_clone.lock().unwrap_or_else(|e| e.into_inner());
             match action {
                 ProxyFrameAction::Forward(f) => {
                     let _ = writeln!(out, "{f}");
@@ -268,15 +348,30 @@ pub fn run_stdio_mcp_proxy(
         }
     });
 
-    // Client -> Upstream loop
+    // Client -> Upstream loop (bounded 1 MiB frames)
     let stdin = io::stdin();
-    let reader = BufReader::new(stdin.lock());
-    for line in reader.lines().map_while(Result::ok) {
+    let mut reader = BufReader::new(stdin.lock());
+    while let Ok(Some(frame_res)) = read_bounded_line(&mut reader, MAX_MCP_FRAME_BYTES) {
+        let line = match frame_res {
+            Ok(l) => l,
+            Err(bytes) => {
+                let err_frame = json_rpc_error(
+                    &Value::Null,
+                    JSON_RPC_INVALID_REQUEST,
+                    &format!("Client MCP frame exceeded 1 MiB limit ({bytes} bytes)."),
+                    json!({ "code": "TIARA_PROXY_FRAME_TOO_LARGE" }),
+                );
+                let mut out = client_stdout.lock().unwrap_or_else(|e| e.into_inner());
+                let _ = writeln!(out, "{err_frame}");
+                let _ = out.flush();
+                continue;
+            }
+        };
         if line.trim().is_empty() {
             continue;
         }
         let action = {
-            let mut guard = pending_ids.lock().unwrap();
+            let mut guard = pending_ids.lock().unwrap_or_else(|e| e.into_inner());
             process_client_frame(&line, server_name, &policy, &mut guard)
         };
         match action {
@@ -286,7 +381,7 @@ pub fn run_stdio_mcp_proxy(
                 }
             }
             ProxyFrameAction::ReplyClient(replies) => {
-                let mut out = client_stdout.lock().unwrap();
+                let mut out = client_stdout.lock().unwrap_or_else(|e| e.into_inner());
                 for r in replies {
                     let _ = writeln!(out, "{r}");
                 }

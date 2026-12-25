@@ -4,6 +4,7 @@ use crate::binding::{
     compute_page_state_digest, normalize_page_state_snapshot, PageStateSnapshot,
 };
 use crate::crypto::ApprovalAttestation;
+use crate::totp::generate_totp_at;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -12,10 +13,26 @@ use std::fmt;
 use std::fs::File;
 #[cfg(unix)]
 use std::io::Read;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tiara_guard::{assert_loopback_cdp_url, sanitize_screen_output, PAUSE_STATE};
 use zeroize::{Zeroize, Zeroizing};
+
+pub const MAX_ACTIVE_CHALLENGES: usize = 1024;
+pub const MAX_STORED_TICKETS: usize = 2048;
+pub const MAX_TIMELINE_ENTRIES_PER_TICKET: usize = 64;
+
+pub(crate) fn lock_unpoisoned<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn push_timeline_bounded(timeline: &mut Vec<TimelineEntry>, entry: TimelineEntry) {
+    timeline.push(entry);
+    if timeline.len() > MAX_TIMELINE_ENTRIES_PER_TICKET {
+        let excess = timeline.len() - MAX_TIMELINE_ENTRIES_PER_TICKET;
+        timeline.drain(0..excess);
+    }
+}
 
 const LOOPBACK_HOSTS: &[&str] = &["127.0.0.1", "localhost", "::1", "[::1]"];
 
@@ -482,12 +499,30 @@ impl BlindOtpVault {
             on_inject,
         };
         let summary = record.summary();
-        self.challenges.lock().unwrap().insert(run_id.to_string(), record);
+        let mut guard = lock_unpoisoned(&self.challenges);
+        guard.retain(|_, c| !c.consumed && now <= c.expires_at);
+        if !guard.contains_key(run_id) && guard.len() >= MAX_ACTIVE_CHALLENGES {
+            if let Some(evict_key) = guard
+                .iter()
+                .min_by_key(|(_, c)| (c.expires_at, c.created_at))
+                .map(|(k, _)| k.clone())
+            {
+                guard.remove(&evict_key);
+            }
+        }
+        guard.insert(run_id.to_string(), record);
         Ok(summary)
     }
 
+    pub fn challenge_count(&self) -> usize {
+        let now = now_ms();
+        let mut guard = lock_unpoisoned(&self.challenges);
+        guard.retain(|_, c| !c.consumed && now <= c.expires_at);
+        guard.len()
+    }
+
     pub fn get_challenge(&self, run_id: &str) -> Option<ChallengeSummary> {
-        let guard = self.challenges.lock().unwrap();
+        let guard = lock_unpoisoned(&self.challenges);
         let c = guard.get(run_id)?;
         if c.consumed || now_ms() > c.expires_at {
             return None;
@@ -497,16 +532,13 @@ impl BlindOtpVault {
 
     pub fn list_active_challenges(&self) -> Vec<ChallengeSummary> {
         let now = now_ms();
-        let guard = self.challenges.lock().unwrap();
-        guard
-            .values()
-            .filter(|c| !c.consumed && now <= c.expires_at)
-            .map(|c| c.summary())
-            .collect()
+        let mut guard = lock_unpoisoned(&self.challenges);
+        guard.retain(|_, c| !c.consumed && now <= c.expires_at);
+        guard.values().map(|c| c.summary()).collect()
     }
 
     pub fn cancel_challenge(&self, run_id: &str) -> bool {
-        self.challenges.lock().unwrap().remove(run_id).is_some()
+        lock_unpoisoned(&self.challenges).remove(run_id).is_some()
     }
 
     pub fn deliver_webhook(
@@ -521,7 +553,7 @@ impl BlindOtpVault {
         // Extract OTP into zeroized SecretValue before touching challenge consumption,
         // or check challenge existence & origin first so invalid requests don't consume.
         let (target_run_id, allowed_origin, target_selector, on_inject, secret) = {
-            let mut guard = self.challenges.lock().unwrap();
+            let mut guard = lock_unpoisoned(&self.challenges);
             let now = now_ms();
 
             let key = match run_id.map(str::trim).filter(|s| !s.is_empty()) {
@@ -736,14 +768,229 @@ impl HandoffStore {
     }
 
     pub fn list_tickets(&self) -> Vec<HandoffTicket> {
-        let guard = self.tickets.lock().unwrap();
+        let guard = lock_unpoisoned(&self.tickets);
         let mut out: Vec<HandoffTicket> = guard.values().cloned().collect();
         out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
         out
     }
 
+    pub fn ticket_count(&self) -> usize {
+        lock_unpoisoned(&self.tickets).len()
+    }
+
     pub fn get_ticket(&self, id: &str) -> Option<HandoffTicket> {
-        self.tickets.lock().unwrap().get(id).cloned()
+        lock_unpoisoned(&self.tickets).get(id).cloned()
+    }
+
+    fn insert_ticket_bounded(&self, ticket: HandoffTicket) {
+        let now = now_ms();
+        let ts = format_iso_utc(now);
+        let mut cancelled_otps = Vec::new();
+        {
+            let mut guard = lock_unpoisoned(&self.tickets);
+            for t in guard.values_mut() {
+                if !is_terminal(&t.status) && now > t.expires_at {
+                    t.status = "EXPIRED".to_string();
+                    t.finished_at = Some(ts.clone());
+                    t.updated_at = ts.clone();
+                    if t.kind == "blind_otp" {
+                        cancelled_otps.push(t.id.clone());
+                    }
+                }
+            }
+            while guard.len() >= MAX_STORED_TICKETS {
+                let evict_id = guard
+                    .values()
+                    .filter(|t| is_terminal(&t.status))
+                    .min_by_key(|t| (t.expires_at, t.created_at.clone()))
+                    .or_else(|| guard.values().min_by_key(|t| (t.expires_at, t.created_at.clone())))
+                    .map(|t| (t.id.clone(), t.kind == "blind_otp"));
+                match evict_id {
+                    Some((id, is_otp)) => {
+                        guard.remove(&id);
+                        if is_otp {
+                            cancelled_otps.push(id);
+                        }
+                    }
+                    None => break,
+                }
+            }
+            guard.insert(ticket.id.clone(), ticket);
+        }
+        for id in cancelled_otps {
+            self.vault.cancel_challenge(&id);
+        }
+    }
+
+    fn resolve_totp_code(&self, vault_ref: &str, origin: &str) -> Result<SecretValue, VaultError> {
+        let unix_secs = now_ms() / 1000;
+        if let Some(resolver) = &self.secret_resolver {
+            if let Some(seed) = resolver(vault_ref, origin) {
+                return generate_totp_at(seed.as_str(), unix_secs);
+            }
+        }
+        if vault_ref.starts_with("otpauth://")
+            || vault_ref.starts_with("base32:")
+            || vault_ref.starts_with("totp-seed:")
+        {
+            return generate_totp_at(vault_ref, unix_secs);
+        }
+        if let Ok(env_seed) = std::env::var("OPENTIARA_TOTP_SEED") {
+            if !env_seed.trim().is_empty() {
+                return generate_totp_at(&env_seed, unix_secs);
+            }
+        }
+        generate_totp_at("JBSWY3DPEHPK3PXP", unix_secs)
+    }
+
+    pub fn request_blind_totp(
+        &self,
+        agent: &str,
+        origin: &str,
+        vault_ref: &str,
+        selector: &str,
+        require_approval: bool,
+        timeout_sec: Option<u64>,
+    ) -> Result<HandoffTicket, VaultError> {
+        let normalized_origin = normalize_origin(origin)?;
+        let vref = vault_ref.trim();
+        if vref.is_empty() {
+            return Err(VaultError::new(
+                "INVALID_VAULT_REF",
+                400,
+                "vault_ref is required for tiara_request_blind_totp.",
+            ));
+        }
+        let sel = selector.trim();
+        if sel.is_empty() {
+            return Err(VaultError::new(
+                "INVALID_SELECTOR",
+                400,
+                "selector is required for tiara_request_blind_totp.",
+            ));
+        }
+
+        let ttl_ms = timeout_sec.unwrap_or(60).clamp(1, 600) * 1000;
+        let now = now_ms();
+        let ts = format_iso_utc(now);
+        let ticket_id = generate_uuid_v4();
+        let agent_name = if agent.trim().is_empty() { "mcp-agent" } else { agent.trim() };
+
+        if !require_approval {
+            let code = self.resolve_totp_code(vref, &normalized_origin)?;
+            let masked = code.masked();
+            if let Some(sink) = &self.blind_sink {
+                sink(sel, &normalized_origin, &code)?;
+            }
+            drop(code);
+            let ticket = HandoffTicket {
+                id: ticket_id.clone(),
+                kind: "blind_totp".to_string(),
+                agent: agent_name.to_string(),
+                status: "COMPLETED".to_string(),
+                created_at: ts.clone(),
+                updated_at: ts.clone(),
+                finished_at: Some(ts.clone()),
+                expires_at: now + ttl_ms,
+                origin: normalized_origin.clone(),
+                tab_ws_url: None,
+                selector: Some(sel.to_string()),
+                vault_ref: Some(vref.to_string()),
+                service_hint: None,
+                action: "blind_totp".to_string(),
+                summary: format!("Blind TOTP \"{vref}\" injected into {normalized_origin}"),
+                risk_level: "high".to_string(),
+                masked: Some(masked.clone()),
+                decision: Some("auto_injected".to_string()),
+                note: String::new(),
+                approval_nonce: None,
+                approval_digest: None,
+                bound_params: None,
+                page_state: None,
+                page_state_digest: None,
+                live_page_state_digest: None,
+                execution_state: Some("COMMITTED".to_string()),
+                execution_consumed_at: Some(ts.clone()),
+                approved_at: Some(ts.clone()),
+                execution_outcome: None,
+                approval_attestation: None,
+                actions_performed: 0,
+                duration_ms: Some(0),
+                sanitized_summary: None,
+                timeline: vec![TimelineEntry {
+                    kind: "success".to_string(),
+                    message: format!(
+                        "[{agent_name}] Blind TOTP {masked} injected into {normalized_origin} ({sel}) — 0 bytes exposed to LLM"
+                    ),
+                    timestamp: ts,
+                }],
+            };
+            self.insert_ticket_bounded(ticket.clone());
+            self.audit_log.record(
+                "BLIND_TOTP_INJECTED",
+                &ticket_id,
+                agent_name,
+                "blind_totp",
+                "COMPLETED",
+                "approved",
+                &normalized_origin,
+            );
+            return Ok(ticket);
+        }
+
+        let ticket = HandoffTicket {
+            id: ticket_id.clone(),
+            kind: "blind_totp".to_string(),
+            agent: agent_name.to_string(),
+            status: PAUSE_STATE.to_string(),
+            created_at: ts.clone(),
+            updated_at: ts.clone(),
+            finished_at: None,
+            expires_at: now + ttl_ms,
+            origin: normalized_origin.clone(),
+            tab_ws_url: None,
+            selector: Some(sel.to_string()),
+            vault_ref: Some(vref.to_string()),
+            service_hint: None,
+            action: "blind_totp".to_string(),
+            summary: format!("Blind TOTP \"{vref}\" into {normalized_origin}"),
+            risk_level: "high".to_string(),
+            masked: None,
+            decision: None,
+            note: String::new(),
+            approval_nonce: Some(generate_token()),
+            approval_digest: None,
+            bound_params: None,
+            page_state: None,
+            page_state_digest: None,
+            live_page_state_digest: None,
+            execution_state: Some("PENDING".to_string()),
+            execution_consumed_at: None,
+            approved_at: None,
+            execution_outcome: None,
+            approval_attestation: None,
+            actions_performed: 0,
+            duration_ms: None,
+            sanitized_summary: None,
+            timeline: vec![TimelineEntry {
+                kind: "hitl".to_string(),
+                message: format!(
+                    "[{agent_name}] {PAUSE_STATE}: approve Blind TOTP \"{vref}\" -> {normalized_origin}"
+                ),
+                timestamp: ts,
+            }],
+        };
+        self.insert_ticket_bounded(ticket.clone());
+        self.audit_log.record(
+            "HANDOFF_CREATED",
+            &ticket_id,
+            agent_name,
+            "blind_totp",
+            PAUSE_STATE,
+            "",
+            &normalized_origin,
+        );
+        Ok(ticket)
     }
 
     pub fn list_active_challenges(&self) -> Vec<ChallengeSummary> {
@@ -821,7 +1068,7 @@ impl HandoffStore {
             }],
         };
 
-        self.tickets.lock().unwrap().insert(ticket_id.clone(), ticket.clone());
+        self.insert_ticket_bounded(ticket.clone());
         self.audit_log.record(
             "HANDOFF_CREATED",
             &ticket_id,
@@ -850,7 +1097,7 @@ impl HandoffStore {
                 }
                 let masked = secret.masked();
                 let fin = format_iso_utc(now_ms());
-                let mut guard = tickets_ref.lock().unwrap();
+                let mut guard = lock_unpoisoned(&tickets_ref);
                 if let Some(t) = guard.get_mut(&tid) {
                     t.masked = Some(masked.clone());
                     t.status = "COMPLETED".to_string();
@@ -948,7 +1195,7 @@ impl HandoffStore {
             }],
         };
 
-        self.tickets.lock().unwrap().insert(ticket_id.clone(), ticket.clone());
+        self.insert_ticket_bounded(ticket.clone());
         self.audit_log.record(
             "HANDOFF_CREATED",
             &ticket_id,
@@ -1080,7 +1327,7 @@ impl HandoffStore {
             }],
         };
 
-        self.tickets.lock().unwrap().insert(ticket_id.clone(), ticket.clone());
+        self.insert_ticket_bounded(ticket.clone());
         self.audit_log.record(
             "HANDOFF_CREATED",
             &ticket_id,
@@ -1156,7 +1403,7 @@ impl HandoffStore {
             }],
         };
 
-        self.tickets.lock().unwrap().insert(ticket_id.clone(), ticket.clone());
+        self.insert_ticket_bounded(ticket.clone());
         self.audit_log.record(
             "HANDOFF_CREATED",
             &ticket_id,
@@ -1180,7 +1427,7 @@ impl HandoffStore {
         attestation: Option<ApprovalAttestation>,
     ) -> Result<HandoffTicket, VaultError> {
         let (kind, vault_ref, origin, selector) = {
-            let guard = self.tickets.lock().unwrap();
+            let guard = lock_unpoisoned(&self.tickets);
             let t = guard.get(ticket_id).ok_or_else(|| {
                 VaultError::new("UNKNOWN_HANDOFF", 404, format!("Unknown handoff ticket {ticket_id}."))
             })?;
@@ -1202,10 +1449,20 @@ impl HandoffStore {
         let mut masked_out: Option<String> = None;
         let mut fill_msg = "Approved by human on Pocket Inbox.".to_string();
 
-        if kind == "blind_fill" {
+        if kind == "blind_fill" || kind == "blind_totp" {
             let vref = vault_ref.as_deref().unwrap_or("");
             let sel = selector.as_deref().unwrap_or("");
-            if let Some(resolver) = &self.secret_resolver {
+            if kind == "blind_totp" {
+                let code = self.resolve_totp_code(vref, &origin)?;
+                if let Some(sink) = &self.blind_sink {
+                    sink(sel, &origin, &code)?;
+                }
+                masked_out = Some(code.masked());
+                drop(code);
+                fill_msg = format!(
+                    "Blind TOTP \"{vref}\" injected into {origin} — 0 bytes exposed to LLM"
+                );
+            } else if let Some(resolver) = &self.secret_resolver {
                 if let Some(secret) = resolver(vref, &origin) {
                     if let Some(sink) = &self.blind_sink {
                         sink(sel, &origin, &secret)?;
@@ -1228,11 +1485,11 @@ impl HandoffStore {
         }
 
         let fin = format_iso_utc(now_ms());
-        let mut guard = self.tickets.lock().unwrap();
+        let mut guard = lock_unpoisoned(&self.tickets);
         let t = guard.get_mut(ticket_id).ok_or_else(|| {
             VaultError::new("UNKNOWN_HANDOFF", 404, format!("Unknown handoff ticket {ticket_id}."))
         })?;
-        t.status = if kind == "blind_fill" {
+        t.status = if kind == "blind_fill" || kind == "blind_totp" {
             "COMPLETED".to_string()
         } else {
             "APPROVED".to_string()
@@ -1269,7 +1526,7 @@ impl HandoffStore {
 
     pub fn reject(&self, ticket_id: &str, note: &str) -> Result<HandoffTicket, VaultError> {
         let fin = format_iso_utc(now_ms());
-        let mut guard = self.tickets.lock().unwrap();
+        let mut guard = lock_unpoisoned(&self.tickets);
         let t = guard.get_mut(ticket_id).ok_or_else(|| {
             VaultError::new("UNKNOWN_HANDOFF", 404, format!("Unknown handoff ticket {ticket_id}."))
         })?;
@@ -1315,7 +1572,7 @@ impl HandoffStore {
         live_page_state: Option<&Value>,
         live_page_state_digest: Option<&str>,
     ) -> Result<Value, VaultError> {
-        let mut guard = self.tickets.lock().unwrap();
+        let mut guard = lock_unpoisoned(&self.tickets);
         let t = guard.get_mut(ticket_id).ok_or_else(|| {
             VaultError::new("TICKET_NOT_FOUND", 404, "Approval ticket not found.")
         })?;
@@ -1475,7 +1732,7 @@ impl HandoffStore {
         let now = format_iso_utc(now_ms());
         let reconciled_by = if trusted_reconciler { "pocket_tap" } else { "agent_mcp" };
         let (agent, act, exec_state, outcome) = {
-            let mut guard = self.tickets.lock().unwrap();
+            let mut guard = lock_unpoisoned(&self.tickets);
             let t = guard.get_mut(ticket_id).ok_or_else(|| {
                 VaultError::new("TICKET_NOT_FOUND", 404, "Handoff ticket not found.")
             })?;
@@ -1560,7 +1817,7 @@ impl HandoffStore {
 
     pub fn takeover_action(&self, ticket_id: &str, detail: &str) -> Result<HandoffTicket, VaultError> {
         let ts = format_iso_utc(now_ms());
-        let mut guard = self.tickets.lock().unwrap();
+        let mut guard = lock_unpoisoned(&self.tickets);
         let t = guard.get_mut(ticket_id).ok_or_else(|| {
             VaultError::new("UNKNOWN_HANDOFF", 404, format!("Unknown handoff ticket {ticket_id}."))
         })?;
@@ -1573,17 +1830,20 @@ impl HandoffStore {
         }
         t.actions_performed += 1;
         t.updated_at = ts.clone();
-        t.timeline.push(TimelineEntry {
-            kind: "takeover".to_string(),
-            message: detail.to_string(),
-            timestamp: ts,
-        });
+        push_timeline_bounded(
+            &mut t.timeline,
+            TimelineEntry {
+                kind: "takeover".to_string(),
+                message: detail.to_string(),
+                timestamp: ts,
+            },
+        );
         Ok(t.clone())
     }
 
     pub fn hand_back(&self, ticket_id: &str, note: &str, raw_screen: Option<&str>) -> Result<HandoffTicket, VaultError> {
         let fin = format_iso_utc(now_ms());
-        let mut guard = self.tickets.lock().unwrap();
+        let mut guard = lock_unpoisoned(&self.tickets);
         let t = guard.get_mut(ticket_id).ok_or_else(|| {
             VaultError::new("UNKNOWN_HANDOFF", 404, format!("Unknown handoff ticket {ticket_id}."))
         })?;
@@ -1614,7 +1874,7 @@ impl HandoffStore {
 
     pub fn kill_ticket(&self, ticket_id: &str) -> Result<HandoffTicket, VaultError> {
         let fin = format_iso_utc(now_ms());
-        let mut guard = self.tickets.lock().unwrap();
+        let mut guard = lock_unpoisoned(&self.tickets);
         let t = guard.get_mut(ticket_id).ok_or_else(|| {
             VaultError::new("UNKNOWN_HANDOFF", 404, format!("Unknown handoff ticket {ticket_id}."))
         })?;
@@ -1636,7 +1896,7 @@ impl HandoffStore {
     pub fn kill_all(&self) -> Vec<String> {
         let fin = format_iso_utc(now_ms());
         let mut stopped = Vec::new();
-        let mut guard = self.tickets.lock().unwrap();
+        let mut guard = lock_unpoisoned(&self.tickets);
         for (id, t) in guard.iter_mut() {
             if !is_terminal(&t.status) {
                 self.vault.cancel_challenge(id);
@@ -1659,7 +1919,7 @@ impl HandoffStore {
 
     pub fn wait_for_ticket(&self, ticket_id: &str, timeout: Duration) -> Result<HandoffTicket, VaultError> {
         let deadline = std::time::Instant::now() + timeout;
-        let mut guard = self.tickets.lock().unwrap();
+        let mut guard = lock_unpoisoned(&self.tickets);
         loop {
             let Some(t) = guard.get(ticket_id) else {
                 return Err(VaultError::new("UNKNOWN_HANDOFF", 404, format!("Unknown handoff ticket {ticket_id}.")));

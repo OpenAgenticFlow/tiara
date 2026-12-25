@@ -4,6 +4,10 @@ version = "1.0.0"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/openkeep/opentiara"
+documentation = "https://docs.rs/tiara-rs"
+readme = "README.md"
+keywords = ["security", "ai-agent", "mcp", "firewall", "sandbox"]
+categories = ["command-line-utilities", "authentication"]
 description = "Pure-Rust OpenTiara Human Sidecar daemon with zeroize vault, <100 LOC guard, HTTP control plane, and HHP v1.0 MCP server."
 
 [workspace]

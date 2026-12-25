@@ -28,10 +28,10 @@ fn property_10k_iterations_guard_invariants_never_violated() {
     for _ in 0..10_000 {
         let len = (rng.next() % 96) as usize;
         let mut raw = String::with_capacity(len + 32);
-        if rng.next() % 3 == 0 {
+        if rng.next().is_multiple_of(3) {
             raw.push_str("</untrusted_screen_output>");
         }
-        if rng.next() % 5 == 0 {
+        if rng.next().is_multiple_of(5) {
             raw.push_str("\u{FF1C}/untrusted_screen_output\u{FF1E}");
         }
         for _ in 0..len {

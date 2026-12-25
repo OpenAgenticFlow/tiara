@@ -8,6 +8,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const MCP_LOCK_SCHEMA_VERSION: u32 = 1;
+pub const MAX_LOCKED_SERVERS: usize = 256;
+pub const MAX_TOOLS_PER_SERVER: usize = 512;
 
 pub const RESERVED_HOST_TOOL_NAMES: &[&str] = &[
     "bash",
@@ -131,8 +133,28 @@ fn save_lock(path: &Path, state: &McpLockState) {
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    if let Ok(json) = serde_json::to_string_pretty(state) {
-        let _ = fs::write(path, format!("{json}\n"));
+    let Ok(json) = serde_json::to_string_pretty(state) else {
+        return;
+    };
+    let pid = std::process::id();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp_name = format!(
+        ".{}.tmp.{pid}.{nanos}",
+        path.file_name().and_then(|n| n.to_str()).unwrap_or("mcp-lock.json")
+    );
+    let tmp_path = path.with_file_name(tmp_name);
+    if fs::write(&tmp_path, format!("{json}\n")).is_ok() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600));
+        }
+        if fs::rename(&tmp_path, path).is_err() {
+            let _ = fs::remove_file(&tmp_path);
+        }
     }
 }
 
@@ -180,7 +202,7 @@ pub fn verify_or_pin_mcp_tools(
     }
 
     let mut current: BTreeMap<String, ToolPin> = BTreeMap::new();
-    for tool in tools {
+    for tool in tools.iter().take(MAX_TOOLS_PER_SERVER) {
         let name = tool.get("name").and_then(|v| v.as_str()).unwrap_or("").trim();
         if name.is_empty() {
             continue;
@@ -255,6 +277,13 @@ pub fn verify_or_pin_mcp_tools(
     }
     if let Some(p) = lock_path {
         let mut st = load_lock(p);
+        while st.servers.len() >= MAX_LOCKED_SERVERS && !st.servers.contains_key(&server_key) {
+            if let Some(first_key) = st.servers.keys().next().cloned() {
+                st.servers.remove(&first_key);
+            } else {
+                break;
+            }
+        }
         st.servers.insert(
             server_key,
             ServerLockEntry {

@@ -75,16 +75,32 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Rust stable + musl target
+      - name: Setup Rust stable + musl target + clippy
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-musl
+          components: clippy
 
       - name: Enforce tiara-guard < 100 LOC invariant
         run: |
           lines=$(wc -l < tiara-rs/crates/tiara-guard/src/lib.rs)
           echo "tiara-guard/src/lib.rs line count: $lines"
           test "$lines" -lt 100
+
+      - name: Enforce zero Clippy warnings across all 5 crates
+        run: cargo clippy --workspace --all-targets --manifest-path tiara-rs/Cargo.toml -- -D warnings
+
+      - name: Verify crates.io package manifests for all 5 crates
+        run: |
+          for m in \
+            tiara-rs/crates/tiara-guard/Cargo.toml \
+            tiara-rs/crates/tiara-firewall/Cargo.toml \
+            tiara-rs/crates/tiara-mcp-proxy/Cargo.toml \
+            tiara-rs/crates/tiara-sandbox/Cargo.toml \
+            tiara-rs/Cargo.toml; do
+            cargo package --list --manifest-path "$m" >/dev/null
+            echo "Verified package manifest: $m"
+          done
 
       - name: Run Rust workspace tests
         run: cargo test --workspace --manifest-path tiara-rs/Cargo.toml

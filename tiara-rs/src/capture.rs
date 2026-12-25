@@ -82,7 +82,7 @@ pub fn detect_capture_capabilities() -> CaptureCapabilities {
         } else {
             vec![]
         };
-        return CaptureCapabilities {
+        CaptureCapabilities {
             platform: "macos".to_string(),
             recommended_backend: if has_sc {
                 CaptureBackend::MacOsScreenCaptureKit
@@ -92,18 +92,18 @@ pub fn detect_capture_capabilities() -> CaptureCapabilities {
             available_backends: available,
             supports_window_capture: has_sc,
             permission_hint: "Grant Screen Recording permission to your terminal/daemon in macOS System Settings -> Privacy & Security -> Screen & System Audio Recording.".to_string(),
-        };
+        }
     }
 
     #[cfg(target_os = "windows")]
     {
-        return CaptureCapabilities {
+        CaptureCapabilities {
             platform: "windows".to_string(),
             recommended_backend: CaptureBackend::WindowsGraphicsCapture,
             available_backends: vec![CaptureBackend::WindowsGraphicsCapture],
             supports_window_capture: true,
             permission_hint: "Uses Windows.Graphics.Capture (Windows 10 1903+ / Windows 11).".to_string(),
-        };
+        }
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -200,13 +200,13 @@ pub fn capture_window_frame(
         let data_uri = format!("data:image/jpeg;base64,{}", B64_STD.encode(&bytes));
         bytes.zeroize();
 
-        return Ok(CaptureFrame {
+        Ok(CaptureFrame {
             backend: CaptureBackend::MacOsScreenCaptureKit,
             mime_type: "image/jpeg".to_string(),
             byte_len,
             data_uri,
             sanitized_window_title: sanitized_title,
-        });
+        })
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -248,13 +248,13 @@ pub fn capture_window_frame(
         let byte_len = bytes.len();
         let data_uri = format!("data:image/jpeg;base64,{}", B64_STD.encode(&bytes));
         bytes.zeroize();
-        return Ok(CaptureFrame {
+        Ok(CaptureFrame {
             backend: CaptureBackend::LinuxWaylandPipeWire,
             mime_type: "image/jpeg".to_string(),
             byte_len,
             data_uri,
             sanitized_window_title: sanitized_title,
-        });
+        })
     }
 
     #[cfg(target_os = "windows")]

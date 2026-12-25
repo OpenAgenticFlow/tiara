@@ -244,7 +244,7 @@ fn rust_cdp_client_autoconnect_blind_inject_zero_canary_leak_and_takeover() {
     let active_port = tmp_dir.join("DevToolsActivePort");
     std::fs::write(&active_port, format!("{}\n/devtools/browser/mock\n", mock.port)).unwrap();
 
-    let discovered = discover_local_chrome_cdp_in_dirs(&[tmp_dir.clone()]).expect("discovered");
+    let discovered = discover_local_chrome_cdp_in_dirs(std::slice::from_ref(&tmp_dir)).expect("discovered");
     assert_eq!(discovered.port, mock.port);
 
     let client = RustCdpClient::new("auto", true)

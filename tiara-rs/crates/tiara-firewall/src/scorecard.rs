@@ -82,7 +82,7 @@ pub fn compute_repo_trust_score(target_dir: &Path, policy_path: Option<&Path>) -
     let resolved = fs::canonicalize(target_dir).unwrap_or_else(|_| target_dir.to_path_buf());
 
     // 1. Instruction & SKILL.md Hygiene (30 pts)
-    let scan = scan_skills_and_mcp(&[resolved.clone()]);
+    let scan = scan_skills_and_mcp(std::slice::from_ref(&resolved));
     let dim1_deduct = (scan.critical * 15 + scan.high * 7) as u32;
     let dim1 = ScoreDimension {
         id: "instruction_hygiene".to_string(),

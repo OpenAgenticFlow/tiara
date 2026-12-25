@@ -194,7 +194,7 @@ impl AuditLog {
         decision: &str,
         note: &str,
     ) -> AuditEntry {
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let seq = guard.next_seq.saturating_add(1);
         guard.next_seq = seq;
         let prev_hash = if guard.last_hash.is_empty() {
@@ -238,7 +238,7 @@ impl AuditLog {
     }
 
     pub fn get_head(&self) -> AuditHead {
-        let guard = self.inner.lock().unwrap();
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let head_hash = if guard.last_hash.is_empty() {
             GENESIS_HASH.to_string()
         } else {
@@ -254,19 +254,19 @@ impl AuditLog {
     }
 
     pub fn get_entry_by_seq(&self, seq: u64) -> Option<AuditEntry> {
-        let guard = self.inner.lock().unwrap();
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         guard.entries.iter().find(|e| e.seq == seq).cloned()
     }
 
     pub fn list(&self, limit: usize) -> Vec<AuditEntry> {
         let cap = limit.clamp(1, 200);
-        let guard = self.inner.lock().unwrap();
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let start = guard.entries.len().saturating_sub(cap);
         guard.entries[start..].to_vec()
     }
 
     pub fn entries_for_ticket(&self, ticket_id: &str) -> Vec<AuditEntry> {
-        let guard = self.inner.lock().unwrap();
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         guard
             .entries
             .iter()
@@ -276,7 +276,7 @@ impl AuditLog {
     }
 
     pub fn verify(&self) -> Value {
-        let guard = self.inner.lock().unwrap();
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let mut expected_prev = guard
             .entries
             .first()
@@ -337,7 +337,7 @@ impl AuditLog {
             hub_id: String::new(),
             cosignature: None,
         };
-        self.inner.lock().unwrap().latest_anchor = Some(record.clone());
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).latest_anchor = Some(record.clone());
         record
     }
 
@@ -399,12 +399,12 @@ impl AuditLog {
                 verified: true,
             }),
         };
-        self.inner.lock().unwrap().latest_anchor = Some(record.clone());
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).latest_anchor = Some(record.clone());
         Ok(record)
     }
 
     pub fn latest_anchor(&self) -> Option<AuditAnchorRecord> {
-        self.inner.lock().unwrap().latest_anchor.clone()
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).latest_anchor.clone()
     }
 }
 
@@ -436,7 +436,7 @@ mod tests {
             .record_cosigned_anchor(e2.seq, &e2.hash, Some(ts), "dev1", &spki_b64, &raw_b64, "")
             .unwrap();
         assert_eq!(rec.protocol, AUDIT_ANCHOR_PROTOCOL);
-        assert_eq!(rec.cosignature.unwrap().verified, true);
+        assert!(rec.cosignature.unwrap().verified);
 
         let der_sig = raw_sig.to_der();
         let der_b64 = URL_SAFE_NO_PAD.encode(der_sig.as_bytes());

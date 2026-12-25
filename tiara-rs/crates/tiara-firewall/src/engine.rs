@@ -1,6 +1,6 @@
 //! Core real-time firewall decision engine (`inspect_agent_action` & `inspect_mcp_tools_list`).
 
-use crate::normalize::{normalize_firewall_input, resolve_path_symlinks};
+use crate::normalize::{normalize_firewall_input, normalize_path_separators, resolve_path_symlinks};
 use crate::rules::{rule_sets, CompiledRule, RuleDecision, Severity};
 use crate::session_intel::evaluate_adaptive_session_guard;
 use serde::{Deserialize, Serialize};
@@ -10,18 +10,13 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 use tiara_guard::requires_human_approval;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FirewallMode {
+    #[default]
     Smart,
     Strict,
     Audit,
-}
-
-impl Default for FirewallMode {
-    fn default() -> Self {
-        FirewallMode::Smart
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -403,9 +398,10 @@ pub fn inspect_agent_action(
     let norm_cmd = normalize_firewall_input(&fields.command);
     let mut resolved_paths: Vec<String> = Vec::new();
     for p in &fields.file_paths {
-        let norm = normalize_firewall_input(p);
+        let slash_norm = normalize_path_separators(p);
+        let norm = normalize_firewall_input(&slash_norm);
         resolved_paths.push(norm.clone());
-        let canon = resolve_path_symlinks(&norm, &cwd_buf);
+        let canon = normalize_path_separators(&resolve_path_symlinks(&norm, &cwd_buf));
         if canon != norm {
             resolved_paths.push(canon);
         }

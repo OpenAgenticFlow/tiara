@@ -109,15 +109,14 @@ pub fn detect_sandbox_backend() -> SandboxBackend {
         }
         return SandboxBackend::Unsupported;
     }
-    if cfg!(target_os = "linux") {
-        if Command::new("which")
+    if cfg!(target_os = "linux")
+        && Command::new("which")
             .arg("bwrap")
             .output()
             .map(|o| o.status.success())
             .unwrap_or(false)
-        {
-            return SandboxBackend::Bubblewrap;
-        }
+    {
+        return SandboxBackend::Bubblewrap;
     }
     SandboxBackend::Unsupported
 }

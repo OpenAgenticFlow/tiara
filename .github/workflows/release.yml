@@ -41,7 +41,7 @@ jobs:
         run: test "$(wc -l < tiara-rs/crates/tiara-guard/src/lib.rs)" -lt 100
 
       - name: Run Rust workspace tests
-        run: cargo test --manifest-path tiara-rs/Cargo.toml
+        run: cargo test --workspace --manifest-path tiara-rs/Cargo.toml
 
       - name: Build release binary
         run: cargo build --release --locked --target ${{ matrix.target }} --manifest-path tiara-rs/Cargo.toml
@@ -292,7 +292,7 @@ jobs:
           ./mcp-publisher publish --skip-existing server.json
 
   publish-crates:
-    name: Publish tiara-guard to crates.io (optional, secret-gated)
+    name: Publish 5-crate Rust workspace to crates.io (optional, secret-gated)
     needs: [github-release]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -304,24 +304,48 @@ jobs:
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Verify crate package list
-        run: cargo package --list --manifest-path tiara-rs/crates/tiara-guard/Cargo.toml
+      - name: Verify package file lists across all 5 crates
+        run: |
+          for m in \
+            tiara-rs/crates/tiara-guard/Cargo.toml \
+            tiara-rs/crates/tiara-firewall/Cargo.toml \
+            tiara-rs/crates/tiara-mcp-proxy/Cargo.toml \
+            tiara-rs/crates/tiara-sandbox/Cargo.toml \
+            tiara-rs/Cargo.toml; do
+            cargo package --list --manifest-path "$m"
+          done
 
-      - name: Publish tiara-guard when CARGO_REGISTRY_TOKEN is configured
+      - name: Publish 5 crates in topological DAG order when CARGO_REGISTRY_TOKEN is configured
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: |
+          set -euo pipefail
           if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
             echo "CARGO_REGISTRY_TOKEN secret not set; skipping crates.io publish."
             exit 0
           fi
-          CRATE_VER="$(awk -F '"' '/^version[[:space:]]*=/ {print $2; exit}' tiara-rs/crates/tiara-guard/Cargo.toml)"
-          HTTP_CODE="$(curl -s -o /dev/null -w '%{http_code}' -H 'User-Agent: opentiara-release-ci (https://github.com/openkeep/opentiara)' "https://crates.io/api/v1/crates/tiara-guard/${CRATE_VER}")"
-          if [ "$HTTP_CODE" = "200" ]; then
-            echo "tiara-guard@${CRATE_VER} is already published on crates.io; skipping."
-            exit 0
-          fi
-          cargo publish --manifest-path tiara-rs/crates/tiara-guard/Cargo.toml
+          publish_one() {
+            local name="$1"
+            local manifest="$2"
+            local wait_after="${3:-0}"
+            local ver
+            ver="$(awk -F '"' '/^version[[:space:]]*=/ {print $2; exit}' "$manifest")"
+            local http_code
+            http_code="$(curl -s -o /dev/null -w '%{http_code}' -H 'User-Agent: opentiara-release-ci (https://github.com/openkeep/opentiara)' "https://crates.io/api/v1/crates/${name}/${ver}")"
+            if [ "$http_code" = "200" ]; then
+              echo "${name}@${ver} is already published on crates.io; skipping."
+              return 0
+            fi
+            cargo publish --manifest-path "$manifest"
+            if [ "$wait_after" -gt 0 ]; then
+              sleep "$wait_after"
+            fi
+          }
+          publish_one tiara-guard     tiara-rs/crates/tiara-guard/Cargo.toml     20
+          publish_one tiara-firewall  tiara-rs/crates/tiara-firewall/Cargo.toml  20
+          publish_one tiara-mcp-proxy tiara-rs/crates/tiara-mcp-proxy/Cargo.toml 10
+          publish_one tiara-sandbox   tiara-rs/crates/tiara-sandbox/Cargo.toml   10
+          publish_one tiara-rs        tiara-rs/Cargo.toml                        0
 
   publish-pypi:
     name: Publish opentiara Python SDK to PyPI (OIDC Trusted Publishing or PYPI_API_TOKEN)

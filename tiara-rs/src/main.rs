@@ -64,6 +64,7 @@ fn main() {
             println!("tiara-rs {}", env!("CARGO_PKG_VERSION"));
         }
         "hook" => {
+            const MAX_HOOK_STDIN_BYTES: usize = 4 * 1024 * 1024;
             let mut agent = "antigravity".to_string();
             let mut event_hint = "pre".to_string();
             let mut i = 2;
@@ -76,8 +77,35 @@ fn main() {
                 }
                 i += 1;
             }
-            let mut stdin_buf = String::new();
-            let _ = io::stdin().read_to_string(&mut stdin_buf);
+            let mut raw_bytes = Vec::new();
+            let _ = io::stdin()
+                .take((MAX_HOOK_STDIN_BYTES + 1) as u64)
+                .read_to_end(&mut raw_bytes);
+            if raw_bytes.len() > MAX_HOOK_STDIN_BYTES && !event_hint.eq_ignore_ascii_case("post") {
+                let reason = "[FW-CAP] Hook payload exceeded 4 MiB safety cap (fail-closed)";
+                eprintln!("━━━ 🛡  OPENTIARA RUST FIREWALL BLOCKED ━━━\n  {reason}");
+                let canonical = tiara_firewall::hook::canonicalize_hook_agent(&agent);
+                match canonical {
+                    "antigravity" => {
+                        println!("{}", json!({ "decision": "deny", "reason": reason }));
+                        process::exit(0);
+                    }
+                    "cursor" => {
+                        println!("{}", json!({ "permission": "deny", "user_message": reason }));
+                        process::exit(0);
+                    }
+                    "gemini-cli" | "codex" | "copilot" => {
+                        println!("{}", json!({ "decision": "block", "reason": reason }));
+                        process::exit(0);
+                    }
+                    "cline" => {
+                        println!("{}", json!({ "cancel": true, "errorMessage": reason }));
+                        process::exit(0);
+                    }
+                    _ => process::exit(2),
+                }
+            }
+            let stdin_buf = String::from_utf8_lossy(&raw_bytes);
             let policy = load_firewall_policy(None);
             let outcome = evaluate_hook_json(&agent, &event_hint, &stdin_buf, &policy);
             if let Some(banner) = outcome.stderr_banner {

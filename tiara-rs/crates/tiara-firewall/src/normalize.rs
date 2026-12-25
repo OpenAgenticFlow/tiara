@@ -65,15 +65,60 @@ fn decode_ansi_c_quotes(input: &str) -> String {
         if i + 1 < bytes.len() && bytes[i] == b'$' && bytes[i + 1] == b'\'' {
             i += 2;
             while i < bytes.len() && bytes[i] != b'\'' {
-                if bytes[i] == b'\\' && i + 3 < bytes.len() && bytes[i + 1] == b'x' {
-                    if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 2..i + 4]) {
-                        if let Ok(val) = u8::from_str_radix(hex_str, 16) {
-                            if (0x20..=0x7E).contains(&val) {
-                                out.push(val as char);
-                                i += 4;
-                                continue;
+                if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                    let esc = bytes[i + 1];
+                    // \xHH hex escape
+                    if esc == b'x' && i + 3 < bytes.len() {
+                        if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 2..i + 4]) {
+                            if let Ok(val) = u8::from_str_radix(hex_str, 16) {
+                                if (0x20..=0x7E).contains(&val) {
+                                    out.push(val as char);
+                                    i += 4;
+                                    continue;
+                                }
                             }
                         }
+                    }
+                    // \uHHHH or \UHHHHHHHH Unicode escape
+                    if (esc == b'u' && i + 5 < bytes.len()) || (esc == b'U' && i + 9 < bytes.len()) {
+                        let width = if esc == b'u' { 4 } else { 8 };
+                        if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 2..i + 2 + width]) {
+                            if let Ok(cp) = u32::from_str_radix(hex_str, 16) {
+                                if let Some(ch) = char::from_u32(cp) {
+                                    if !is_zero_width_or_bidi(ch) && !ch.is_control() {
+                                        out.push(fold_homoglyph(ch));
+                                        i += 2 + width;
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // \NNN octal escape (1..=3 octal digits, e.g. $'\056\145\156\166' -> ".env")
+                    if (b'0'..=b'7').contains(&esc) {
+                        let mut end = i + 2;
+                        while end < bytes.len() && end < i + 4 && (b'0'..=b'7').contains(&bytes[end]) {
+                            end += 1;
+                        }
+                        if let Ok(oct_str) = std::str::from_utf8(&bytes[i + 1..end]) {
+                            if let Ok(val) = u16::from_str_radix(oct_str, 8) {
+                                if (0x20..=0x7E).contains(&val) {
+                                    out.push((val as u8) as char);
+                                    i = end;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    if esc == b't' {
+                        out.push('\t');
+                        i += 2;
+                        continue;
+                    }
+                    if esc == b'n' {
+                        out.push('\n');
+                        i += 2;
+                        continue;
                     }
                 }
                 if let Some(ch) = input[i..].chars().next() {
@@ -92,6 +137,44 @@ fn decode_ansi_c_quotes(input: &str) -> String {
         } else {
             break;
         }
+    }
+    out
+}
+
+/// Bounded single-level Bash brace expansion (`{cat,~/.env}` -> `cat ~/.env`,
+/// `~/.{env,bashrc}` -> `~/.env ~/.bashrc`). Strictly linear: ignores ranges
+/// (`{1..999999}`) and caps alternatives to 8 items & 256 bytes per token.
+fn expand_simple_braces(input: &str) -> String {
+    if !input.contains('{') || !input.contains(',') || !input.contains('}') {
+        return input.to_string();
+    }
+    let mut out = String::with_capacity(input.len());
+    for (idx, tok) in input.split_whitespace().enumerate() {
+        if idx > 0 {
+            out.push(' ');
+        }
+        if tok.len() <= 256 && !tok.contains("..") {
+            if let (Some(open), Some(close)) = (tok.find('{'), tok.rfind('}')) {
+                if open < close && !tok[open + 1..close].contains('{') {
+                    let prefix = &tok[..open];
+                    let body = &tok[open + 1..close];
+                    let suffix = &tok[close + 1..];
+                    let alts: Vec<&str> = body.split(',').collect();
+                    if alts.len() >= 2 && alts.len() <= 8 {
+                        for (j, alt) in alts.iter().enumerate() {
+                            if j > 0 {
+                                out.push(' ');
+                            }
+                            out.push_str(prefix);
+                            out.push_str(alt);
+                            out.push_str(suffix);
+                        }
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push_str(tok);
     }
     out
 }
@@ -149,7 +232,17 @@ pub fn normalize_firewall_input(raw: &str) -> String {
         cleaned.push(fold_homoglyph(c));
     }
     let decoded = decode_ansi_c_quotes(&cleaned);
-    collapse_shell_obfuscation(&decoded)
+    let collapsed = collapse_shell_obfuscation(&decoded);
+    expand_simple_braces(&collapsed)
+}
+
+/// Normalizes Windows backslashes (`~\\.ssh\\id_rsa`, `C:\\...\\.aws\\credentials`) to forward slashes.
+pub fn normalize_path_separators(raw: &str) -> String {
+    if raw.contains('\\') {
+        raw.replace('\\', "/")
+    } else {
+        raw.to_string()
+    }
 }
 
 /// Resolves `~/` and symlinks for a file path so a symlink pointing to `.env`

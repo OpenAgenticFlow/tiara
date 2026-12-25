@@ -4,6 +4,10 @@ version = "1.0.0"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/openkeep/opentiara"
+documentation = "https://docs.rs/tiara-mcp-proxy"
+readme = "README.md"
+keywords = ["security", "mcp", "proxy", "ai-agent", "jsonrpc"]
+categories = ["development-tools", "network-programming"]
 description = "Pure-Rust MCP stdio JSON-RPC 2.0 Action Proxy with TOFU Rug-Pull Lockfile (RP-001/RP-002), batch-frame fail-close, and Output DLP."
 
 [dependencies]

@@ -226,14 +226,17 @@ export function verifyVersions(rootDir = REPO_ROOT) {
         actual: tomlSectionVersion(text, "package", "tiara-rs/Cargo.toml"),
       },
     ];
-    const depMatches = matchAllRequired(
-      text,
-      /^tiara-guard\s*=\s*\{[^}\n]*\bversion\s*=\s*"([^"]+)"/gm,
-      "tiara-rs/Cargo.toml",
-      "tiara-guard dependency version",
-      { exact: 1 },
-    );
-    out.push({ field: "[dependencies] tiara-guard.version", actual: depMatches[0].actual });
+    for (const dep of ["tiara-guard", "tiara-firewall", "tiara-mcp-proxy", "tiara-sandbox"]) {
+      const re = new RegExp(`^${dep}\\s*=\\s*\\{[^}\\n]*\\bversion\\s*=\\s*"([^"]+)"`, "gm");
+      const depMatches = matchAllRequired(
+        text,
+        re,
+        "tiara-rs/Cargo.toml",
+        `${dep} dependency version`,
+        { exact: 1 },
+      );
+      out.push({ field: `[dependencies] ${dep}.version`, actual: depMatches[0].actual });
+    }
     return out;
   });
 
@@ -247,11 +250,20 @@ export function verifyVersions(rootDir = REPO_ROOT) {
     ];
   });
 
-  for (const crateName of ["tiara-firewall", "tiara-mcp-proxy", "tiara-sandbox"]) {
+  for (const [crateName, depName] of [
+    ["tiara-firewall", "tiara-guard"],
+    ["tiara-mcp-proxy", "tiara-firewall"],
+    ["tiara-sandbox", "tiara-firewall"],
+  ]) {
     const rel = `tiara-rs/crates/${crateName}/Cargo.toml`;
     collect(rel, () => {
       const text = readText(rootDir, rel);
-      return [{ field: "[package] version", actual: tomlSectionVersion(text, "package", rel) }];
+      const re = new RegExp(`^${depName}\\s*=\\s*\\{[^}\\n]*\\bversion\\s*=\\s*"([^"]+)"`, "gm");
+      const depMatches = matchAllRequired(text, re, rel, `${depName} dependency version`, { exact: 1 });
+      return [
+        { field: "[package] version", actual: tomlSectionVersion(text, "package", rel) },
+        { field: `[dependencies] ${depName}.version`, actual: depMatches[0].actual },
+      ];
     });
   }
 
