@@ -659,15 +659,15 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !snapshot.pendingTickets.isEmpty {
             if let brand = makeBrandBadgeImage(size: 19, statusDot: .systemOrange, dimmed: false) {
                 button.image = brand
-                button.title = " ⚠️ \(snapshot.pendingTickets.count)"
+                button.title = " \(snapshot.pendingTickets.count)"
             } else if let icon = statusSymbol(name: "exclamationmark.shield.fill", tint: .systemOrange) {
                 button.image = icon
                 button.title = " \(snapshot.pendingTickets.count)"
             } else {
                 button.image = nil
-                button.title = "⚠️ \(snapshot.pendingTickets.count)"
+                button.title = "⚠ \(snapshot.pendingTickets.count)"
             }
-            button.toolTip = "👑 OpenTiara: \(snapshot.pendingTickets.count) approval(s) waiting for you"
+            button.toolTip = "OpenTiara: \(snapshot.pendingTickets.count) approval(s) waiting for you"
             return
         }
 
@@ -680,7 +680,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 button.title = " OFF"
             } else {
                 button.image = nil
-                button.title = "👑 OFF"
+                button.title = "OFF"
             }
             button.toolTip = "OpenTiara Hub offline — click to start"
             return
@@ -689,13 +689,13 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !snapshot.firewall.enabled {
             if let brand = makeBrandBadgeImage(size: 19, statusDot: .systemYellow, dimmed: true) {
                 button.image = brand
-                button.title = " ⏸"
+                button.title = " PAUSED"
             } else if let icon = statusSymbol(name: "shield.slash", tint: nil) {
                 button.image = icon
                 button.title = " PAUSED"
             } else {
                 button.image = nil
-                button.title = "👑 PAUSED"
+                button.title = "PAUSED"
             }
             button.toolTip = "OpenTiara Shield is PAUSED"
             return
@@ -710,9 +710,9 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.title = count > 0 ? " \(count)" : ""
         } else {
             button.image = nil
-            button.title = count > 0 ? "👑 \(count)" : "👑"
+            button.title = count > 0 ? "🛡 \(count)" : "🛡"
         }
-        button.toolTip = "👑 OpenTiara Shield ACTIVE (\(snapshot.firewall.mode.uppercased())) · \(count) threat(s) blocked"
+        button.toolTip = "OpenTiara Shield ACTIVE (\(snapshot.firewall.mode.uppercased())) · \(count) threat(s) blocked"
     }
 
     private func addDisabledInfo(_ title: String, icon: NSImage? = nil, to targetMenu: NSMenu = NSMenu()) -> NSMenuItem {
@@ -726,9 +726,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func rebuildMenu() {
         menu.removeAllItems()
 
-        // 1. Branded Status Header
+        // 1. Branded Status Header (strictly one icon per row — never SF Symbol/logo + emoji together)
         if snapshot.online {
-            let stateEmoji = snapshot.firewall.enabled ? "🟢" : "⏸️"
             let stateText = snapshot.firewall.enabled ? "Active" : "PAUSED"
             let headerLogo = makeBrandBadgeImage(
                 size: 20,
@@ -736,21 +735,21 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 dimmed: !snapshot.firewall.enabled
             )
             _ = addDisabledInfo(
-                "\(stateEmoji) OpenTiara Shield · \(snapshot.firewall.mode.uppercased()) (\(stateText))",
+                "OpenTiara Shield · \(snapshot.firewall.mode.uppercased()) (\(stateText))",
                 icon: headerLogo,
                 to: menu
             )
             _ = addDisabledInfo(
-                "🛡️ Blocked: \(snapshot.firewall.blockCount)   ·   ⏳ Pending: \(snapshot.pendingTickets.count)   ·   🌐 \(snapshot.hostLabel)",
+                "Blocked: \(snapshot.firewall.blockCount)  ·  Pending: \(snapshot.pendingTickets.count)  ·  \(snapshot.hostLabel)",
                 to: menu
             )
         } else {
             let offlineLogo = makeBrandBadgeImage(size: 20, statusDot: .systemGray, dimmed: true)
-            _ = addDisabledInfo("⚪ OpenTiara Hub Offline", icon: offlineLogo, to: menu)
+            _ = addDisabledInfo("OpenTiara Hub Offline", icon: offlineLogo, to: menu)
             _ = addDisabledInfo(
                 options.cliPath != nil && options.nodePath != nil
-                    ? "👉 Click \"🚀 Start OpenTiara Hub\" below"
-                    : "💻 Run: npx -y opentiara start",
+                    ? "Click \"Start OpenTiara Hub\" below"
+                    : "Run: npx -y opentiara start",
                 to: menu
             )
         }
@@ -760,29 +759,33 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // 2. Pending Approvals (only when waiting)
         if !snapshot.pendingTickets.isEmpty {
             _ = addDisabledInfo(
-                "🚨 Action Approval Required (\(snapshot.pendingTickets.count))",
+                "Action Approval Required (\(snapshot.pendingTickets.count))",
                 icon: menuIcon("exclamationmark.triangle.fill", tint: .systemOrange),
                 to: menu
             )
             for ticket in snapshot.pendingTickets.prefix(5) {
-                let riskEmoji = ticket.riskLevel == "CRITICAL" ? "🔴" : (ticket.riskLevel == "HIGH" ? "🟠" : "🟡")
-                let title = truncateText("\(riskEmoji) \(ticket.agent) · \(ticket.action) [\(ticket.riskLevel)]", maxLen: 50)
+                let riskTint: NSColor = ticket.riskLevel == "CRITICAL" ? .systemRed : .systemOrange
+                let title = truncateText("\(ticket.agent) · \(ticket.action) [\(ticket.riskLevel)]", maxLen: 50)
                 let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-                parent.image = menuIcon("hand.raised.circle.fill", tint: .systemOrange)
+                parent.image = menuIcon("hand.raised.circle.fill", tint: riskTint)
                 let sub = NSMenu()
 
                 if !ticket.summary.isEmpty {
-                    _ = addDisabledInfo("📋 \(truncateText(ticket.summary, maxLen: 58))", to: sub)
+                    _ = addDisabledInfo(
+                        truncateText(ticket.summary, maxLen: 58),
+                        icon: menuIcon("text.alignleft"),
+                        to: sub
+                    )
                     sub.addItem(.separator())
                 }
 
-                let approveItem = NSMenuItem(title: "✅ Approve Once", action: #selector(handleApproveTicket(_:)), keyEquivalent: "")
+                let approveItem = NSMenuItem(title: "Approve Once", action: #selector(handleApproveTicket(_:)), keyEquivalent: "")
                 approveItem.target = self
                 approveItem.representedObject = ticket.id
                 approveItem.image = menuIcon("checkmark.circle.fill", tint: .systemGreen)
                 sub.addItem(approveItem)
 
-                let rejectItem = NSMenuItem(title: "🛑 Block / Reject", action: #selector(handleRejectTicket(_:)), keyEquivalent: "")
+                let rejectItem = NSMenuItem(title: "Block / Reject", action: #selector(handleRejectTicket(_:)), keyEquivalent: "")
                 rejectItem.target = self
                 rejectItem.representedObject = ticket.id
                 rejectItem.image = menuIcon("xmark.octagon.fill", tint: .systemRed)
@@ -790,7 +793,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
                 sub.addItem(.separator())
 
-                let openItem = NSMenuItem(title: "🖥️ Open in Desktop Console", action: #selector(handleOpenTicket(_:)), keyEquivalent: "")
+                let openItem = NSMenuItem(title: "Open in Desktop Console", action: #selector(handleOpenTicket(_:)), keyEquivalent: "")
                 openItem.target = self
                 openItem.representedObject = ticket.id
                 openItem.image = menuIcon("macwindow")
@@ -804,37 +807,35 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // 3. Primary Actions
         if snapshot.online {
-            let consoleItem = NSMenuItem(title: "🖥️ Open Desktop Console", action: #selector(handleOpenConsole), keyEquivalent: "o")
+            let consoleItem = NSMenuItem(title: "Open Desktop Console", action: #selector(handleOpenConsole), keyEquivalent: "o")
             consoleItem.target = self
             consoleItem.image = menuIcon("macwindow")
             menu.addItem(consoleItem)
 
-            let fwItem = NSMenuItem(title: "🔥 Open Firewall Activity", action: #selector(handleOpenFirewall), keyEquivalent: "")
+            let fwItem = NSMenuItem(title: "Open Firewall Activity", action: #selector(handleOpenFirewall), keyEquivalent: "")
             fwItem.target = self
             fwItem.image = menuIcon("shield.lefthalf.filled")
             menu.addItem(fwItem)
 
-            let toggleTitle = snapshot.firewall.enabled ? "⏸️ Pause Shield" : "▶️ Resume Shield"
+            let toggleTitle = snapshot.firewall.enabled ? "Pause Shield" : "Resume Shield"
             let toggleItem = NSMenuItem(title: toggleTitle, action: #selector(handleToggleShield), keyEquivalent: "")
             toggleItem.target = self
             toggleItem.image = menuIcon(snapshot.firewall.enabled ? "pause.circle" : "play.circle.fill")
             menu.addItem(toggleItem)
 
-            // 4. Firewall Mode Submenu
-            let modeEmoji = snapshot.firewall.mode == "strict" ? "🔒" : (snapshot.firewall.mode == "audit" ? "📝" : "🧠")
-            let modeRoot = NSMenuItem(title: "\(modeEmoji) Mode: \(snapshot.firewall.mode.uppercased())", action: nil, keyEquivalent: "")
+            // 4. Firewall Mode Submenu (uses native checkmark .state only, no stacked icon + emoji)
+            let modeRoot = NSMenuItem(title: "Mode: \(snapshot.firewall.mode.uppercased())", action: nil, keyEquivalent: "")
             modeRoot.image = menuIcon("slider.horizontal.3")
             let modeSub = NSMenu()
-            let modes: [(String, String, String)] = [
-                ("smart", "🧠 SMART (Recommended — Auto-Block + Approval)", "sparkles"),
-                ("strict", "🔒 STRICT (Zero-Trust Hard Block)", "lock.shield"),
-                ("audit", "📝 AUDIT (Observe & Log Only)", "doc.text.magnifyingglass"),
+            let modes: [(String, String)] = [
+                ("smart", "SMART (Recommended — Auto-Block + Approval)"),
+                ("strict", "STRICT (Zero-Trust Hard Block)"),
+                ("audit", "AUDIT (Observe & Log Only)"),
             ]
-            for (value, label, sym) in modes {
+            for (value, label) in modes {
                 let item = NSMenuItem(title: label, action: #selector(handleSetMode(_:)), keyEquivalent: "")
                 item.target = self
                 item.representedObject = value
-                item.image = menuIcon(sym)
                 item.state = (snapshot.firewall.mode == value) ? .on : .off
                 modeSub.addItem(item)
             }
@@ -845,19 +846,25 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
             // 5. Recent Firewall Blocks
             _ = addDisabledInfo(
-                "🚫 Recent Threats Blocked (\(snapshot.firewall.blockCount) total)",
+                "Recent Threats Blocked (\(snapshot.firewall.blockCount) total)",
                 icon: menuIcon("bolt.shield"),
                 to: menu
             )
             if snapshot.firewall.recentEvents.isEmpty {
-                _ = addDisabledInfo("✨ Clean — No malicious actions detected", to: menu)
+                _ = addDisabledInfo(
+                    "Clean — No malicious actions detected",
+                    icon: menuIcon("checkmark.circle", tint: .systemGreen),
+                    to: menu
+                )
             } else {
                 for ev in snapshot.firewall.recentEvents.prefix(5) {
                     let detail = ev.targetSummary.isEmpty ? ev.reason : ev.targetSummary
-                    let evIcon = ev.decision == "require_approval" ? "⏸️" : "🛑"
-                    let label = truncateText("\(evIcon) [\(ev.ruleId)] \(ev.agent) · \(detail)", maxLen: 54)
+                    let label = truncateText("[\(ev.ruleId)] \(ev.agent) · \(detail)", maxLen: 54)
                     let item = NSMenuItem(title: label, action: #selector(handleOpenFirewall), keyEquivalent: "")
                     item.target = self
+                    item.image = ev.decision == "require_approval"
+                        ? menuIcon("hand.raised.fill", tint: .systemOrange)
+                        : menuIcon("nosign", tint: .systemRed)
                     item.toolTip = "\(ev.ruleId): \(ev.reason)"
                     menu.addItem(item)
                 }
@@ -865,19 +872,19 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
             menu.addItem(.separator())
 
-            let simItem = NSMenuItem(title: "🧪 Run Red-Team Self-Test", action: #selector(handleRunSelfTest), keyEquivalent: "")
+            let simItem = NSMenuItem(title: "Run Red-Team Self-Test", action: #selector(handleRunSelfTest), keyEquivalent: "")
             simItem.target = self
             simItem.image = menuIcon("checkmark.shield")
             menu.addItem(simItem)
         } else if options.cliPath != nil && options.nodePath != nil {
-            let startItem = NSMenuItem(title: "🚀 Start OpenTiara Hub", action: #selector(handleStartHub), keyEquivalent: "")
+            let startItem = NSMenuItem(title: "Start OpenTiara Hub", action: #selector(handleStartHub), keyEquivalent: "")
             startItem.target = self
             startItem.image = menuIcon("power.circle.fill", tint: .systemGreen)
             menu.addItem(startItem)
             menu.addItem(.separator())
         }
 
-        let quitItem = NSMenuItem(title: "⏻ Quit Menu Bar", action: #selector(handleQuit), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "Quit Menu Bar", action: #selector(handleQuit), keyEquivalent: "q")
         quitItem.target = self
         quitItem.image = menuIcon("power")
         menu.addItem(quitItem)

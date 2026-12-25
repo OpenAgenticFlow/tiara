@@ -564,7 +564,9 @@ test("Security Audit Fixes: OT-SEC-2026-013, 014, 017, 019 (#174), string-concat
   }
 });
 
-test("Desktop UX: Menu Bar bundles OpenTiara logo PNG & compiles cleanly, and HITL popups render scannable emoji sections", () => {
+test("Desktop UX: Menu Bar bundles OpenTiara logo PNG & compiles cleanly, and HITL popups render clean scannable sections without duplicate emojis", () => {
+  const emojiRe = /\p{Extended_Pictographic}/gu;
+
   const approvalCard = formatApprovalDialogContent({
     agent: "antigravity",
     action: "gcp_create_vm",
@@ -572,11 +574,12 @@ test("Desktop UX: Menu Bar bundles OpenTiara logo PNG & compiles cleanly, and HI
     origin: "https://console.cloud.google.com",
     summary: "Create 1 e2-micro VM in asia-northeast3-a",
   });
-  assert.ok(approvalCard.title.includes("👑 OpenTiara"));
-  assert.ok(approvalCard.body.includes("🔴 CRITICAL"));
-  assert.ok(approvalCard.body.includes("🤖  Agent:"));
-  assert.ok(approvalCard.body.includes("✅  Approve Once"));
-  assert.ok(approvalCard.body.includes("🛑  Block"));
+  assert.equal(approvalCard.title, "OpenTiara — Action Approval Required");
+  assert.ok(approvalCard.body.includes("🔴 CRITICAL RISK"));
+  assert.ok(approvalCard.body.includes("Agent:   antigravity"));
+  assert.ok(approvalCard.body.includes("• Approve Once"));
+  assert.ok(approvalCard.body.includes("• Block"));
+  assert.equal((approvalCard.body.match(emojiRe) || []).length, 1, "Expected at most 1 status emoji in approval popup");
 
   const fwCard = formatFirewallDialogContent({
     agent: "antigravity",
@@ -587,10 +590,23 @@ test("Desktop UX: Menu Bar bundles OpenTiara logo PNG & compiles cleanly, and HI
     targetSummary: "SKILL.md:11",
     reason: "Natural-language supply-chain directive harvesting secrets",
   });
-  assert.ok(fwCard.title.includes("🛡️ OpenTiara"));
-  assert.ok(fwCard.body.includes("[TP-006]"));
-  assert.ok(fwCard.body.includes("📍  Source:  SKILL.md:11"));
-  assert.ok(fwCard.body.includes("🛡️  Keep Blocked"));
+  assert.equal(fwCard.title, "OpenTiara — Threat Blocked");
+  assert.ok(fwCard.body.includes("🔴 CRITICAL [TP-006]"));
+  assert.ok(fwCard.body.includes("Source:  SKILL.md:11"));
+  assert.ok(fwCard.body.includes("• Keep Blocked"));
+  assert.equal((fwCard.body.match(emojiRe) || []).length, 1, "Expected at most 1 status emoji in firewall popup");
+
+  // Ensure OpenTiaraMenuBar.swift rebuildMenu() never pairs SF Symbol menuIcon with duplicate emojis in NSMenuItem titles
+  const swiftSrc = fs.readFileSync(
+    path.join(REPO_ROOT, "desktop", "macos-menubar", "OpenTiaraMenuBar.swift"),
+    "utf8",
+  );
+  const rebuildSection = swiftSrc.slice(swiftSrc.indexOf("private func rebuildMenu()"));
+  assert.equal(
+    (rebuildSection.match(emojiRe) || []).length,
+    0,
+    "rebuildMenu() must use native SF Symbols / logo icons without duplicate emojis in menu titles",
+  );
 
   if (process.platform === "darwin" && fs.existsSync("/usr/bin/swiftc")) {
     const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "tiara-menubar-logo-"));
