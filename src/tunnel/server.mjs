@@ -18,6 +18,10 @@ import {
   runFirewallSimulation,
 } from "../firewall/simulator.mjs";
 import {
+  CloakVault,
+  handleCloakProxyRequest,
+} from "../firewall/cloak-proxy.mjs";
+import {
   buildPrivacyReceipt,
   formatPrivacyReceipt,
   parseSinceWindow,
@@ -83,10 +87,14 @@ export function createTiaraServer({
   deviceStorePath = null,
   auditAnchorManager = null,
   policyPath = null,
+  cloakUpstreamOverrides = null,
+  cloakMode = "auto",
+  cloakVault = null,
 } = {}) {
   const safeHost = assertSafeBindHost(host);
   const resolvedPolicyPath = policyPath || DEFAULT_POLICY_PATH;
   const activeAuditAnchorManager = auditAnchorManager || new AuditAnchorManager({ mode: "off" });
+  const activeCloakVault = cloakVault || new CloakVault();
   let activeNtfyChannel = ntfyChannel;
   let activeWebPushChannel = webPushChannel;
   let activeSlackChannel = slackChannel;
@@ -738,6 +746,40 @@ export function createTiaraServer({
         }
 
         return sendJson(res, 200, response, extraHeaders);
+      }
+
+      // Zero-cert local LLM Cloak Proxy (/llm/anthropic/*, /llm/openai/*, /llm/gemini/*)
+      // Strictly loopback-only with fixed upstream allowlist (no MITM cert, no SSRF).
+      const llmMatch = pathname.match(/^\/llm\/(anthropic|openai|gemini)(\/.*)?$/);
+      if (llmMatch) {
+        if (!isStrictlyLoopbackRequest(req)) {
+          return sendJson(res, 403, {
+            error: "Local LLM Cloak Proxy is restricted to direct loopback connections.",
+            code: "LOOPBACK_REQUIRED",
+          });
+        }
+        const effectiveCloakMode = (() => {
+          try {
+            if (resolvedPolicyPath && fs.existsSync(resolvedPolicyPath)) {
+              const p = parsePolicyFile(resolvedPolicyPath);
+              if (p?.firewall?.cloak_mode) return p.firewall.cloak_mode;
+            }
+          } catch {
+            // fallback to server option
+          }
+          return cloakMode;
+        })();
+        await handleCloakProxyRequest({
+          req,
+          res,
+          provider: llmMatch[1],
+          upstreamPath: llmMatch[2] || "/",
+          search: url.search || "",
+          vault: activeCloakVault,
+          mode: effectiveCloakMode,
+          upstreamOverrides: cloakUpstreamOverrides,
+        });
+        return;
       }
 
       if (pathname.startsWith("/api/")) {
@@ -1610,6 +1652,7 @@ export function createTiaraServer({
     token,
     host: safeHost,
     handoffQueue: activeHandoffQueue,
+    cloakVault: activeCloakVault,
     e2ePublicInfo: e2eKeypair.publicInfo(),
     mintOneTimePairingCode,
     mintLocalBootstrapUrl,
@@ -1645,6 +1688,7 @@ export function createTiaraServer({
     },
     stop() {
       e2eKeypair.zeroize();
+      activeCloakVault.clear();
       activeExtensionBridge?.close?.();
       chromeCdpNode?.close?.();
       orchestrator.removeEventListener("update", handleRunUpdate);

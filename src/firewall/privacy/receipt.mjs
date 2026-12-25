@@ -128,6 +128,9 @@ export function buildPrivacyReceipt({
     }));
   const memoryReads = allGroups.filter((g) => g.kind === "memory_read");
   const personalDocuments = allGroups.filter((g) => g.kind === "personal_document_read");
+  const cloakedEvents = evs.filter((e) => e.kind === "llm_cloak");
+  const cloakedRoundTrips = cloakedEvents.filter((e) => e.action === "cloaked").length;
+  const cloakedMatches = cloakedEvents.reduce((s, e) => s + (Number(e.piiCount) || 0), 0);
 
   // Firewall block/approval counts from the hash-chained audit.jsonl
   const firewallAudits = (Array.isArray(auditEntries) ? auditEntries : []).filter(
@@ -168,6 +171,8 @@ export function buildPrivacyReceipt({
     memoryWritesWithPii: memoryWrites.filter((g) => g.sensitive).length,
     memoryReads: memoryReads.reduce((s, g) => s + g.count, 0),
     personalDocuments: personalDocuments.reduce((s, g) => s + g.count, 0),
+    cloakedRoundTrips,
+    cloakedMatches,
     blocked: blocked.length,
     pendingApprovals: pending.length,
     allowedAuditEvents: allowedAudits,
@@ -257,6 +262,12 @@ export function formatPrivacyReceipt(receipt, { color = true } = {}) {
     for (const d of receipt.personalDocuments) {
       lines.push(`  • ${d.target?.path || d.sourceLabel} ${dim}(${d.agent}, via ${d.toolName || "tool"}, last ${shortTime(d.lastAt)})${reset}`);
     }
+  }
+  if (t.cloakedRoundTrips > 0 || t.cloakedMatches > 0) {
+    lines.push("");
+    lines.push(
+      `${cyan}${bold}CLOAKED LLM ROUND-TRIPS${reset}  ${dim}(${t.cloakedRoundTrips} request${t.cloakedRoundTrips === 1 ? "" : "s"}, ${t.cloakedMatches} secret/PII item${t.cloakedMatches === 1 ? "" : "s"} masked before leaving your Mac)${reset}`,
+    );
   }
   lines.push("");
   lines.push(`${cyan}${bold}BLOCKED BY THE FIREWALL${reset}  ${dim}(from hash-chained audit.jsonl)${reset}`);

@@ -1,7 +1,7 @@
 /** `opentiara --help` usage text. */
 
 export function printHelp() {
-  console.log(`OpenTiara v0.7 CLI — Little Snitch for Claude Code, OpenClaw & MCP
+  console.log(`OpenTiara CLI — Little Snitch for Claude Code, OpenClaw & MCP
 
 Usage:
   opentiara          (30-second interactive setup wizard in a terminal)
@@ -10,6 +10,8 @@ Usage:
   opentiara allow    <path|domain|tool> <value> | --remove <kind> <value> | --list [--policy <file>] [--json]
   opentiara scan     [path...] [--no-defaults] [--json]
   opentiara lock     [list|approve|reset] [server|--all] [--path <mcp-lock.json>] [--json]
+  opentiara yolo     [--cloak] [--loopback-only] [--allow-dotenv] [--allow-path <dir>] [--dry-run] [--self-test] [--json] -- <cmd> [args...]
+  opentiara cloak    [env|status|test] [--shell zsh|bash|fish|pwsh] [--hub-url http://127.0.0.1:7742] [--json]
   opentiara open     [--ticket <id>] [--view live|firewall|studio] [--hub-url http://127.0.0.1:7742] [--token <TOKEN>] [--no-open] [--json]
   opentiara menubar  [start|stop|status|build|install|uninstall] [--rebuild] [--dry-run] [--json]
   opentiara watch    [--hub-url http://127.0.0.1:7742] [--token <TOKEN>] [--no-color]
