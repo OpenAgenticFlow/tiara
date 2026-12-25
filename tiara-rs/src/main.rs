@@ -1,24 +1,43 @@
 use serde_json::json;
 use std::env;
-use std::io::{self, BufReader};
-use std::process;
+use std::io::{self, BufReader, Read};
+use std::path::PathBuf;
+use std::process::{self, Command};
 use std::time::Duration;
+use tiara_firewall::{
+    compute_repo_trust_score, evaluate_hook_json, load_firewall_policy, meets_fail_under,
+    render_trust_score_badge, scan_skills_and_mcp,
+};
 use tiara_guard::{
     assert_loopback_cdp_url, assert_safe_bind_host, requires_human_approval,
     validate_hitl_enforced, PAUSE_STATE,
 };
+use tiara_mcp_proxy::{list_mcp_locks, reset_mcp_lock, run_stdio_mcp_proxy};
+use tiara_rs::gauntlet::run_rust_security_gauntlet;
 use tiara_rs::mcp::run_mcp_io;
 use tiara_rs::server::{start_server, ServerConfig};
 use tiara_rs::vault::{generate_token, HandoffStore};
+use tiara_sandbox::{
+    build_yolo_invocation, cloak_text, detect_sandbox_backend, run_yolo_self_test, CloakVault,
+    NetworkMode, SandboxBackend, StreamingRehydrator, YoloOptions,
+};
 
 fn usage() -> &'static str {
-    "tiara-rs 0.4.2 — Pure-Rust OpenTiara Human Sidecar\n\
+    "tiara-rs — Pure-Rust OpenTiara Security Engine & Human Sidecar\n\
      Usage:\n\
+       tiara-rs hook <agent> [--event pre|post]\n\
+       tiara-rs scan [path...] [--json]\n\
+       tiara-rs score [path] [--badge] [--fail-under <grade|score>] [--json]\n\
+       tiara-rs lock [list|approve|reset] [server|--all] [--path <file>] [--json]\n\
+       tiara-rs proxy [--server-name <name>] [--lock <file>] -- <cmd> [args...]\n\
+       tiara-rs yolo [--cloak] [--loopback-only] [--allow-dotenv] [--dry-run] [--self-test] [--json] -- <cmd> [args...]\n\
+       tiara-rs cloak [env|status|test] [--shell zsh|bash|fish|pwsh] [--hub-url http://127.0.0.1:7742] [--json]\n\
+       tiara-rs gauntlet [--fuzz-iterations 500] [--json]\n\
        tiara-rs serve [--host 127.0.0.1] [--port 7742] [--token <TOKEN>] [--cdp-url http://127.0.0.1:9222]\n\
        tiara-rs mcp [--cdp-url http://127.0.0.1:9222]\n\
        tiara-rs cdp-tabs [--cdp-url http://127.0.0.1:9222] [--auto-connect]\n\
        tiara-rs capture-info\n\
-       tiara-rs guard-check [--host 127.0.0.1] [--cdp-url http://127.0.0.1:9222] [--action <TEXT>] [--pause-state PAUSED_FOR_HUMAN] [--enforce-core-hitl true]\n"
+       tiara-rs guard-check [--host 127.0.0.1] [--cdp-url http://127.0.0.1:9222] [--action <TEXT>]\n"
 }
 
 fn next_arg(args: &[String], i: &mut usize, flag: &str) -> String {
@@ -43,6 +62,390 @@ fn main() {
         }
         "-V" | "--version" => {
             println!("tiara-rs {}", env!("CARGO_PKG_VERSION"));
+        }
+        "hook" => {
+            let mut agent = "antigravity".to_string();
+            let mut event_hint = "pre".to_string();
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--agent" => agent = next_arg(&args, &mut i, "--agent"),
+                    "--event" => event_hint = next_arg(&args, &mut i, "--event"),
+                    other if !other.starts_with('-') => agent = other.to_string(),
+                    _ => {}
+                }
+                i += 1;
+            }
+            let mut stdin_buf = String::new();
+            let _ = io::stdin().read_to_string(&mut stdin_buf);
+            let policy = load_firewall_policy(None);
+            let outcome = evaluate_hook_json(&agent, &event_hint, &stdin_buf, &policy);
+            if let Some(banner) = outcome.stderr_banner {
+                eprintln!("{banner}");
+            }
+            if let Some(out) = outcome.stdout_json {
+                println!("{out}");
+            }
+            process::exit(outcome.exit_code);
+        }
+        "scan" => {
+            let mut as_json = false;
+            let mut targets: Vec<PathBuf> = Vec::new();
+            for a in &args[2..] {
+                if a == "--json" {
+                    as_json = true;
+                } else if !a.starts_with('-') {
+                    targets.push(PathBuf::from(a));
+                }
+            }
+            if targets.is_empty() {
+                targets.push(env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+            }
+            let report = scan_skills_and_mcp(&targets);
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+            } else {
+                println!(
+                    "🛡  OpenTiara Rust Scanner: {} file(s) scanned in {:.2}ms — {} critical, {} high finding(s)",
+                    report.files_scanned, report.latency_ms, report.critical, report.high
+                );
+                for f in &report.findings {
+                    println!("  [{}] {}:{} — {}", f.rule_id, f.file, f.line, f.description);
+                }
+            }
+            if report.critical > 0 {
+                process::exit(1);
+            }
+        }
+        "score" => {
+            let mut target = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+            let mut as_json = false;
+            let mut as_badge = false;
+            let mut fail_under: Option<String> = None;
+            let mut policy_path: Option<PathBuf> = None;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--json" => as_json = true,
+                    "--badge" => as_badge = true,
+                    "--fail-under" => fail_under = Some(next_arg(&args, &mut i, "--fail-under")),
+                    "--policy" => policy_path = Some(PathBuf::from(next_arg(&args, &mut i, "--policy"))),
+                    other if !other.starts_with('-') => target = PathBuf::from(other),
+                    _ => {}
+                }
+                i += 1;
+            }
+            let score = compute_repo_trust_score(&target, policy_path.as_deref());
+            let badge = render_trust_score_badge(&score);
+            if as_badge {
+                println!("{badge}");
+            } else if as_json {
+                let mut v = serde_json::to_value(&score).unwrap_or_default();
+                if let Some(obj) = v.as_object_mut() {
+                    obj.insert("badge".into(), json!(badge));
+                    obj.insert("runtime".into(), json!("rust"));
+                }
+                println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+            } else {
+                println!("🛡  OpenTiara Repo Trust Scorecard (Rust) — {} ({}/{})", score.grade, score.score, score.max_score);
+                for d in &score.dimensions {
+                    println!("  {:>2}/{:<2}  {}", d.points, d.max_points, d.label);
+                }
+                println!("  Badge: {badge}");
+            }
+            if let Some(th) = fail_under {
+                match meets_fail_under(&score, &th) {
+                    Ok(true) => {}
+                    Ok(false) => process::exit(1),
+                    Err(e) => {
+                        eprintln!("{e}");
+                        process::exit(2);
+                    }
+                }
+            }
+        }
+        "lock" => {
+            let mut action = "list".to_string();
+            let mut target: Option<String> = None;
+            let mut lock_path: Option<PathBuf> = None;
+            let mut as_json = false;
+            let mut all = false;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--json" => as_json = true,
+                    "--all" => all = true,
+                    "--path" => lock_path = Some(PathBuf::from(next_arg(&args, &mut i, "--path"))),
+                    other if !other.starts_with('-') => {
+                        if action == "list" && matches!(other, "list" | "status" | "approve" | "reset") {
+                            action = other.to_string();
+                        } else {
+                            target = Some(other.to_string());
+                        }
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+            if matches!(action.as_str(), "list" | "status") {
+                let summary = list_mcp_locks(lock_path.as_deref());
+                if as_json {
+                    println!("{}", serde_json::to_string_pretty(&summary).unwrap_or_default());
+                } else {
+                    println!("OpenTiara MCP Rug-Pull Lockfile ({}):", summary.lock_path);
+                    for s in &summary.servers {
+                        println!("  • {} — {} tool(s) pinned", s.server, s.tool_count);
+                    }
+                }
+            } else {
+                let t = if all {
+                    "--all".to_string()
+                } else {
+                    target.unwrap_or_else(|| {
+                        eprintln!("Usage: tiara-rs lock {action} <server> | --all");
+                        process::exit(2);
+                    })
+                };
+                let removed = reset_mcp_lock(&t, lock_path.as_deref());
+                if as_json {
+                    println!("{}", json!({ "ok": true, "action": action, "removed": removed }));
+                } else {
+                    println!("✓ Updated MCP lockfile: removed {:?}", removed);
+                }
+            }
+        }
+        "proxy" => {
+            let mut server_name = "upstream".to_string();
+            let mut lock_path: Option<PathBuf> = None;
+            let mut policy_path: Option<PathBuf> = None;
+            let mut dd_idx = None;
+            let mut i = 2;
+            while i < args.len() {
+                if args[i] == "--" {
+                    dd_idx = Some(i);
+                    break;
+                }
+                match args[i].as_str() {
+                    "--server-name" => server_name = next_arg(&args, &mut i, "--server-name"),
+                    "--lock" => lock_path = Some(PathBuf::from(next_arg(&args, &mut i, "--lock"))),
+                    "--policy" => policy_path = Some(PathBuf::from(next_arg(&args, &mut i, "--policy"))),
+                    _ => {}
+                }
+                i += 1;
+            }
+            let cmd = dd_idx
+                .map(|idx| args[idx + 1..].to_vec())
+                .unwrap_or_default();
+            let policy = load_firewall_policy(policy_path.as_deref());
+            match run_stdio_mcp_proxy(&server_name, &cmd, policy, lock_path) {
+                Ok(code) => process::exit(code),
+                Err(e) => {
+                    eprintln!("MCP proxy error: {e}");
+                    process::exit(1);
+                }
+            }
+        }
+        "yolo" => {
+            let mut self_test = false;
+            let mut dry_run = false;
+            let mut as_json = false;
+            let mut allow_dotenv = false;
+            let mut cloak = false;
+            let mut hub_url = "http://127.0.0.1:7742".to_string();
+            let mut net_mode = NetworkMode::Allow;
+            let mut allow_paths: Vec<PathBuf> = Vec::new();
+            let mut dd_idx = None;
+            let mut i = 2;
+            while i < args.len() {
+                if args[i] == "--" {
+                    dd_idx = Some(i);
+                    break;
+                }
+                match args[i].as_str() {
+                    "--self-test" => self_test = true,
+                    "--dry-run" => dry_run = true,
+                    "--json" => as_json = true,
+                    "--allow-dotenv" => allow_dotenv = true,
+                    "--cloak" => cloak = true,
+                    "--loopback-only" => net_mode = NetworkMode::Loopback,
+                    "--offline" => net_mode = NetworkMode::Offline,
+                    "--hub-url" => hub_url = next_arg(&args, &mut i, "--hub-url"),
+                    "--allow-path" => allow_paths.push(PathBuf::from(next_arg(&args, &mut i, "--allow-path"))),
+                    _ => {}
+                }
+                i += 1;
+            }
+            if self_test {
+                let res = run_yolo_self_test();
+                if as_json {
+                    println!("{}", serde_json::to_string_pretty(&res).unwrap_or_default());
+                } else {
+                    println!(
+                        "{} Safe YOLO Rust self-test ({:?}, leaked_bytes={})",
+                        if res.ok { "✓" } else { "✖" },
+                        res.backend,
+                        res.leaked_bytes
+                    );
+                }
+                if !res.ok {
+                    process::exit(1);
+                }
+                return;
+            }
+            let cmd = dd_idx.map(|idx| args[idx + 1..].to_vec()).unwrap_or_default();
+            let opts = YoloOptions {
+                workspace_dir: env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+                home_dir: PathBuf::from(env::var("HOME").unwrap_or_else(|_| ".".to_string())),
+                allow_paths,
+                allow_dotenv,
+                network_mode: net_mode,
+                command: if cmd.is_empty() {
+                    vec!["claude".into(), "--dangerously-skip-permissions".into()]
+                } else {
+                    cmd.clone()
+                },
+            };
+            let inv = build_yolo_invocation(&opts);
+            if dry_run || cmd.is_empty() {
+                if as_json {
+                    println!("{}", serde_json::to_string_pretty(&inv).unwrap_or_default());
+                } else {
+                    println!("OpenTiara Safe YOLO Sandbox (Rust · {:?})", detect_sandbox_backend());
+                    if let Some(p) = inv.profile {
+                        println!("{p}");
+                    }
+                }
+                return;
+            }
+            if inv.backend == SandboxBackend::Unsupported {
+                eprintln!("No OS-kernel sandbox backend available on this host.");
+                process::exit(1);
+            }
+            let mut proc_cmd = Command::new(inv.binary.unwrap());
+            proc_cmd.args(&inv.args).env("OPENTIARA_YOLO_SANDBOX", format!("{:?}", inv.backend));
+            if cloak {
+                let base = hub_url.trim_end_matches('/');
+                proc_cmd
+                    .env("ANTHROPIC_BASE_URL", format!("{base}/llm/anthropic"))
+                    .env("OPENAI_BASE_URL", format!("{base}/llm/openai"))
+                    .env("GOOGLE_GEMINI_BASE_URL", format!("{base}/llm/gemini"));
+            }
+            let status = proc_cmd.status().unwrap_or_else(|e| {
+                eprintln!("Failed to launch sandboxed command: {e}");
+                process::exit(1);
+            });
+            process::exit(status.code().unwrap_or(1));
+        }
+        "cloak" => {
+            let mut action = "env".to_string();
+            let mut shell = "zsh".to_string();
+            let mut hub_url = "http://127.0.0.1:7742".to_string();
+            let mut as_json = false;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--json" => as_json = true,
+                    "--shell" => shell = next_arg(&args, &mut i, "--shell"),
+                    "--hub-url" => hub_url = next_arg(&args, &mut i, "--hub-url"),
+                    other if !other.starts_with('-') => action = other.to_string(),
+                    _ => {}
+                }
+                i += 1;
+            }
+            let base = hub_url.trim_end_matches('/');
+            match action.as_str() {
+                "env" => {
+                    if as_json {
+                        println!(
+                            "{}",
+                            json!({
+                                "runtime": "rust",
+                                "env": {
+                                    "ANTHROPIC_BASE_URL": format!("{base}/llm/anthropic"),
+                                    "OPENAI_BASE_URL": format!("{base}/llm/openai"),
+                                    "GOOGLE_GEMINI_BASE_URL": format!("{base}/llm/gemini"),
+                                }
+                            })
+                        );
+                    } else if shell == "fish" {
+                        println!("set -gx ANTHROPIC_BASE_URL \"{base}/llm/anthropic\"\nset -gx OPENAI_BASE_URL \"{base}/llm/openai\"\nset -gx GOOGLE_GEMINI_BASE_URL \"{base}/llm/gemini\"");
+                    } else if shell == "pwsh" || shell == "powershell" {
+                        println!("$env:ANTHROPIC_BASE_URL = \"{base}/llm/anthropic\"\n$env:OPENAI_BASE_URL = \"{base}/llm/openai\"\n$env:GOOGLE_GEMINI_BASE_URL = \"{base}/llm/gemini\"");
+                    } else {
+                        println!("export ANTHROPIC_BASE_URL=\"{base}/llm/anthropic\"\nexport OPENAI_BASE_URL=\"{base}/llm/openai\"\nexport GOOGLE_GEMINI_BASE_URL=\"{base}/llm/gemini\"");
+                    }
+                }
+                "test" => {
+                    let mut vault = CloakVault::default();
+                    let fake_key = format!("sk-proj-{}", "AbCdEfGhIjKlMnOpQrStUvWx");
+                    let fake_email = "alice.dev@corp-internal.io";
+                    let sample = format!("Please check key {fake_key} for {fake_email}");
+                    let masked = cloak_text(&sample, &mut vault);
+                    let leaked = masked.cloaked_text.contains(&fake_key) || masked.cloaked_text.contains(fake_email);
+                    let mut reh = StreamingRehydrator::new();
+                    let mid = masked.cloaked_text.len() / 2;
+                    let restored = format!(
+                        "{}{}{}",
+                        reh.push(&masked.cloaked_text[..mid], &mut vault),
+                        reh.push(&masked.cloaked_text[mid..], &mut vault),
+                        reh.flush(&mut vault)
+                    );
+                    vault.clear();
+                    let ok = !leaked && masked.replacements == 2 && restored == sample && vault.is_empty();
+                    if as_json {
+                        println!("{}", json!({ "ok": ok, "runtime": "rust", "replacements": masked.replacements, "zeroized": vault.is_empty() }));
+                    } else {
+                        println!("{} Rust zeroize CloakVault round-trip {}", if ok { "✓" } else { "✖" }, if ok { "PASSED" } else { "FAILED" });
+                    }
+                    if !ok {
+                        process::exit(1);
+                    }
+                }
+                _ => {
+                    println!("OpenTiara Rust LLM Cloak ({base}/llm/*)");
+                }
+            }
+        }
+        "gauntlet" => {
+            let mut fuzz_iterations = 500usize;
+            let mut as_json = false;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--json" => as_json = true,
+                    "--fuzz-iterations" => {
+                        fuzz_iterations = next_arg(&args, &mut i, "--fuzz-iterations")
+                            .parse()
+                            .unwrap_or(500);
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+            let report = run_rust_security_gauntlet(fuzz_iterations);
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+            } else {
+                println!(
+                    "🛡  OpenTiara Pure-Rust Security Gauntlet — {} ({}/{} suites, {:.1}ms)",
+                    if report.ok { "PASSED" } else { "FAILED" },
+                    report.passed,
+                    report.total,
+                    report.duration_ms
+                );
+                for s in &report.suites {
+                    println!(
+                        "  {} {} ({:.1}ms) — {}",
+                        if s.ok { "✓" } else { "✖" },
+                        s.label,
+                        s.duration_ms,
+                        s.summary
+                    );
+                }
+            }
+            if !report.ok {
+                process::exit(1);
+            }
         }
         "serve" => {
             let mut host = "127.0.0.1".to_string();

@@ -157,7 +157,7 @@ flowchart LR
 
 Auto-wires Claude Desktop, Docker/VM, Ollama via `opentiara connect --all` ([`integrations/`](integrations/README.md)).
 
-**🦀 Pure Rust (`tiara-rs`):** `brew install openkeep/tap/tiara-rs` (or `cargo add tiara-guard`) — HTTP/SSE Hub, `tiara-e2e-v1` and `HHP-APPROVE-V1` in one static binary. `tiara-rs serve --port 7742` · `tiara-rs mcp --cdp-url http://127.0.0.1:9222`.
+**🦀 Pure-Rust 5-Crate Core (`tiara-rs`):** `brew install openkeep/tap/tiara-rs` (or `cargo add tiara-guard`) — `tiara-firewall` (`O(n)`), `tiara-mcp-proxy`, `tiara-sandbox` (Seatbelt/Bubblewrap + `zeroize`), 97-LOC `tiara-guard`, and `tiara-rs` CLI (`hook`, `gauntlet`, `serve`).
 
 ---
 
@@ -169,7 +169,7 @@ No phone required. `npx -y opentiara setup --yes` arms a **macOS Menu Bar shield
   <img src="docs/assets/opentiara-desktop-studio.png" alt="OpenTiara Desktop Console (redesigned v1.0) — AI Agent wire, Chrome viewport, live firewall feed and a paused desktop approval side by side" width="100%">
 </p>
 
-Optional add-ons: 🔔 **ntfy / Telegram / Slack / Discord** alerts (`OPENTIARA_NTFY_TOPIC`, …) and 📱 a **zero-install PWA or 3.4 MB Android APK** for away-from-desk takeover and StrongBox P-256 signing ([`docs/MOBILE_ONBOARDING.md`](docs/MOBILE_ONBOARDING.md) · [`mobile/android/`](mobile/android/README.md)).
+Optional add-ons: 🔔 **ntfy / Telegram / Slack / Discord** alerts (`OPENTIARA_NTFY_TOPIC`, …) and 📱 a **zero-install browser PWA** over Tailscale or Cloudflare Quick Tunnel for away-from-desk 5-second takeover.
 
 ---
 
@@ -181,11 +181,11 @@ Optional add-ons: 🔔 **ntfy / Telegram / Slack / Discord** alerts (`OPENTIARA_
 | ☠️ Poisoned MCP `tools/list` | 🚧 `opentiara proxy` | Inspects `tools/call` + upstream `tools/list` in `<0.1ms`; blocks with `-32003` before the LLM sees it |
 | 🍪 Agent scrapes OTP/cookies over CDP | 🚫 Blind CDP Firewall (`tiara-cdp-proxy`) | Loopback allowlist; blocks `Network.getCookies`, `Fetch.*`, `Debugger.*`, secret `Runtime.evaluate` |
 | 💱 Price/target changes after approval (TOCTOU) | 🔒 Page-State Binding (`HHP-PAGE-V1`) | Re-checks live DOM amounts/buttons; aborts with `409 DOM_STATE_DRIFT` |
-| 📡 Tunnel edge inspects OTP or approval | 🔐 App-Layer E2E (`tiara-e2e-v1`) | ECDH P-256 + HKDF-SHA256 + AES-256-GCM, method/path/ts AAD, 120 s replay cache — Node/Rust/Android |
-| ✍️ Forged human approval | 🔏 Hardware Signing (`HHP-APPROVE-V1`) | Android StrongBox/TEE ECDSA P-256 over canonical challenge + single-use `approvalNonce` |
+| 📡 Tunnel edge inspects OTP or approval | 🔐 App-Layer E2E (`tiara-e2e-v1`) | ECDH P-256 + HKDF-SHA256 + AES-256-GCM, method/path/ts AAD, 120 s replay cache — Node & Rust |
+| ✍️ Forged human approval | 🔏 Device Signing (`HHP-APPROVE-V1`) | Paired-device ECDSA P-256 over canonical challenge + single-use `approvalNonce` |
 | 📜 Tampered audit log | 🧾 `HHP-RECEIPT-V1` + `opentiara audit verify` | SHA-256 `audit.jsonl`, OTLP/CEF export, Ed25519 org policy lock & M-of-N quorum ([`TEAM_GOVERNANCE.md`](docs/TEAM_GOVERNANCE.md)) |
 
-**🏠 Local-first by design:** 0 runtime deps (`"dependencies": {}`, CI-enforced) · 0 cloud · 0 telemetry ([what leaves your machine](docs/WHAT_LEAVES_YOUR_MACHINE.md)) · secrets never enter LLM context · 265+ Node tests, 5-suite [Adversarial Security Gauntlet](docs/SECURITY_GAUNTLET.md) (2,000 fuzz, 62/62 catch, 0 FP), Rust + Android parity, SLSA provenance ([`docs/SECURITY_ARCHITECTURE.md`](docs/SECURITY_ARCHITECTURE.md)).
+**🏠 Local-first by design:** 5-crate Pure-Rust engine + 0 npm deps (`"dependencies": {}`, CI-enforced) · 0 cloud · 0 telemetry ([what leaves your machine](docs/WHAT_LEAVES_YOUR_MACHINE.md)) · 265+ Node tests, 5-suite [Adversarial Security Gauntlet](docs/SECURITY_GAUNTLET.md) (Node + Rust `tiara-rs gauntlet`), SLSA provenance ([`docs/SECURITY_ARCHITECTURE.md`](docs/SECURITY_ARCHITECTURE.md)).
 
 ---
 

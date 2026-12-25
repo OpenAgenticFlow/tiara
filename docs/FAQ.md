@@ -32,8 +32,7 @@ Practical answers to the security, 2FA, platform, and first-run questions develo
 
 **Both iPhone and Android work out of the box with zero app installation:**
 
-- **iPhone (iOS 16.4+ Safari PWA — Recommended Default)**: Scan the terminal QR code (`/#pair=<code>`), add Pocket Inbox to your Home Screen, and tap **Enable Lock-Screen Push** (native VAPID Web Push). You get lock-screen wakeups, 1-tap `PAUSED_FOR_HUMAN` approvals, and 5-second Tap & Drag/Swipe Live Takeover over 5G (`--tunnel tailscale` or `--tunnel cloudflare`). Optional iOS Shortcuts Blind-OTP automation is in [`mobile/ios/`](../mobile/ios/).
-- **Android (Chrome PWA or 3.4 MB Compose APK)**: Works identically in Chrome PWA with zero install, plus an optional 3.4 MB Jetpack Compose APK ([`mobile/android/`](../mobile/android/README.md)) adding background SMS/notification Blind-OTP relay and StrongBox ECDSA P-256 hardware signing.
+- **iPhone & Android (Zero-Install Browser PWA — Recommended Default)**: Scan the terminal QR code (`/#pair=<code>`), add Pocket Inbox to your Home Screen, and tap **Enable Lock-Screen Push** (native VAPID Web Push). You get lock-screen wakeups, 1-tap `PAUSED_FOR_HUMAN` approvals, and 5-second Tap & Drag/Swipe Live Takeover over 5G (`--tunnel tailscale` or `--tunnel cloudflare`) with zero native app install.
 
 ---
 

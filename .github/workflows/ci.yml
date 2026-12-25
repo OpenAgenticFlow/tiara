@@ -87,7 +87,7 @@ jobs:
           test "$lines" -lt 100
 
       - name: Run Rust workspace tests
-        run: cargo test --manifest-path tiara-rs/Cargo.toml
+        run: cargo test --workspace --manifest-path tiara-rs/Cargo.toml
 
       - name: Build static Linux musl release binary
         run: cargo build --release --target x86_64-unknown-linux-musl --manifest-path tiara-rs/Cargo.toml
@@ -100,41 +100,5 @@ jobs:
       - name: Run HHP v1.0 cross-runtime conformance suite (Rust tiara-rs)
         run: node scripts/hhp-conformance.mjs --rust-bin tiara-rs/target/x86_64-unknown-linux-musl/release/tiara-rs --rust-only
 
-  verify-android:
-    name: Verify Android Companion (Unit Tests, Lint & APKs)
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Java 17 (Temurin)
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Install Android API 35 SDK & build-tools
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager 2>/dev/null | sort -V | tail -n1)"
-          if [ -z "$SDKMANAGER" ]; then
-            SDKMANAGER="$(command -v sdkmanager)"
-          fi
-          echo "Using sdkmanager: $SDKMANAGER (ANDROID_HOME=$SDK_ROOT)"
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
-
-      - name: Run Android unit tests, lint, and build debug/release APKs
-        run: |
-          chmod +x mobile/android/gradlew
-          ./mobile/android/gradlew -p mobile/android testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon
-
-      - name: Upload unsigned Android APK artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: opentiara-android-apks
-          if-no-files-found: error
-          path: |
-            mobile/android/app/build/outputs/apk/debug/app-debug.apk
-            mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Run Pure-Rust Adversarial Security Gauntlet (tiara-rs gauntlet)
+        run: ./tiara-rs/target/x86_64-unknown-linux-musl/release/tiara-rs gauntlet --fuzz-iterations 500

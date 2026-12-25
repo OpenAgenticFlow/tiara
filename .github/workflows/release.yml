@@ -25,6 +25,8 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
+          - os: macos-latest
+            target: aarch64-apple-darwin
 
     steps:
       - name: Checkout repository
@@ -63,61 +65,6 @@ jobs:
         with:
           name: tiara-rs-${{ matrix.target }}
           path: "tiara-rs-*-${{ matrix.target }}.tar.gz"
-
-  build-android:
-    name: Build Android Companion Release APK
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Java 17 (Temurin)
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Install Android API 35 SDK & build-tools
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager 2>/dev/null | sort -V | tail -n1)"
-          if [ -z "$SDKMANAGER" ]; then
-            SDKMANAGER="$(command -v sdkmanager)"
-          fi
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
-
-      - name: Build Android Release APK (signed when keystore secrets exist)
-        env:
-          OPENTIARA_KEYSTORE_BASE64: ${{ secrets.OPENTIARA_KEYSTORE_BASE64 }}
-          OPENTIARA_KEYSTORE_PASSWORD: ${{ secrets.OPENTIARA_KEYSTORE_PASSWORD }}
-          OPENTIARA_KEY_ALIAS: ${{ secrets.OPENTIARA_KEY_ALIAS }}
-          OPENTIARA_KEY_PASSWORD: ${{ secrets.OPENTIARA_KEY_PASSWORD }}
-        run: |
-          TAG="${GITHUB_REF_NAME:-${{ inputs.tag }}}"
-          chmod +x mobile/android/gradlew
-          if [ -n "$OPENTIARA_KEYSTORE_BASE64" ]; then
-            echo "$OPENTIARA_KEYSTORE_BASE64" | base64 -d > /tmp/opentiara-release.jks
-            export OPENTIARA_KEYSTORE_PATH=/tmp/opentiara-release.jks
-            ./mobile/android/gradlew -p mobile/android testDebugUnitTest lintDebug assembleRelease --no-daemon
-            cp mobile/android/app/build/outputs/apk/release/app-release.apk "opentiara-android-${TAG}.apk"
-            rm -f /tmp/opentiara-release.jks
-          else
-            ./mobile/android/gradlew -p mobile/android testDebugUnitTest lintDebug assembleRelease --no-daemon
-            cp mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk "opentiara-android-${TAG}-unsigned.apk"
-          fi
-
-      - name: Generate SLSA build provenance
-        uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: "opentiara-android-*.apk"
-
-      - name: Upload Android APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: opentiara-android-apk
-          path: "opentiara-android-*.apk"
 
   build-python:
     name: Build Zero-Dep Python SDK (PyPI sdist & wheel)
@@ -174,7 +121,7 @@ jobs:
 
   github-release:
     name: Publish GitHub Release & SHA256SUMS
-    needs: [build-rust, build-android, build-python, build-extension]
+    needs: [build-rust, build-python, build-extension]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
 

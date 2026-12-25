@@ -1,0 +1,13 @@
+[package]
+name = "tiara-mcp-proxy"
+version = "1.0.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/openkeep/opentiara"
+description = "Pure-Rust MCP stdio JSON-RPC 2.0 Action Proxy with TOFU Rug-Pull Lockfile (RP-001/RP-002), batch-frame fail-close, and Output DLP."
+
+[dependencies]
+tiara-firewall = { version = "1.0.0", path = "../tiara-firewall" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
