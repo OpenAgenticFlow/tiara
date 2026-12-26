@@ -247,11 +247,87 @@ function isNonFinancialDevCliCommand(cmd) {
 }
 
 /**
+ * Resolves an ANSI-C unicode escape code point the same way the Rust
+ * `tiara-firewall` normalizer does: valid, non-control, non-invisible scalars
+ * are folded (fullwidth/Cyrillic/Greek homoglyphs) to their lookalike.
+ * Returns null when the code point must be left undecoded.
+ */
+function foldDecodedUnicodeScalar(codePoint) {
+  if (!Number.isInteger(codePoint) || codePoint < 0 || codePoint > 0x10ffff) return null;
+  if (codePoint >= 0xd800 && codePoint <= 0xdfff) return null;
+  if (codePoint < 0x20 || (codePoint >= 0x7f && codePoint <= 0x9f)) return null;
+  if (
+    (codePoint >= 0x200b && codePoint <= 0x200f) ||
+    (codePoint >= 0x202a && codePoint <= 0x202e) ||
+    (codePoint >= 0x2060 && codePoint <= 0x2069) ||
+    codePoint === 0xfeff ||
+    codePoint === 0xad
+  ) {
+    return null;
+  }
+  if (codePoint === 0x3000 || codePoint === 0xa0) return " ";
+  if (codePoint >= 0xff01 && codePoint <= 0xff5e) return String.fromCharCode(codePoint - 0xfee0);
+  const ch = String.fromCodePoint(codePoint);
+  return CONFUSABLE_MAP[ch] ?? ch;
+}
+
+/**
+ * Decodes ANSI-C `\uHHHH` / `\UHHHHHHHH` unicode escapes (bash `$'...'` syntax,
+ * also seen standalone). Matches `decode_ansi_c_quotes` in the Rust twin.
+ */
+function decodeUnicodeEscapes(str) {
+  if (!str.includes("\\")) return str;
+  let out = "";
+  for (let i = 0; i < str.length; i++) {
+    if (str[i] === "\\" && (str[i + 1] === "u" || str[i + 1] === "U")) {
+      const width = str[i + 1] === "u" ? 4 : 8;
+      const hex = str.slice(i + 2, i + 2 + width);
+      if (hex.length === width && /^[0-9a-fA-F]+$/.test(hex)) {
+        const foldedChar = foldDecodedUnicodeScalar(Number.parseInt(hex, 16));
+        if (foldedChar !== null) {
+          out += foldedChar;
+          i += 1 + width;
+          continue;
+        }
+      }
+    }
+    out += str[i];
+  }
+  return out;
+}
+
+/**
+ * Decodes ANSI-C octal escapes `\NNN` (1-3 octal digits, e.g. `$'\056\145\156\166'`
+ * -> `.env`). Matches `decode_ansi_c_quotes` in the Rust twin; only printable ASCII
+ * (0x20..0x7E) is decoded so shell escapes like `\033` or `\0` are left intact.
+ */
+function decodeOctalEscapes(str) {
+  if (!str.includes("\\")) return str;
+  let out = "";
+  for (let i = 0; i < str.length; i++) {
+    if (str[i] === "\\" && str[i + 1] >= "0" && str[i + 1] <= "7") {
+      let end = i + 2;
+      while (end < str.length && end < i + 4 && str[end] >= "0" && str[end] <= "7") end += 1;
+      const code = Number.parseInt(str.slice(i + 1, end), 8);
+      if (code >= 0x20 && code <= 0x7e) {
+        out += String.fromCharCode(code);
+        i = end - 1;
+        continue;
+      }
+    }
+    out += str[i];
+  }
+  return out;
+}
+
+/**
  * Normalizes adversarial agent inputs to defeat Unicode NFKC/fullwidth,
  * zero-width/bidi controls, Cyrillic/Greek homoglyphs, ANSI-C hex escapes
- * (e.g. `$'\x2e\x65\x6e\x76'`), `$IFS` separators, shell quote-splitting
- * (e.g. `c'a't ~/.s"s"h/id_rsa`, `c\at`, `'.en'+'v'`), simple brace expansions
- * (e.g. `.e{n,n}v` -> `.env`), and `$HOME`/`${HOME}` path evasion.
+ * (e.g. `$'\x2e\x65\x6e\x76'`), ANSI-C octal escapes (e.g. `$'\056\145\156\166'`),
+ * ANSI-C unicode escapes (e.g. `$'\u002e\u0065\u006e\u0076'`, `$'\U0000002e...'`),
+ * `$IFS` separators, shell quote-splitting (e.g. `c'a't ~/.s"s"h/id_rsa`, `c\at`,
+ * `'.en'+'v'`), simple brace expansions (e.g. `.e{n,n}v` -> `.env`), and
+ * `$HOME`/`${HOME}` path evasion.
  */
 export function normalizeFirewallInput(rawText) {
   const nfkc = String(rawText ?? "").normalize("NFKC").replace(ZERO_WIDTH_AND_BIDI, "");
@@ -267,7 +343,9 @@ export function normalizeFirewallInput(rawText) {
       return code >= 0x20 && code <= 0x7e ? String.fromCharCode(code) : "";
     });
 
-  let deobfuscated = decodeHex(folded)
+  // Decode ANSI-C octal (\NNN) and unicode (\uHHHH / \UHHHHHHHH) before the $'...' strip,
+  // mirroring tiara-rs/crates/tiara-firewall/src/normalize.rs
+  let deobfuscated = decodeHex(decodeOctalEscapes(decodeUnicodeEscapes(folded)))
     .replace(/\$'([^']*)'/g, "$1")
     // Normalize ${IFS} and $IFS separators to spaces
     .replace(/\$\{IFS\}|\$IFS\b/g, " ")

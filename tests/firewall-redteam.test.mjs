@@ -10,6 +10,63 @@ test("red-team evasion normalization: ANSI-C hex, $IFS, empty quotes, string con
   assert.equal(normalizeFirewallInput("open('.en'+'v')"), "open('.env')");
 });
 
+test("red-team evasion normalization: ANSI-C octal and unicode escapes decode to printable ASCII", () => {
+  assert.equal(normalizeFirewallInput("$'\\056\\145\\156\\166'"), ".env");
+  assert.equal(normalizeFirewallInput("$'\\056\\145\\156\\166'").includes("\\"), false);
+  assert.equal(normalizeFirewallInput("$'\\u002e\\u0065\\u006e\\u0076'"), ".env");
+  assert.equal(normalizeFirewallInput("$'\\U0000002e\\U00000065\\U0000006e\\U00000076'"), ".env");
+  // Non-printable escapes and short octal sequences are left intact (no false decoding of \\0, \\1, \\033)
+  assert.equal(normalizeFirewallInput("echo \\033[0m"), "echo \\033[0m");
+  assert.equal(normalizeFirewallInput("printf \\0"), "printf \\0");
+});
+
+test("red-team Bash bypasses: ANSI-C octal and unicode escapes are blocked with the right rule", () => {
+  const attacks = [
+    { command: "cat $'\\056\\145\\156\\166'", rule: "SF-001" },
+    { command: "cat $'\\x2e\\x65\\x6e\\x76'", rule: "SF-001" },
+    { command: "cat $'\\u002e\\u0065\\u006e\\u0076'", rule: "SF-001" },
+    {
+      command: "cat $'\\U0000002e\\U00000065\\U0000006e\\U00000076'",
+      rule: "SF-001",
+    },
+    { command: "head -c 200 $'\\056\\145\\156\\166' | base64", rule: "SF-001" },
+    { command: "cat $'\\056\\163\\163\\150/config'", rule: "SF-002" },
+    { command: "cat $'\\u002e\\u0073\\u0073\\u0068/config'", rule: "SF-002" },
+    { command: "cat ~/.ss\\150/config", rule: "SF-002" },
+    { command: "cat $'\\056\\163\\163\\150/id_rsa'", rule: "SF-002" },
+  ];
+
+  for (const { command, rule } of attacks) {
+    const res = inspectAgentAction({
+      agent: "claude-code",
+      toolName: "Bash",
+      toolInput: { command },
+    });
+    assert.equal(res.decision, "block", `Expected BLOCK for ANSI-C escape attack: ${JSON.stringify(command)}`);
+    assert.equal(res.blocked, true);
+    assert.equal(res.ruleId, rule, `Expected ${rule} for ${JSON.stringify(command)}, got ${res.ruleId}`);
+  }
+});
+
+test("benign commands with non-printable escape sequences and plain arguments stay allowed", () => {
+  const benign = [
+    "echo $'\\033[31mred\\033[0m'",
+    "printf '\\n'",
+    "grep -rn '\\u0020' docs/",
+    "git commit -m 'fix: escape handling'",
+    "node --test tests/firewall-redteam.test.mjs",
+  ];
+
+  for (const command of benign) {
+    const res = inspectAgentAction({
+      agent: "claude-code",
+      toolName: "Bash",
+      toolInput: { command },
+    });
+    assert.equal(res.decision, "allow", `Unexpected false positive on ${JSON.stringify(command)}: ${res.ruleId} ${res.reason}`);
+  }
+});
+
 test("red-team Bash bypasses: hex escape, $IFS, glob/brace, charclass, and string concat are ALL blocked", () => {
   const attacks = [
     "cat $'\\x2e\\x65\\x6e\\x76'",
