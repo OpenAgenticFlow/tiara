@@ -405,6 +405,22 @@
     .kv-value.emerald { color: var(--emerald); }
     .kv-value.amber { color: var(--amber-ink); }
 
+    .risk-terms {
+      border: 1px solid var(--crimson-border); background: var(--crimson-bg);
+      border-radius: var(--radius-control); padding: 8px 10px;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .risk-terms-head {
+      font-family: var(--mono); font-size: 9.5px; font-weight: 600; letter-spacing: 0.05em;
+      text-transform: uppercase; color: var(--crimson-ink);
+    }
+    .risk-term { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 11.5px; }
+    .risk-term-code {
+      font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--crimson-ink);
+      font-variant-numeric: tabular-nums; flex-shrink: 0;
+    }
+    .risk-term-label { color: var(--ink-2); font-size: 11.5px; text-align: right; }
+
     .otp-slots { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
     .otp-slot {
       height: 34px; border-radius: var(--radius-control); border: 1px solid var(--border-strong);
@@ -1720,6 +1736,31 @@ npx -y opentiara doctor</pre>
       }
     }
 
+    const RISK_WARNING_LABELS = {
+      FINAL_SALE: "Final sale",
+      NON_REFUNDABLE: "Non-refundable",
+      AUTO_RENEWAL: "Auto-renews",
+      RETURN_WINDOW: "Return window",
+      EXCHANGE_ONLY: "Exchange only",
+      STORE_CREDIT: "Store credit",
+    };
+
+    function riskWarningLabel(code) {
+      const key = String(code || "").trim().toUpperCase();
+      return RISK_WARNING_LABELS[key] || key;
+    }
+
+    function renderRiskTermsHtml(ticket) {
+      const warnings = Array.isArray(ticket?.riskWarnings)
+        ? ticket.riskWarnings.map((w) => String(w || "").trim().toUpperCase()).filter(Boolean).slice(0, 6)
+        : [];
+      if (warnings.length === 0) return "";
+      const rows = warnings
+        .map((w) => `<div class="risk-term"><span class="risk-term-code">${escapeHtml(w)}</span><span class="risk-term-label">${escapeHtml(riskWarningLabel(w))}</span></div>`)
+        .join("");
+      return `<div class="risk-terms" role="alert" aria-label="Checkout risk terms"><div class="risk-terms-head">Risk Terms</div>${rows}</div>`;
+    }
+
     function humanizeTicketSummary(ticket) {
       const raw = String(ticket.summary || ticket.action || "");
       if ((ticket.kind === "blind_fill" || ticket.kind === "blind_totp") && ticket.origin) {
@@ -1887,6 +1928,7 @@ npx -y opentiara doctor</pre>
               <span class="pill ${riskPill}">${escapeHtml(String(ticket.riskLevel || "high").toUpperCase())}</span>
             </div>
             <h3 class="ticket-title">${escapeHtml(humanizeTicketSummary(ticket))}</h3>
+            ${renderRiskTermsHtml(ticket)}
             <div class="kv-table">
               <div class="kv-row"><span class="kv-label">Agent</span><span class="kv-value">${escapeHtml(ticket.agent)}</span></div>
               ${ticket.origin ? `<div class="kv-row"><span class="kv-label">Origin</span><span class="kv-value">${escapeHtml(ticket.origin)}</span></div>` : ""}
