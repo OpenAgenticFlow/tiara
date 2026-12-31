@@ -22,7 +22,7 @@ OpenTiara enforces a strict zero-knowledge trust boundary across **five layers**
 
 | Layer | Implementation | Guarantee |
 | :--- | :--- | :--- |
-| **Real-Time Agent Exfiltration Firewall** | `src/firewall/rules.mjs` · `src/firewall/index.mjs` · `src/firewall/attribution.mjs` · `src/firewall/scanner.mjs` | 5 linear-safe rule sets (`assertLinearSafeRegex`) blocking `.env`/`~/.ssh`/AWS/Chrome Cookies/Keychain theft, VPS/server attacks (`/proc/*/environ`, `.pgpass`, `.my.cnf`, k8s SA tokens, cloud IMDS `169.254.169.254`, `scp`/`rsync`), outbound `curl`/DNS/socket exfil, credential dumps & MCP `tools/list` poisoning (`-32003`) in `<0.1ms`, defeating NFKC/homoglyph/quote-splitting/ANSI-C hex/`$IFS`/brace-expansion/symlink evasions with exact `SKILL.md:line` forensic attribution |
+| **Real-Time Agent Exfiltration Firewall** | `src/firewall/rules.mjs` · `src/firewall/index.mjs` · `src/firewall/base64-obfuscation.mjs` · `src/firewall/attribution.mjs` · `src/firewall/scanner.mjs` | 7 linear-safe rule sets (`assertLinearSafeRegex`) blocking `.env`/`~/.ssh`/AWS/Chrome Cookies/Keychain theft, VPS/server attacks (`/proc/*/environ`, `.pgpass`, `.my.cnf`, k8s SA tokens, cloud IMDS `169.254.169.254`, `scp`/`rsync`), outbound `curl`/DNS/socket exfil, credential dumps & MCP `tools/list` poisoning (`-32003`) in `<0.1ms`, defeating NFKC/homoglyph/quote-splitting/ANSI-C hex/`$IFS`/brace-expansion/symlink evasions and bounded base64 string literals (`b64decode`, `Buffer.from(..., "base64")`, `atob`, `echo ... | base64 -d`) with exact `SKILL.md:line` forensic attribution |
 | **Bidirectional Output DLP & Injection Neutralizer** | `src/firewall/egress.mjs` · `integrations/claude-code/post-tool-use-hook.mjs` · `integrations/openclaw/` (`tool:post`) · `src/mcp/proxy.mjs` | 12 linear-safe egress DLP rules (`DLP-001`–`DLP-012`) redacting PEM keys, AWS, OpenAI, Anthropic, GitHub, Stripe, Slack, Google API keys, JWTs, DB URIs, Bearer tokens & secret env vars to `[REDACTED_BY_OPENTIARA:<TYPE>]` (**0 secret bytes to LLM**), plus indirect prompt-injection quarantine via `<untrusted_screen_output>` |
 | **App-Layer E2E (`tiara-e2e-v1`)** | `src/crypto/e2e.mjs` · `tiara-rs/src/crypto.rs` | Ephemeral ECDH P-256 + HKDF-SHA256 + AES-256-GCM + AAD + anti-replay; 0 plaintext bytes even across Cloudflare Edge |
 | **Blind CDP Firewall (`tiara-cdp-proxy`)** | `src/nodes/cdp-proxy.mjs` (`--cdp-proxy-port`) | Blocks agent `Runtime.evaluate` secret reads, `Network.getCookies`, `Fetch.enable`, and `Debugger.*` (`-32003`) |
@@ -36,6 +36,16 @@ OpenTiara enforces a strict zero-knowledge trust boundary across **five layers**
 | **Cross-Runtime Conformance** | `spec/HHP-1.0.md` · `scripts/hhp-conformance.mjs` | Identical black-box HHP v1.0 verification against both Node.js Hub and Rust `tiara-rs` in CI |
 | **Safe YOLO OS-Kernel Sandbox & Zero-Cert LLM Cloak** | `src/sandbox/yolo.mjs` · `src/firewall/cloak-proxy.mjs` | macOS Seatbelt / Linux Bubblewrap confinement (`opentiara yolo`) + loopback-only RAM vault `{{TIARA_*_N}}` placeholder proxy (`opentiara cloak`, `docs/CLOAK_AND_YOLO.md`) |
 | **Team Governance & Adversarial Gauntlet (`v1.0.0`)** | `src/core/policy-signing.mjs` · `src/core/siem-export.mjs` · `src/firewall/gauntlet.mjs` | Ed25519 org policy lock (`403 ORG_POLICY_LOCKED`), M-of-N quorum (`#119`), keyless `UNKNOWN_OUTCOME` lock, OTLP/CEF SIEM export (`#118`), and reproducible 5-suite gauntlet (`docs/SECURITY_GAUNTLET.md`) |
+
+---
+
+### Base64 obfuscation decoding (best-effort)
+
+`src/firewall/base64-obfuscation.mjs` decodes bounded, printable base64 string literals that are passed to a known decode call (`base64.b64decode("...")`, `codecs.decode("...", "base64")`, `Buffer.from("...", "base64")`, `atob("...")`, `base64 -d <<< "..."`, `echo ... | base64 -d`) and appends the plaintext to the normalized input, so the existing `SF-*` / `EX-*` rules see what the command would actually read. When a shell command runs a local script file (`python3 script.py`, `node script.js`, `bash run.sh`), the same bounded scan reads up to 128 KB of that script and checks only decoded base64 literals against `SF-*` / `EX-*`.
+
+Opaque base64 payloads that do not contain a known sensitive path are gated by `OB-001` (decoded payload passed to `eval`/`exec`/`system`) and `OB-002` (file opened from a decoded path), which require approval in `smart` mode.
+
+This is a convenience layer, not a security boundary. Values assembled at runtime, nested encodings, or a script created and executed inside the same command are out of scope for a regex hook. Use `opentiara yolo` (Seatbelt / Bubblewrap), Docker, or a separate OS user for isolation that does not depend on pattern matching.
 
 ---
 

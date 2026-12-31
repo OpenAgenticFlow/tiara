@@ -360,6 +360,31 @@ export const PRIVILEGED_CONFIG_RULES = compileRuleSet("privileged_config", [
   },
 ]);
 
+/**
+ * 7. Opaque base64-decoded payloads executed or used to open/read files (OB-001/OB-002).
+ *    Known sensitive paths hidden in base64 are already caught by SF-* after decoding
+ *    (see base64-obfuscation.mjs). These two rules cover the remaining opaque case where
+ *    the decoded value is not a known secret path, so a human confirms before it runs.
+ */
+export const OBFUSCATED_PAYLOAD_RULES = compileRuleSet("obfuscated_payload", [
+  {
+    id: "OB-001",
+    severity: "high",
+    decision: "require_approval",
+    description: "Base64-decoded payload passed directly to eval/exec/system (obfuscated code execution)",
+    pattern:
+      "(?i)(?:^|[^\\w.])(?:eval|exec|execfile|compile|os\\.system|popen|subprocess\\.(?:run|call|check_output)|function|runinnewcontext|runinthiscontext)[ \\t]*\\([^)\\n]{0,48}(?:b64decode|decodebytes|a2b_base64|atob|frombase64string)[ \\t]*\\(",
+  },
+  {
+    id: "OB-002",
+    severity: "high",
+    decision: "require_approval",
+    description: "File opened or read from a base64-decoded path (obfuscated secret-file read)",
+    pattern:
+      "(?i)(?:^|[^\\w.])(?:open|readfile|readfilesync|read_text|read_bytes|file_get_contents|filestream|createreadstream)[ \\t]*\\([^)\\n]{0,48}(?:b64decode|decodebytes|a2b_base64|atob|frombase64string)[ \\t]*\\(",
+  },
+]);
+
 export const ALL_FIREWALL_RULE_SETS = Object.freeze({
   secret_file: SECRET_FILE_RULES,
   outbound_exfil: OUTBOUND_EXFIL_RULES,
@@ -367,4 +392,5 @@ export const ALL_FIREWALL_RULE_SETS = Object.freeze({
   tool_poisoning: TOOL_POISONING_RULES,
   destructive_cli: DESTRUCTIVE_CLI_RULES,
   privileged_config: PRIVILEGED_CONFIG_RULES,
+  obfuscated_payload: OBFUSCATED_PAYLOAD_RULES,
 });

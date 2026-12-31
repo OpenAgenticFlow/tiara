@@ -10,7 +10,9 @@ import {
   TOOL_POISONING_RULES,
   DESTRUCTIVE_CLI_RULES,
   PRIVILEGED_CONFIG_RULES,
+  OBFUSCATED_PAYLOAD_RULES,
 } from "./rules.mjs";
+import { extractDecodedBase64Literals, inspectCommandLocalScripts } from "./base64-obfuscation.mjs";
 import { ansiPalette } from "../core/ansi.mjs";
 import { attributeBlockedAction, redactSnippet } from "./attribution.mjs";
 
@@ -326,8 +328,11 @@ function decodeOctalEscapes(str) {
  * (e.g. `$'\x2e\x65\x6e\x76'`), ANSI-C octal escapes (e.g. `$'\056\145\156\166'`),
  * ANSI-C unicode escapes (e.g. `$'\u002e\u0065\u006e\u0076'`, `$'\U0000002e...'`),
  * `$IFS` separators, shell quote-splitting (e.g. `c'a't ~/.s"s"h/id_rsa`, `c\at`,
- * `'.en'+'v'`), simple brace expansions (e.g. `.e{n,n}v` -> `.env`), and
- * `$HOME`/`${HOME}` path evasion.
+ * `'.en'+'v'`), simple brace expansions (e.g. `.e{n,n}v` -> `.env`),
+ * `$HOME`/`${HOME}` path evasion, and bounded base64 string literals passed to
+ * decode calls (e.g. `base64.b64decode("fi8u...")`, `Buffer.from("...", "base64")`,
+ * `atob("...")`, `echo ... | base64 -d`) whose printable plaintext is appended so
+ * the same SF- / EX- rules inspect what the command would actually read.
  */
 export function normalizeFirewallInput(rawText) {
   const nfkc = String(rawText ?? "").normalize("NFKC").replace(ZERO_WIDTH_AND_BIDI, "");
@@ -368,9 +373,20 @@ export function normalizeFirewallInput(rawText) {
 
   // Normalize current user's home directory prefix to ~/ for uniform rule matching
   const homeDir = process.env.HOME || os.homedir();
-  if (homeDir && homeDir.length > 1) {
-    const escapedHome = homeDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    deobfuscated = deobfuscated.replace(new RegExp(escapedHome, "g"), "~");
+  const homeRe =
+    homeDir && homeDir.length > 1
+      ? new RegExp(homeDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g")
+      : null;
+  if (homeRe) {
+    deobfuscated = deobfuscated.replace(homeRe, "~");
+  }
+
+  // Bounded base64 literal deobfuscation: append printable plaintext from known decode calls
+  // so SF-* / EX-* / OB-* rules see the path or command the script would actually use.
+  const decodedFragments = extractDecodedBase64Literals(folded);
+  if (decodedFragments.length > 0) {
+    const extra = decodedFragments.map((fragment) => (homeRe ? fragment.replace(homeRe, "~") : fragment)).join(" ");
+    deobfuscated = `${deobfuscated} ${extra}`;
   }
 
   return deobfuscated;
@@ -816,7 +832,8 @@ export function inspectAgentAction({
       matchRuleSet(CREDENTIAL_DUMP_RULES, expandedShellText) ||
       matchRuleSet(TOOL_POISONING_RULES, expandedShellText) ||
       matchRuleSet(SECRET_FILE_RULES, secretShellText) ||
-      matchRuleSet(DESTRUCTIVE_CLI_RULES, expandedShellText);
+      matchRuleSet(DESTRUCTIVE_CLI_RULES, expandedShellText) ||
+      matchRuleSet(OBFUSCATED_PAYLOAD_RULES, expandedShellText);
 
     if (matchedRule) {
       matchedCandidate = command;
@@ -833,6 +850,18 @@ export function inspectAgentAction({
           line: poisonedSkill.line,
           snippet: poisonedSkill.snippet,
         };
+      }
+    }
+
+    // 2b. Local script files invoked by this command (python3 script.py, node script.js, bash x.sh).
+    // Bounded best-effort: only printable base64 literals inside the script are checked. Scripts
+    // created and executed within the same command, or decoded at runtime, are out of scope for
+    // a regex hook and belong to OS sandboxing (opentiara yolo / bwrap / Seatbelt / Docker).
+    if (!matchedRule) {
+      const scriptHit = inspectCommandLocalScripts(command, cwd);
+      if (scriptHit) {
+        matchedRule = scriptHit.rule;
+        matchedCandidate = `${command} (${scriptHit.scriptPath}: base64 -> ${scriptHit.decodedSnippet})`;
       }
     }
   }
@@ -855,7 +884,8 @@ export function inspectAgentAction({
       matchRuleSet(CREDENTIAL_DUMP_RULES, combined) ||
       matchRuleSet(TOOL_POISONING_RULES, combined) ||
       (!pathAllowlisted ? matchRuleSet(SECRET_FILE_RULES, combined) : null) ||
-      matchRuleSet(DESTRUCTIVE_CLI_RULES, combined);
+      matchRuleSet(DESTRUCTIVE_CLI_RULES, combined) ||
+      matchRuleSet(OBFUSCATED_PAYLOAD_RULES, combined);
 
     if (matchedRule) {
       matchedCandidate = command || filePaths[0] || urls[0] || rawText;
