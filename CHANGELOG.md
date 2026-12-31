@@ -2,6 +2,11 @@
 
 All notable changes to **OpenTiara** are documented in this file.
 
+## [v1.0.3] — 2026-12-31 — ANSI-C Octal & Unicode Escape Firewall Normalization
+
+### Security
+- **ANSI-C Octal & Unicode Escape Decoding in `normalizeFirewallInput()` (`src/firewall/index.mjs`, PR `#203`)**: Defeats firewall evasion using bash `$'...'` octal (`\056\145\156\166` → `.env`) and unicode (`\u002e...` / `\U0000002e...`, including fullwidth/Cyrillic/Greek homoglyphs) escapes, matching the Rust `tiara-firewall` normalizer. Covered by new red-team cases in `tests/firewall-redteam.test.mjs`.
+
 ## [v1.0.2] — 2026-12-26 — npm 12 Pack Compatibility & Full Lockstep Release
 
 ### Fixed
