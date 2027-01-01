@@ -42,6 +42,7 @@ const REPO_ROOT = path.resolve(__dirname, "../..");
 const WEB_INDEX_PATH = path.join(REPO_ROOT, "src/web/index.html");
 const WEB_SW_PATH = path.join(REPO_ROOT, "src/web/sw.js");
 const ICON_PATH = path.join(REPO_ROOT, "docs/assets/opentiara-icon.png");
+const AGENTS_ASSET_DIR = path.join(REPO_ROOT, "docs/assets/agents");
 
 import {
   MAX_FAILED_PAIR_ATTEMPTS,
@@ -393,6 +394,21 @@ export function createTiaraServer({
         } else {
           res.writeHead(404).end();
         }
+        return;
+      }
+
+      if (req.method === "GET" && pathname.startsWith("/assets/agents/")) {
+        applySecurityHeaders(res);
+        const assetName = pathname.slice("/assets/agents/".length);
+        if (/^[a-z0-9-]+\.svg$/.test(assetName)) {
+          const svgPath = path.join(AGENTS_ASSET_DIR, assetName);
+          if (fs.existsSync(svgPath)) {
+            res.writeHead(200, { "Content-Type": "image/svg+xml; charset=utf-8" });
+            fs.createReadStream(svgPath).pipe(res);
+            return;
+          }
+        }
+        res.writeHead(404).end();
         return;
       }
 
