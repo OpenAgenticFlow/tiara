@@ -18,8 +18,9 @@ import {
   runFirewallSimulation,
 } from "../firewall/simulator.mjs";
 import {
-  CloakVault,
+  CloakVaultPool,
   handleCloakProxyRequest,
+  resolveCloakCallerKey,
 } from "../firewall/cloak-proxy.mjs";
 import {
   buildPrivacyReceipt,
@@ -96,7 +97,12 @@ export function createTiaraServer({
   const safeHost = assertSafeBindHost(host);
   const resolvedPolicyPath = policyPath || DEFAULT_POLICY_PATH;
   const activeAuditAnchorManager = auditAnchorManager || new AuditAnchorManager({ mode: "off" });
-  const activeCloakVault = cloakVault || new CloakVault();
+  const cloakVaultPool = cloakVault ? null : new CloakVaultPool();
+  const activeCloakVault = cloakVault || cloakVaultPool;
+  const resolveCloakVaultForRequest = (req, search = "") => {
+    if (!cloakVaultPool) return activeCloakVault;
+    return cloakVaultPool.vaultFor(resolveCloakCallerKey(req?.headers || {}, search));
+  };
   let activeNtfyChannel = ntfyChannel;
   let activeWebPushChannel = webPushChannel;
   let activeSlackChannel = slackChannel;
@@ -717,7 +723,7 @@ export function createTiaraServer({
           provider: llmMatch[1],
           upstreamPath: llmMatch[2] || "/",
           search: url.search || "",
-          vault: activeCloakVault,
+          vault: resolveCloakVaultForRequest(req, url.search || ""),
           mode: effectiveCloakMode,
           upstreamOverrides: cloakUpstreamOverrides,
         });

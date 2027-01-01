@@ -32,6 +32,143 @@ const DEFAULT_MAX_ENTRIES = 2048;
 const MAX_CLOAK_BODY_BYTES = 8 * 1024 * 1024; // 8 MB
 const PLACEHOLDER_RE = /\{\{TIARA_[A-Z0-9_]+_\d+\}\}/g;
 const MAX_PARTIAL_PLACEHOLDER_LEN = 64;
+const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "localhost", "[::1]"]);
+const CLOAK_SESSION_HEADER = "x-tiara-cloak-session";
+const CLOAK_SESSION_VALUE_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+const DEFAULT_MAX_CALLERS = 256;
+
+/**
+ * Strict loopback `Host` header validation for `/llm/*` (DNS rebinding defense).
+ * Accepts only `127.0.0.1`, `localhost`, or `[::1]` with an optional numeric port.
+ */
+export function isLoopbackHostHeader(hostHeader) {
+  if (typeof hostHeader !== "string") return false;
+  const raw = hostHeader.trim().toLowerCase();
+  if (!raw) return false;
+  let hostname = raw;
+  if (raw.startsWith("[")) {
+    const match = /^(\[[0-9a-f:]+\])(?::(\d{1,5}))?$/.exec(raw);
+    if (!match) return false;
+    hostname = match[1];
+  } else {
+    const parts = raw.split(":");
+    if (parts.length > 2) return false;
+    if (parts.length === 2 && !/^\d{1,5}$/.test(parts[1])) return false;
+    hostname = parts[0];
+  }
+  return LOOPBACK_HOSTNAMES.has(hostname);
+}
+
+/**
+ * Text-like request bodies that can be passed through `cloakText` without corrupting
+ * binary data. `application/x-www-form-urlencoded` is included because LLM gateways
+ * accept form-encoded payloads; any other binary media type fails closed in the handler.
+ */
+export function isCloakableContentType(contentType) {
+  const mediaType = String(contentType || "").split(";")[0].trim().toLowerCase();
+  if (!mediaType) return true;
+  if (mediaType === "application/x-www-form-urlencoded") return true;
+  if (mediaType === "application/graphql" || mediaType === "application/xml") return true;
+  if (mediaType.includes("json") || mediaType.includes("xml") || mediaType.includes("javascript")) {
+    return true;
+  }
+  if (mediaType.startsWith("text/")) return true;
+  if (/\+(?:json|xml|text)$/.test(mediaType)) return true;
+  return false;
+}
+
+function sha256Hex(value) {
+  return crypto.createHash("sha256").update(String(value), "utf8").digest("hex");
+}
+
+/**
+ * Resolves an optional caller-scoped vault partition key so placeholders minted by one
+ * local session cannot be rehydrated by an unrelated local process. Returns `null` when
+ * the caller carries no session header or credential; such requests get an ephemeral
+ * per-request vault.
+ */
+export function resolveCloakCallerKey(headers = {}, search = "") {
+  const rawSession = headers?.[CLOAK_SESSION_HEADER];
+  const session = typeof rawSession === "string" ? rawSession.trim() : "";
+  if (session && CLOAK_SESSION_VALUE_RE.test(session)) {
+    return `session:${sha256Hex(session)}`;
+  }
+  const credRaw =
+    headers?.authorization ||
+    headers?.["x-api-key"] ||
+    headers?.["x-goog-api-key"] ||
+    headers?.["api-key"] ||
+    "";
+  let cred = typeof credRaw === "string" ? credRaw.trim() : "";
+  if (!cred && search) {
+    const key = new URLSearchParams(search).get("key");
+    if (key) cred = `?key=${key}`;
+  }
+  if (cred) return `cred:${sha256Hex(cred)}`;
+  return null;
+}
+
+/**
+ * Session/caller-scoped `CloakVault` pool. Bounded LRU over caller keys so one local
+ * caller cannot rehydrate placeholders minted by another; anonymous callers receive an
+ * ephemeral vault scoped to a single request/response round trip.
+ */
+export class CloakVaultPool {
+  constructor({ maxCallers = DEFAULT_MAX_CALLERS, ttlMs, maxEntries } = {}) {
+    this.maxCallers = Math.max(1, Number(maxCallers) || DEFAULT_MAX_CALLERS);
+    this.vaultOptions = {};
+    if (ttlMs !== undefined) this.vaultOptions.ttlMs = ttlMs;
+    if (maxEntries !== undefined) this.vaultOptions.maxEntries = maxEntries;
+    this._vaults = new Map();
+  }
+
+  vaultFor(callerKey) {
+    if (!callerKey) return new CloakVault(this.vaultOptions);
+    const existing = this._vaults.get(callerKey);
+    if (existing) {
+      this._vaults.delete(callerKey);
+      this._vaults.set(callerKey, existing);
+      return existing;
+    }
+    while (this._vaults.size >= this.maxCallers) {
+      const oldestKey = this._vaults.keys().next().value;
+      const oldest = this._vaults.get(oldestKey);
+      oldest?.clear?.();
+      this._vaults.delete(oldestKey);
+    }
+    const vault = new CloakVault(this.vaultOptions);
+    this._vaults.set(callerKey, vault);
+    return vault;
+  }
+
+  size() {
+    return this._vaults.size;
+  }
+
+  stats() {
+    const totals = {
+      roundTrips: 0,
+      cloakedMatches: 0,
+      blockedRequests: 0,
+      realAuth401: 0,
+      activeEntries: 0,
+    };
+    for (const vault of this._vaults.values()) {
+      const s = vault.stats();
+      totals.roundTrips += s.roundTrips;
+      totals.cloakedMatches += s.cloakedMatches;
+      totals.blockedRequests += s.blockedRequests;
+      totals.realAuth401 += s.realAuth401;
+      totals.activeEntries += s.activeEntries;
+    }
+    return { ...totals, activeVaults: this._vaults.size, maxCallers: this.maxCallers };
+  }
+
+  clear() {
+    for (const vault of this._vaults.values()) vault.clear();
+    this._vaults.clear();
+  }
+}
 
 function normalizePlaceholderType(type) {
   return String(type || "SECRET")
@@ -348,12 +485,13 @@ function buildUpstreamHeaders(incomingHeaders, providerHost) {
 /**
  * Handles a local loopback `/llm/<provider>/*` request:
  *   1. Validates provider against the fixed allowlist (no SSRF).
- *   2. Rejects browser-origin cross-site requests.
- *   3. Cloaks secrets & PII in the request body using `CloakVault`.
- *   4. Applies `cloakMode` (`"auto"` | `"block"` | `"ask"`).
- *   5. Forwards to upstream (preserving provider auth headers).
- *   6. Streams/rehydrates the response via `createStreamingRehydrator`.
- *   7. Logs masked-only `llm_cloak` event to `privacy-receipt.jsonl`.
+ *   2. Enforces a strict loopback `Host` header (DNS rebinding defense).
+ *   3. Rejects requests carrying any `Origin` header, including empty-string values.
+ *   4. Cloaks secrets & PII in the request body using `CloakVault`.
+ *   5. Applies `cloakMode` (`"auto"` | `"block"` | `"ask"`).
+ *   6. Forwards to upstream (preserving provider auth headers).
+ *   7. Streams/rehydrates the response via `createStreamingRehydrator`.
+ *   8. Logs masked-only `llm_cloak` event to `privacy-receipt.jsonl`.
  */
 export async function handleCloakProxyRequest({
   req,
@@ -375,8 +513,21 @@ export async function handleCloakProxyRequest({
     return;
   }
 
-  // Reject cross-origin browser requests (CSRF guard for unauthenticated loopback endpoint).
-  if (req.headers?.origin) {
+  // DNS rebinding defense: only a strict loopback Host header is accepted on /llm/*.
+  if (!isLoopbackHostHeader(req.headers?.host)) {
+    res.writeHead(403, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        error: "Local LLM Cloak Proxy requires a strict loopback Host header (127.0.0.1, localhost, or [::1]).",
+        code: "HOST_FORBIDDEN",
+      }),
+    );
+    return;
+  }
+
+  // Reject any Origin header, including an empty-string value (CSRF/rebinding guard
+  // for the unauthenticated loopback endpoint).
+  if (req.headers?.origin !== undefined) {
     res.writeHead(403, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: "Cross-origin browser requests are forbidden on /llm/*", code: "ORIGIN_FORBIDDEN" }));
     return;
@@ -398,11 +549,19 @@ export async function handleCloakProxyRequest({
   let cloakResult = { cloakedText: "", replacements: 0, findings: [] };
 
   const contentType = String(req.headers["content-type"] || "").toLowerCase();
-  const isTextOrJson =
-    rawBody.length > 0 &&
-    (!contentType || contentType.includes("json") || contentType.includes("text/"));
+  if (rawBody.length > 0 && !isCloakableContentType(contentType)) {
+    // Fail closed instead of forwarding a body type that cloakText cannot inspect safely.
+    res.writeHead(415, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        error: "Unsupported Content-Type on /llm/*; text, JSON, form-urlencoded, or XML bodies are required so secrets can be cloaked.",
+        code: "UNSUPPORTED_CONTENT_TYPE",
+      }),
+    );
+    return;
+  }
 
-  if (isTextOrJson) {
+  if (rawBody.length > 0) {
     cloakResult = cloakText(rawBody.toString("utf8"), activeVault);
     outboundBody = Buffer.from(cloakResult.cloakedText, "utf8");
   }
