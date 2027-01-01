@@ -83,7 +83,7 @@ OpenTiara sits between the agent and the action:
 - ⛔ **Approval gating for irreversible actions.** Checkout, payment, 2FA, bookings, deletes and sends pause for your click in a native dialog or a phone handoff. The approval card also shows risk terms like final sale, non-refundable and auto-renewal.
 - 🔑 **Secret isolation (`opentiara cloak`).** A local loopback proxy swaps secrets for placeholders in RAM, and blind browser handoff fills logins, 2FA codes and cards straight into the page. They never enter model context.
 - 📌 **MCP tool-list pinning (`opentiara lock`).** Pins each MCP server's tool definitions and flags silent schema changes after install.
-- 🛡️ **Local hook firewall (extra guardrail).** Hooks in 9 coding agents catch common secret reads (`.env`, `~/.ssh`, cookies), exfil patterns and base64-obfuscated paths in about a millisecond. Regex and hook rules can be bypassed, so treat this as a fast safety net, not a security boundary.
+- 🛡️ **Local hook firewall (extra guardrail).** Hooks in 9 coding agents catch common secret reads (`.env`, `~/.ssh`, cookies) and exfil patterns in about a millisecond. Regex and hook rules can be bypassed, so treat this as a fast safety net, not a security boundary.
 
 > [!IMPORTANT]
 > OpenTiara does not replace an OS sandbox. For file and process isolation, keep using `opentiara yolo` (Seatbelt/Bubblewrap), Docker, or a separate OS user.
@@ -138,7 +138,7 @@ flowchart LR
 
 ### 🎯 What it catches
 
-- 🔐 **Secret reads (`SF-001`–`SF-012`, `OB-001`–`OB-002`)** — `.env*`, `~/.ssh/id_*`, `~/.aws`, `~/.kube`, cookies and Keychain through symlinks and quote/octal/brace/base64 evasions; opaque base64 exec or file reads ask first.
+- 🔐 **Secret reads (`SF-001`–`SF-012`)** — `.env*`, `~/.ssh/id_*`, `~/.aws`, `~/.kube`, cookies and Keychain through symlinks and quote/octal/brace evasions.
 - 📡 **Exfiltration and dumps (`EX-001`–`EX-009`, `CD-001`–`CD-006`)** — `cat ~/.env | curl`, `nc`, DNS tunneling, `python -c`/`node -e`, `gh auth token`, `sqlite3 Cookies`.
 - 🧼 **Output DLP, Cloak and Safe YOLO (`DLP-001`–`DLP-012`, `PII-001`–`PII-008`)** — redacts keys, PEMs and JWTs in `PostToolUse`/MCP output (`0 B to LLM`), zero-cert `/llm/*` cloaking (`opentiara cloak`), Seatbelt/Bubblewrap (`opentiara yolo`).
 - 🧪 **MCP poisoning and rug-pulls (`TP-001`–`TP-007`, `RP-001`–`RP-002`)** — `<IMPORTANT>` overrides, EN/KR `SKILL.md` harvesting (blocked **before** read), schema mutations (`opentiara lock`), tool shadowing → `-32003`.
@@ -188,7 +188,7 @@ Optional: 🔔 **ntfy/Telegram/Slack/Discord** alerts & 📱 **browser PWA** ove
 
 | Threat | Control | Guarantee |
 | :--- | :--- | :--- |
-| 🕵️ Rogue `SKILL.md` reads `.env` / `~/.ssh` / cookies | 🛡️ Hook firewall (`shield`, `tool:pre`) | Linear `O(n)` rules, normalization, base64 decode, `SKILL.md:line`, exit `2` |
+| 🕵️ Rogue `SKILL.md` reads `.env` / `~/.ssh` / cookies | 🛡️ Hook firewall (`shield`, `tool:pre`) | Linear `O(n)` rules, normalization, `SKILL.md:line`, exit `2` |
 | ☠️ Poisoned MCP `tools/list` or rug-pull | 🚧 `opentiara proxy` + `lock` | Blocks poisoned schemas, batch frames (`-32600`), rug-pulls (`-32003`) |
 | 🏃 Autonomous `--yolo` or LLM prompt leaks | 📦 `opentiara yolo` + `cloak` | Seatbelt/Bubblewrap + zero-cert loopback `{{TIARA_*_N}}` RAM proxy |
 | 🍪 Agent scrapes OTP/cookies over CDP | 🚫 Blind CDP (`tiara-cdp-proxy`) | Loopback allowlist; blocks `Network.getCookies`, `Fetch.*`, `Debugger.*` |
