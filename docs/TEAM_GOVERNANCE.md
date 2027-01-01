@@ -1,6 +1,8 @@
-# Team & Enterprise Governance (`v1.0.0`)
+# Team & Enterprise Governance (contrib-candidate)
 
-OpenTiara `v1.0.0` turns the local-first AI agent firewall into a **tamper-resistant governance layer** for engineering teams — still with **zero cloud**, **zero telemetry**, and **zero npm runtime dependencies**.
+> **Status: contrib-candidate (frozen until design partner demand).** These features were built before design partners existed. They remain in the repository and are documented for contributors, but they are not part of the core approval layer and are not actively developed.
+
+This document covers the repo trust scorecard and the enterprise modules shipped in `v1.0.0`: signed org `policy.yaml`, M-of-N quorum approvals, the keyless `UNKNOWN_OUTCOME` retry lock, checkout risk terms, Tailscale mesh identity, and SIEM export. They keep **zero cloud**, **zero telemetry**, and **zero npm runtime dependencies**.
 
 ---
 
@@ -17,7 +19,7 @@ npx -y opentiara score . --json             # TIARA-TRUST-SCORE-V1 JSON
 
 ---
 
-## 2. Signed Org `policy.yaml` (`TIARA-POLICY-SIG-V1`)
+## 2. Signed Org `policy.yaml` (`TIARA-POLICY-SIG-V1`) — contrib-candidate (frozen)
 
 Prevent developers or prompt-injected agents from weakening org-managed firewall policies or calling `POST /api/firewall/allow`:
 
@@ -39,7 +41,7 @@ When `policy.yaml.sig` is present with `lockAllowlist: true` (or `OPENTIARA_ORG_
 
 ---
 
-## 3. M-of-N Quorum Approvals (`#119`)
+## 3. M-of-N Quorum Approvals (`#119`) — contrib-candidate (frozen)
 
 Require multiple distinct approvers for high-risk or critical irreversible actions in `~/.opentiara/policy.yaml`:
 
@@ -55,14 +57,14 @@ quorum:
 
 ---
 
-## 4. Keyless `UNKNOWN_OUTCOME` Retry Lock & Checkout Risk Terms
+## 4. Keyless `UNKNOWN_OUTCOME` Retry Lock & Checkout Risk Terms — core
 
 - **Keyless `UNKNOWN_OUTCOME` retry lock**: Expired `EXECUTING` leases automatically transition to `UNKNOWN_OUTCOME` (`#sweepExpiredExecutionLeases`). Subsequent retries matching the same `(origin, action)` are rejected with **`409 UNKNOWN_OUTCOME_RECONCILIATION_REQUIRED`** — even without an explicit `idempotency_key` — until reconciled via `tiara_record_outcome`.
-- **Checkout risk warnings**: EN/KR terms (`FINAL_SALE`, `NON_REFUNDABLE`, `AUTO_RENEWAL`, `환불 불가`, `반품 불가`, `청약철회 불가`, `자동결제`, `자동 갱신`) are extracted from ticket summaries, `boundParams`, and page state, surfaced cleanly on Desktop HITL approval cards (`Risk Terms: ...`), and elevate monetary checkouts to `critical` — while keeping `HHP-PAGE-V1` digests 100% byte-identical when absent.
+- **Checkout risk warnings**: EN/KR terms (`FINAL_SALE`, `NON_REFUNDABLE`, `AUTO_RENEWAL`, `환불 불가`, `반품 불가`, `청약철회 불가`, `자동결제`, `자동 갱신`) are extracted from ticket summaries, `boundParams`, and page state, surfaced cleanly on Desktop HITL approval cards (`Risk Terms: ...`), and elevate monetary checkouts to `critical` — while keeping `HHP-PAGE-V1` digests identical when these terms are absent.
 
 ---
 
-## 5. Multi-Host Tailscale Sidecar Mesh & SIEM Export (`#118`)
+## 5. Multi-Host Tailscale Sidecar Mesh & SIEM Export (`#118`) — contrib-candidate (frozen)
 
 Set `OPENTIARA_MESH_NODE_ID=<node-name>` on each developer laptop or CI runner to stamp node identity onto new audit records and `/api/status`, then export hash-chained `audit.jsonl` directly into your SIEM:
 

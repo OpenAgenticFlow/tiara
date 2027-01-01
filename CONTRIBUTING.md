@@ -1,8 +1,10 @@
 # Contributing to OpenTiara
 
-Thank you for helping build the open-source **Human Sidecar & MCP (`HHP v1.0`)** for Computer-Use and Coding Agents!
+Thank you for helping build OpenTiara — an open-source **Trusted Surface / approval layer for AI agents** (*Clear approvals for AI agents*), with `HHP-*` protocol headers/envelopes for human handoff across coding and browser agents.
 
-OpenTiara keeps its Node.js core **compact and zero-dependency (`dependencies: {}`)** and pairs it with a pure-Rust daemon (`tiara-rs`) featuring a `< 100 LOC` `tiara-guard` crate so anyone can audit the security boundary in minutes.
+OpenTiara keeps its Node.js core **compact and zero-dependency (`dependencies: {}`)** and includes a 5-crate Rust workspace (`tiara-rs`, optional today — not the default hook path) featuring a `< 100 LOC` `tiara-guard` invariant kernel. The local regex/hook layer is a fast tripwire, not a security boundary; the approval gate, state binding, and receipts are the core.
+
+Terminology: product **OpenTiara**, repo `OpenAgenticFlow/tiara`, npm/PyPI/CLI `opentiara`, Rust crates `tiara-*`, and `HHP-*` for protocol headers and envelopes.
 
 ---
 
@@ -11,10 +13,10 @@ OpenTiara keeps its Node.js core **compact and zero-dependency (`dependencies: {
 | Track | Folder | Shipped & Extension Examples | Typical PR Size |
 | :--- | :--- | :--- | :---: |
 | **Track A · Secret & OTP Providers** | `providers/` | Shipped: `otp-imessage-macos`, `vault-keychain-macos`, `vault-bitwarden-cli`, `vault-1password-cli`, `vault-secret-service-linux`, `vault-wincred-windows`, `vault-router`; Next: KeePassXC, `pass` (GPG) | 50–250 LOC |
-| **Track B · Mobile Alert Channels** | `channels/` | Shipped: `channels/ntfy-push/` (UTF-8 JSON + HMAC callbacks), `channels/telegram-hitl/` (chat-locked bot + 64B HMAC `callback_data`); Next: Discord, Slack, Pushover/Gotify | 60–250 LOC |
+| **Track B · Mobile Alert Channels (experimental)** | `channels/` | Experimental: `channels/ntfy-push/` (UTF-8 JSON + HMAC callbacks), `channels/telegram-hitl/` (chat-locked bot + 64B HMAC `callback_data`), plus Slack, Discord, web push. Frozen as contrib-candidate until there is demand. | 60–250 LOC |
 | **Track C · External Agent Integrations** | `integrations/` | Shipped: `Claude Code` MCP + `PreToolUse` hook, `browser-use` Python client, `Playwright MCP` guide; Next: live E2E example scripts | 40–120 LOC |
 | **Desktop UX** | `desktop/`, `channels/desktop-hitl/` | macOS Menu Bar shield, native macOS/Windows/Linux Approve-Block dialogs, Local Console (`src/web/index.html`) | Focused module |
-| **5-Crate Pure-Rust Core** | `tiara-rs/` | `tiara-guard` (`< 100 LOC`), `tiara-firewall` (`O(n)` + DLP + PII + 9-agent hook), `tiara-mcp-proxy` (TOFU lock + bounded 1 MiB proxy), `tiara-sandbox` (Seatbelt/Bubblewrap + `zeroize` CloakVault), `tiara-rs` CLI & Hub | Focused crate |
+| **5-Crate Rust Workspace (optional)** | `tiara-rs/` | `tiara-guard` (`< 100 LOC`), `tiara-firewall` (`O(n)` + DLP + PII + 9-agent hook), `tiara-mcp-proxy` (TOFU lock + bounded 1 MiB proxy), `tiara-sandbox` (Seatbelt/Bubblewrap + `zeroize` CloakVault), `tiara-rs` CLI & Hub | Focused crate |
 
 ---
 
@@ -41,9 +43,9 @@ OpenTiara keeps its Node.js core **compact and zero-dependency (`dependencies: {
 
 ```bash
 git clone https://github.com/OpenAgenticFlow/tiara.git
-cd opentiara
+cd tiara
 
-# Run all unit, provider, channel, MCP zero-leak, and acceptance tests
+# Run all unit, provider, channel, MCP canary-leak, and acceptance tests
 npm test
 
 # Validate workflows/*.yaml against SECURITY.md invariants
@@ -53,7 +55,7 @@ npm run validate
 npm run harness
 ```
 
-### 2. 5-Crate Pure-Rust Security Core (`tiara-rs/`)
+### 2. 5-Crate Rust Workspace (`tiara-rs/`, optional today)
 
 ```bash
 # Enforce < 100 LOC guard boundary
@@ -63,7 +65,7 @@ test "$(wc -l < tiara-rs/crates/tiara-guard/src/lib.rs)" -lt 100
 cargo clippy --workspace --all-targets --manifest-path tiara-rs/Cargo.toml -- -D warnings
 cargo test --workspace --manifest-path tiara-rs/Cargo.toml
 
-# Build optimized release binary & run Pure-Rust 5-suite Security Gauntlet
+# Build optimized release binary & run the Rust 5-suite Security Gauntlet
 cargo build --release --manifest-path tiara-rs/Cargo.toml
 ./tiara-rs/target/release/tiara-rs gauntlet --fuzz-iterations 2000
 ```
@@ -75,9 +77,9 @@ cargo build --release --manifest-path tiara-rs/Cargo.toml
 Before opening a pull request, confirm your changes preserve all invariants in [`SECURITY.md`](SECURITY.md) and pass CI (`.github/workflows/ci.yml`):
 
 - [ ] **Zero external runtime dependencies** added to root `package.json` (`"dependencies": {}`).
-- [ ] **Zero plaintext secret leakage:** OTPs, passwords, and raw messages never appear in MCP `stdout`, `stderr`, HTTP responses, SSE events, push payloads (`ntfy`/`Telegram`), timeline entries, or disk logs.
+- [ ] **Blind-path secret handling:** on documented blind paths, OTPs, passwords, and raw messages are not returned through MCP `stdout`, `stderr`, HTTP responses, SSE events, push payloads, timeline entries, or disk logs. Add canary tests for new paths.
 - [ ] **Zero public port exposure:** Control plane binds strictly to loopback (`127.0.0.1` / `localhost` / `::1`) or Tailscale CGNAT (`100.64.0.0/10`); Chrome CDP stays loopback-only.
-- [ ] **Non-overridable `PAUSED_FOR_HUMAN` & `< 100 LOC` `tiara-guard`:** No flag, prompt argument, or provider bypasses explicit human approval for irreversible actions, and `tiara-rs/crates/tiara-guard/src/lib.rs` remains strictly `< 100` lines.
+- [ ] **Non-overridable `PAUSED_FOR_HUMAN` & `< 100 LOC` `tiara-guard`:** No flag, prompt argument, or provider bypasses explicit human approval for irreversible actions routed through OpenTiara, and `tiara-rs/crates/tiara-guard/src/lib.rs` remains strictly `< 100` lines.
 - [ ] **Sanitized screen observations & linear-time regexes:** All third-party DOM/OCR/notification text is wrapped via `sanitizeScreenOutput()`, and regexes pass `assertLinearSafeRegex()`.
 - [ ] **Repository hygiene:** Zero committed secrets/tokens/keystores, zero `runtime.json` / `.env` / `local.properties` / APK artifacts, and zero hardcoded local machine paths in tracked files.
 
@@ -87,4 +89,4 @@ Before opening a pull request, confirm your changes preserve all invariants in [
 
 - Use Conventional Commits (`feat(mcp): ...`, `fix(android): ...`, `sec(vault): ...`, `docs(hhp): ...`).
 - All contributions are licensed under the **Apache License 2.0** ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)).
-- Report security vulnerabilities privately via [GitHub Security Advisories](https://github.com/OpenAgenticFlow/tiara/security/advisories/new) — never in public issues or PRs.
+- Report security vulnerabilities privately via [GitHub Security Advisories](https://github.com/OpenAgenticFlow/tiara/security/advisories/new) — not in public issues or PRs.

@@ -664,7 +664,7 @@ function platformLabel(platform) {
 }
 
 /**
- * First-class Cross-OS Desktop HITL & Little Snitch Interactive Prompt Channel.
+ * First-class Cross-OS Desktop HITL interactive approval prompt channel.
  *
  * - macOS: `osascript display dialog` with cached `opentiara.icns` (never `display notification`)
  * - Windows: static PowerShell WinForms dialog with base64 JSON env payload

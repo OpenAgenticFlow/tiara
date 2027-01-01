@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.OpenAgenticFlow/tiara",
-  "title": "OpenTiara — Agent Firewall & Human Sidecar (MCP)",
-  "description": "Little Snitch for Claude Code, OpenClaw & MCP: <0.1ms leak firewall, SKILL.md trace & 0 B Vault.",
+  "title": "OpenTiara — Approval Layer for AI Agents (MCP)",
+  "description": "Clear approvals for AI agents: outcome-first approval, state-bound re-checks (409 DOM_STATE_DRIFT), signed receipts, blind auth handoff, and an MCP action proxy.",
   "version": "1.0.5",
   "repository": {
     "url": "https://github.com/OpenAgenticFlow/tiara",

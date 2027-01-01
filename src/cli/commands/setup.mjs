@@ -78,7 +78,7 @@ export async function cmdSetup(opts) {
   };
 
   log(`\n🛡  OpenTiara — Zero-Touch Desktop Setup${dryRun ? " (dry-run)" : ""}`);
-  log("   Little Snitch for AI Agents · <0.1ms Firewall · Native Desktop Approvals · 1-Click Console\n");
+  log("   Clear approvals for AI agents · State-bound Approval · Signed Receipts · Fast Local Tripwire\n");
 
   let selectedTunnel = opts.tunnel ? String(opts.tunnel) : null;
   let runDemo = Boolean(opts.demo);

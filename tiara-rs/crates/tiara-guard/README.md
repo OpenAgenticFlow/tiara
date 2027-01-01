@@ -2,7 +2,7 @@
 
 Zero-dependency, auditable **< 100 LOC** Rust security guard crate from [OpenTiara](https://github.com/OpenAgenticFlow/tiara).
 
-## Guarantees
+## Invariants
 - **Hardcoded `PAUSED_FOR_HUMAN`** policy enforcement (`validate_hitl_enforced`, `requires_human_approval`) with Unicode NFKC/homoglyph, zero-width, and Trojan-Source bidi stripping.
 - **Strict Network & CDP Boundaries** (`assert_safe_bind_host`, `assert_loopback_cdp_url`) rejecting public bind interfaces and non-loopback Chrome DevTools endpoints.
 - **Prompt-Injection Neutralization** (`sanitize_screen_output`) wrapping untrusted DOM/screen text safely inside `<untrusted_screen_output>` tags.
@@ -11,7 +11,7 @@ Zero-dependency, auditable **< 100 LOC** Rust security guard crate from [OpenTia
 
 ```toml
 [dependencies]
-tiara-guard = "0.4"
+tiara-guard = "1"
 ```
 
 ```rust

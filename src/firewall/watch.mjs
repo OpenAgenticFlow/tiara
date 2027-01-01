@@ -1,8 +1,8 @@
 import { ansiPalette } from "../core/ansi.mjs";
 
 /**
- * Live Little Snitch style terminal monitor (`opentiara watch`) streaming
- * real-time firewall blocks & escalations from the local OpenTiara Hub SSE feed.
+ * Live terminal monitor (`opentiara watch`) streaming real-time tripwire
+ * blocks and escalations from the local OpenTiara Hub SSE feed.
  */
 
 export function formatWatchLine(event, { color = true } = {}) {
@@ -25,7 +25,7 @@ export function formatWatchLine(event, { color = true } = {}) {
   const latency =
     typeof event?.latencyMs === "number"
       ? `${event.latencyMs.toFixed(2)}ms`.padStart(7)
-      : " <0.1ms";
+      : "    n/a";
   const agent = String(event?.agent || "agent").slice(0, 14).padEnd(12);
   const source = String(event?.attribution?.label || event?.toolName || "unknown").slice(0, 38);
   const target = String(event?.targetSummary || event?.reason || "").slice(0, 72);

@@ -146,7 +146,7 @@ async function main() {
   const toolName = String(event?.tool_name || event?.toolName || "");
 
   // Hard firewall block (secret theft / exfiltration / credential dump / tool poisoning):
-  // Cut immediately in <1ms even if OpenTiara Hub is offline.
+  // Rule-engine check runs in-process (microseconds) even if the OpenTiara Hub is offline.
   if (check.decision === "block") {
     console.error(formatFirewallAlertBanner(check.firewallResult, { color: Boolean(process.stderr.isTTY) }));
     const reportedToHub = await reportFirewallEventToHub({

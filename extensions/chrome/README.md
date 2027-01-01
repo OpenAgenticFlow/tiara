@@ -2,11 +2,11 @@
 
 Zero-CDP-flag Blind OTP & Blind Fill companion for Chrome. Instead of relaunching Chrome with `--remote-debugging-port=9222`, this Manifest V3 extension receives scoped injection requests over Chrome Native Messaging (`dev.opentiara.host`) and enforces an exact `new URL(tab.url).origin === expectedOrigin` check before touching the DOM.
 
-## Security Guarantees
+## Security Properties
 
 - **Minimal permissions**: `activeTab`, `nativeMessaging`, `scripting` only (no `<all_urls>` host permission).
 - **Strict origin pinning**: Refuses injection with `DOM_ORIGIN_MISMATCH` if the active tab origin does not exactly match the approved ticket origin.
-- **Zero plaintext logging**: Secrets are cleared in `finally` and never printed to the service worker console or returned in responses.
+- **No plaintext logging**: Secrets are cleared in `finally` and are not printed to the service worker console or returned in responses.
 
 ## 1-Click Setup (No `git clone` Required)
 

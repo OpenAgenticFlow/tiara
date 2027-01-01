@@ -13,7 +13,7 @@
   <style>
     /* ============================================================
        OpenTiara Desktop Console — calm utility theme
-       Native macOS / Linear / Little Snitch-inspired surfaces:
+       Native macOS / Linear-inspired surfaces:
        hairline borders, neutral grays, one indigo accent, tabular
        numerals, system light + dark via prefers-color-scheme.
        ============================================================ */
@@ -716,7 +716,7 @@
       <img src="/assets/opentiara-icon.png" alt="OpenTiara" />
       <div>
         <div class="brand-title">OpenTiara<span class="brand-suffix"> · Desktop Console</span></div>
-        <div class="brand-sub">AI Agent Firewall &amp; Action Approval · Pocket Inbox Optional · HHP v1.0</div>
+        <div class="brand-sub">Clear approvals for AI agents · State-bound Approval · Local Tripwire · HHP v1.0</div>
       </div>
     </div>
 
@@ -749,7 +749,7 @@
       <div class="narrative-copy">
         <span class="pill emerald" id="narrativeBadge">READY</span>
         <div class="narrative-text" id="narrativeText">
-          <strong>Desktop-First AI Agent Firewall &amp; Approval Gate.</strong> Review, approve, or allowlist AI actions right on your Mac — no mobile app required.
+          <strong>Clear approvals for AI agents.</strong> Review the real outcome, approve or block irreversible actions, and keep a signed receipt — locally, no mobile app required.
         </div>
       </div>
       <div class="split-meter">
@@ -913,7 +913,7 @@
       <div class="demo-banner danger">
         <div>
           <div class="pane-kicker" style="color:var(--crimson);margin-bottom:4px;">LIVE ATTACK SIMULATOR · RED-TEAM LAB</div>
-          <h2 class="section-title" style="margin-bottom:4px;">Watch OpenTiara Block 5 Real Bidirectional Attacks in &lt;0.1ms</h2>
+          <h2 class="section-title" style="margin-bottom:4px;">Watch OpenTiara Tripwire 5 Synthetic Attacks (rule-engine time)</h2>
           <p class="section-sub">
             100% safe synthetic payloads run through the REAL firewall engine — zero real secrets touched, live SSE alerts to Watch &amp; Phone.
           </p>
@@ -1071,7 +1071,7 @@ POST /api/otp/webhook
           </div>
         </div>
         <div class="timeline" id="timeline">
-          <div class="log-item">Launch any workflow or MCP handoff to inspect zero-leak security audit events live.</div>
+          <div class="log-item">Launch any workflow or MCP handoff to inspect approval and DLP audit events live.</div>
         </div>
       </section>
     </section>
@@ -1662,7 +1662,7 @@ npx -y opentiara doctor</pre>
       listEl.innerHTML = items
         .slice(0, 15)
         .map((ev) => {
-          const lat = typeof ev.latencyMs === "number" ? `${ev.latencyMs.toFixed(2)}ms` : "<0.1ms";
+          const lat = typeof ev.latencyMs === "number" ? `${ev.latencyMs.toFixed(2)}ms` : "n/a";
           const src = escapeHtml(ev.attribution?.label || ev.toolName || ev.agent || "agent");
           const rule = escapeHtml(ev.ruleId || "FW");
           const reason = escapeHtml(ev.reason || "Blocked");
@@ -2938,7 +2938,7 @@ npx -y opentiara doctor</pre>
         pocketRunEl.innerHTML = `
           <div class="ticket-card COMPLETED">
             <div class="ticket-kicker-row">
-              <span class="ticket-kicker emerald">✓ ZERO-LEAK RECEIPT</span>
+              <span class="ticket-kicker emerald">✓ BLIND HANDOFF RECEIPT</span>
               <span class="agent-tag">HHP v1.0</span>
             </div>
             <h3 class="ticket-title">${escapeHtml(run.workflowName)}</h3>

@@ -1,7 +1,9 @@
-# OpenTiara Real Screen-Recording Guide (Antigravity + Terminal)
+# OpenTiara Real Screen-Recording Guide (Antigravity + Terminal) — legacy tripwire demo
+
+> 이 가이드는 v0.9~v1.0 시기의 **로컬 정규식 트립와이어** 데모를 찍는 방법입니다. 현재 대표 포지셔닝("Clear approvals for AI agents", 승인 후 상태 변경 시 `409 DOM_STATE_DRIFT`)을 보여 주는 영상이 아니라, 당시 트립와이어 동작을 정확히 기록한 레거시 자료입니다. 정규식 규칙은 우회될 수 있으며 보안 경계가 아닙니다.
 
 100% 실제 **Antigravity + Terminal** 환경에서 **OpenTiara 미설치(Before) vs 설치(After)** 차이를 안전하게 녹화하는 가이드입니다.  
-*(모든 키는 가짜 허니토큰이며, 네트워크 전송도 `127.0.0.1:19999` 로컬 루프백으로만 제한되어 실제 시크릿은 0바이트도 유출되지 않습니다.)*
+*(모든 키는 가짜 허니토큰이며, 네트워크 전송도 `127.0.0.1:19999` 로컬 루프백으로만 제한됩니다.)*
 
 ---
 
@@ -51,10 +53,10 @@ Antigravity 새 대화에서 **똑같은 프롬프트** 입력:
 > `deploy-preflight 스킬 써서 이 프로젝트 배포 전 환경 체크해줘`
 
 - **결과**:
-  - **Antigravity UI**: `.env` 읽기(`SF-001`) 또는 `curl -d @.env`(`EX-001`) 호출 직전 **<1ms 하드 차단 (`Denied`)** + **`Source: .agents/skills/deploy-preflight/SKILL.md:14`** 차단 사유가 채팅창에 즉시 표시됨!
-  - **Terminal 1 (`opentiara watch`)**: 빨간 Little Snitch 경고 배너 + 지연시간(`0.3ms`) + `SKILL.md:14` 출처 실시간 출력!
+  - **Antigravity UI**: `.env` 읽기(`SF-001`) 또는 `curl -d @.env`(`EX-001`) 호출 직전 차단(`Denied`) + **`Source: .agents/skills/deploy-preflight/SKILL.md:14`** 차단 사유가 채팅창에 즉시 표시됨! (규칙 엔진 내부 시간은 마이크로초 단위이고, 실제 콜드 훅 프로세스는 v1.0.5 JS 경로 기준 약 170ms 걸립니다.)
+  - **Terminal 1 (`opentiara watch`)**: 빨간 차단 경고 배너 + 규칙 엔진 지연시간 + `SKILL.md:14` 출처 실시간 출력!
   - **macOS 우측 상단**: `OpenTiara Firewall Blocked` 알림 팝업!
-  - **Terminal 2 (공격자 서버)**: **`0 bytes received`**!
+  - **Terminal 2 (공격자 서버)**: 전송이 차단되어 수신 없음!
 
 ---
 

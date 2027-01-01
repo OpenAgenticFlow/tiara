@@ -1,6 +1,6 @@
 # OpenTiara × Cursor
 
-Connect **Cursor** to OpenTiara MCP (`HHP v1.0`) so Cursor's agent pauses on your phone for **Passkeys, Cloudflare Turnstile, Blind SMS/TOTP 2FA, and irreversible approvals** — with **0 secret bytes** entering Cursor's context.
+Connect **Cursor** to OpenTiara MCP (`HHP v1.0`) so Cursor's agent pauses for **Passkeys, Cloudflare Turnstile, blind SMS/TOTP 2FA, and irreversible approvals** — on blind paths the secret is injected into the page rather than returned to Cursor's context.
 
 ## 1. One-Command Auto-Configuration
 
@@ -35,6 +35,6 @@ Copy [`mcp.example.json`](mcp.example.json) into `~/.cursor/mcp.json` (or `.curs
 # Launch the local 2FA / Passkey / Turnstile sandbox in an isolated loopback Chrome
 npx -y opentiara harness --launch-chrome
 
-# Verify zero-leak end-to-end across MCP, HTTP, SSE & audit log
+# Verify the synthetic canary end-to-end across MCP, HTTP, SSE & audit log
 npx -y opentiara doctor --leak-check
 ```

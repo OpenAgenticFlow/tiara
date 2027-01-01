@@ -3,7 +3,8 @@
  *
  * Hooks OpenClaw's `tool:pre` lifecycle event to catch indirect prompt injection,
  * rogue SKILL.md secret theft (.env, ~/.ssh, AWS keys, Chrome cookies, Keychain),
- * and outbound exfiltration in <0.1ms before any secret leaves your machine.
+ * and outbound exfiltration patterns before a secret leaves your machine. Regex rules
+ * are a fast tripwire, not a security boundary.
  *
  * Usage in OpenClaw plugin registration:
  *   import { register } from "opentiara/integrations/openclaw/opentiara-firewall-plugin.mjs";

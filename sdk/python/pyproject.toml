@@ -5,12 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "opentiara"
 version = "1.0.5"
-description = "Zero-dependency Python SDK for OpenTiara Human Sidecar (HHP v1.0 / MCP) — Blind SMS OTP, Blind TOTP, 5s Live Touch Takeover, and Sidecar-Bound PAUSED_FOR_HUMAN approvals."
+description = "Zero-dependency Python SDK for OpenTiara (HHP v1.0 / MCP): outcome-first approvals bound to state, blind OTP/TOTP handoff, and live takeover for AI agents."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10"
 dependencies = []
-keywords = ["opentiara", "mcp", "ai-agents", "hitl", "human-in-the-loop", "blind-otp", "totp", "browser-use", "security"]
+keywords = ["opentiara", "mcp", "ai-agents", "approval", "hitl", "human-in-the-loop", "approval-binding", "blind-otp", "totp", "browser-use", "security"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",

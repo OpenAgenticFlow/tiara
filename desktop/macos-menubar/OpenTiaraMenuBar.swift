@@ -2,7 +2,7 @@ import Cocoa
 import Foundation
 
 // OpenTiara Native macOS Menu Bar Agent (zero external dependencies)
-// Pure AppKit NSStatusBar companion for Desktop-First Little Snitch.
+// AppKit NSStatusBar companion for the OpenTiara desktop approval surface.
 
 private let appBundleID = "dev.opentiara.menubar"
 private let appVersion = "OpenTiaraMenuBar 1.0"

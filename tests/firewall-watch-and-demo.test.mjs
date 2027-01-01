@@ -140,7 +140,7 @@ test("Hub /api/firewall/events: records redacted events, broadcasts SSE event: f
   }
 });
 
-test("formatWatchLine: renders compact Little Snitch monitor line", () => {
+test("formatWatchLine: renders compact tripwire monitor line", () => {
   const line = formatWatchLine(
     {
       ts: "2026-12-23T06:00:00.000Z",

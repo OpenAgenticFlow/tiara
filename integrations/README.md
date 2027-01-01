@@ -1,6 +1,6 @@
 # OpenTiara Agent Integrations (`HHP v1.0`)
 
-OpenTiara plugs into Computer-Use, Browser, and Coding Agents via **MCP `stdio`**, **Authenticated Streamable HTTP (`/mcp`)**, or **HHP v1.0 HTTP (`POST /api/handoffs`)** (see [`spec/HHP-1.0.md`](../spec/HHP-1.0.md)).
+OpenTiara plugs into Computer-Use, Browser, and Coding Agents via **MCP `stdio`**, **Authenticated Streamable HTTP (`/mcp`)**, or **HHP v1.0 HTTP (`POST /api/handoffs`)** (see [`spec/HHP-1.0.md`](../spec/HHP-1.0.md)). Hook support, events, and gaps across the 9 coding agents are in [`docs/compatibility.md`](../docs/compatibility.md).
 
 ---
 
