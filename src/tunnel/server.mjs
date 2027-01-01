@@ -8,6 +8,7 @@ import { AUDIT_ANCHOR_PROTOCOL, AuditAnchorManager } from "../core/audit-anchor.
 import { HandoffQueue } from "../core/handoff-queue.mjs";
 import {
   DEFAULT_POLICY_PATH,
+  isCoreBuiltinTool,
   parsePolicyFile,
   sanitizeCdpTabForLlm,
   updatePolicyFirewall,
@@ -944,6 +945,12 @@ export function createTiaraServer({
             const v = String(body.value).trim();
             if (!["path", "domain", "tool"].includes(k)) {
               return sendJson(res, 400, { error: `Invalid allowlist kind "${k}". Use path, domain, or tool.` });
+            }
+            if (k === "tool" && !body.remove && isCoreBuiltinTool(v)) {
+              return sendJson(res, 400, {
+                error: `Core built-in tool "${v}" cannot be allowlisted because it disables firewall inspection for every call. Allowlist a specific path, domain, or individual MCP tool instead.`,
+                code: "CORE_TOOL_NOT_ALLOWLISTABLE",
+              });
             }
             if (body.remove) {
               if (k === "path") patch.removePath = v;
