@@ -1542,19 +1542,92 @@ npx -y opentiara doctor</pre>
       }
     }
 
-    function inferAllowCandidate(ev) {
-      if (ev?.attribution?.sourceType === "mcp" && ev?.attribution?.tool) {
-        return { kind: "tool", value: ev.toolName || ev.attribution.tool };
+    const CORE_BUILTIN_TOOL_NAMES = new Set([
+      "bash", "before_read_file", "before_shell_execution", "delete", "delete_file",
+      "edit", "edit_file", "editfiles", "exec", "execute_command", "glob", "grep",
+      "multiedit", "multi_replace_file_content", "notebookedit", "pre_read_code",
+      "pre_run_command", "pre_write_code", "read", "read_code", "read_file", "replace",
+      "replace_file_content", "run_command", "run_shell_command", "sh", "shell",
+      "strreplace", "terminal", "view", "view_file", "write", "write_code",
+      "write_file", "zsh",
+    ]);
+    const SHELL_COMMAND_WORDS = new Set([
+      "cat", "head", "tail", "less", "more", "grep", "egrep", "fgrep", "rg", "awk",
+      "sed", "bat", "nl", "cp", "mv", "rm", "ls", "stat", "file", "strings", "base64",
+      "xxd", "hexdump", "od", "source", "bash", "sh", "zsh", "python", "python3",
+      "node", "ruby", "perl", "sudo",
+    ]);
+
+    function isCoreBuiltinToolName(name) {
+      return CORE_BUILTIN_TOOL_NAMES.has(String(name || "").trim().toLowerCase());
+    }
+
+    function extractPathCandidateFromTarget(target) {
+      const tokens = String(target || "")
+        .split(/\s+->\s+|\s+/)
+        .map((t) => t.trim().replace(/^['"(]+|['"),;]+$/g, "").replace(/:[0-9]+$/, ""))
+        .filter(Boolean);
+      for (const tok of tokens) {
+        if (tok.startsWith("-")) continue;
+        if (/^[0-9]+$/.test(tok)) continue;
+        if (tok === "/" || tok === "~" || tok === "~/") continue;
+        if (SHELL_COMMAND_WORDS.has(tok.toLowerCase())) continue;
+        if (
+          tok.startsWith("/") ||
+          tok.startsWith("~/") ||
+          tok.startsWith("./") ||
+          tok.startsWith("../") ||
+          tok.startsWith(".") ||
+          tok.includes("/") ||
+          tok.includes("\\") ||
+          /\.[A-Za-z0-9]{1,8}$/.test(tok)
+        ) {
+          return tok;
+        }
       }
-      const target = String(ev?.targetSummary || "");
+      return null;
+    }
+
+    function inferAllowCandidate(ev) {
+      const category = String(ev?.category || "").toLowerCase();
+      const target = String(ev?.targetSummary || "").trim();
+      const toolName = String(ev?.toolName || ev?.attribution?.tool || "").trim();
+
+      // Individual MCP tools are valid allowlist scope; core built-in tools never are.
+      if (
+        ev?.attribution?.sourceType === "mcp" &&
+        ev?.attribution?.tool &&
+        !isCoreBuiltinToolName(toolName)
+      ) {
+        return { kind: "tool", value: toolName };
+      }
+      if (category === "secret_file" && target) {
+        const pathToken = extractPathCandidateFromTarget(target);
+        if (pathToken) return { kind: "path", value: pathToken };
+      }
+      if (
+        (category === "tool_poisoning" || category === "adaptive_quarantine") &&
+        ev?.attribution?.file
+      ) {
+        const file = String(ev.attribution.file).replace(/:[0-9]+$/, "").trim();
+        if (file) return { kind: "path", value: file };
+      }
       const urlMatch = target.match(/https?:\/\/([^/\s'"]+)/i);
       if (urlMatch) {
         return { kind: "domain", value: urlMatch[1].toLowerCase() };
       }
       if (ev?.attribution?.file) {
-        return { kind: "path", value: ev.attribution.file };
+        const file = String(ev.attribution.file).replace(/:[0-9]+$/, "").trim();
+        if (file) return { kind: "path", value: file };
       }
-      return { kind: "tool", value: ev?.toolName || ev?.agent || "custom" };
+      if (toolName && !isCoreBuiltinToolName(toolName)) {
+        return { kind: "tool", value: toolName };
+      }
+      const fallbackPath = extractPathCandidateFromTarget(target);
+      if (fallbackPath) {
+        return { kind: "path", value: fallbackPath.slice(0, 120) };
+      }
+      return null;
     }
 
     async function firewallAllowRule(kind, value, btnEl) {
@@ -1595,6 +1668,9 @@ npx -y opentiara doctor</pre>
           const reason = escapeHtml(ev.reason || "Blocked");
           const cand = inferAllowCandidate(ev);
           const safeId = escapeHtml(ev.id || "");
+          const allowBtn = cand
+            ? `<button class="btn btn-sm btn-ghost fw-allow-btn" type="button" data-allow-kind="${escapeHtml(cand.kind)}" data-allow-val="${escapeHtml(cand.value)}">Always Allow ${escapeHtml(cand.kind)}</button>`
+            : "";
           return `<div class="log-item fw-item" data-fw-id="${safeId}">
             <div class="fw-head">
               <span class="fw-rule">${rule}</span>
@@ -1604,7 +1680,7 @@ npx -y opentiara doctor</pre>
             <div class="fw-reason">${reason}</div>
             <div class="fw-actions">
               <button class="btn btn-sm btn-ghost fw-keep-btn" type="button">Keep Blocked</button>
-              <button class="btn btn-sm btn-ghost fw-allow-btn" type="button" data-allow-kind="${escapeHtml(cand.kind)}" data-allow-val="${escapeHtml(cand.value)}">Always Allow ${escapeHtml(cand.kind)}</button>
+              ${allowBtn}
             </div>
           </div>`;
         })

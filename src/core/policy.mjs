@@ -8,6 +8,55 @@ import { isOrgPolicyLocked } from "./policy-signing.mjs";
 
 export const DEFAULT_POLICY_PATH = path.join(DEFAULT_STATE_DIR, "policy.yaml");
 
+/**
+ * Core built-in shell/file tools (mirrors `FILE_TOOLS` ∪ `SHELL_TOOLS` in
+ * `src/firewall/index.mjs`). Allowlisting one of these in `firewall.allowlist_tools`
+ * bypasses Checks 1–5 of the firewall engine, so the policy API refuses to add them.
+ */
+export const CORE_BUILTIN_TOOL_NAMES = Object.freeze([
+  "bash",
+  "before_read_file",
+  "before_shell_execution",
+  "delete",
+  "delete_file",
+  "edit",
+  "edit_file",
+  "editfiles",
+  "exec",
+  "execute_command",
+  "glob",
+  "grep",
+  "multiedit",
+  "multi_replace_file_content",
+  "notebookedit",
+  "pre_read_code",
+  "pre_run_command",
+  "pre_write_code",
+  "read",
+  "read_code",
+  "read_file",
+  "replace",
+  "replace_file_content",
+  "run_command",
+  "run_shell_command",
+  "sh",
+  "shell",
+  "strreplace",
+  "terminal",
+  "view",
+  "view_file",
+  "write",
+  "write_code",
+  "write_file",
+  "zsh",
+]);
+
+const CORE_BUILTIN_TOOL_SET = new Set(CORE_BUILTIN_TOOL_NAMES);
+
+export function isCoreBuiltinTool(toolName) {
+  return CORE_BUILTIN_TOOL_SET.has(String(toolName || "").trim().toLowerCase());
+}
+
 const RISK_RANK = {
   medium: 1,
   high: 2,
@@ -763,6 +812,13 @@ export function updatePolicyFirewall({
       );
     }
   }
+  if (addTool && isCoreBuiltinTool(addTool)) {
+    throw new SecurityInvariantError(
+      `Core built-in tool "${String(addTool).trim()}" cannot be added to firewall.allowlist_tools because doing so disables secret, exfiltration, poisoning, and destructive-CLI inspection for every call. Allowlist a specific path, domain, or individual MCP tool instead.`,
+      { code: "CORE_TOOL_NOT_ALLOWLISTABLE", statusCode: 400, details: { tool: String(addTool).trim() } },
+    );
+  }
+
   let isJson = false;
   let existingRaw = "";
   let basePolicy = parsePolicyObject({});
