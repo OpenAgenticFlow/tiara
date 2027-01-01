@@ -1,5 +1,5 @@
 import { SecurityInvariantError, sanitizeScreenOutput } from "../guard/index.mjs";
-import { normalizePageStateSnapshot } from "../core/binding.mjs";
+import { EXTRACTABLE_RISK_WARNING_PATTERNS, normalizePageStateSnapshot } from "../core/binding.mjs";
 import {
   assertLoopbackCdpUrl,
   parseDevToolsActivePortFile,
@@ -860,8 +860,12 @@ export class ChromeCdpNode {
    */
   async capturePageState(wsUrl, expectedOrigin = null) {
     const payloadJson = JSON.stringify({ expectedOrigin: expectedOrigin || null });
+    const riskPatternsJson = JSON.stringify(
+      EXTRACTABLE_RISK_WARNING_PATTERNS.map((item) => ({ code: item.code, source: item.source })),
+    );
     const expression = `(() => {
       const { expectedOrigin } = ${payloadJson};
+      const riskPatterns = ${riskPatternsJson}.map((p) => ({ code: p.code, regex: new RegExp(p.source, "i") }));
       if (expectedOrigin && location.origin !== expectedOrigin) {
         return { captured: false, originMismatch: true, snapshot: null };
       }
@@ -878,6 +882,16 @@ export class ChromeCdpNode {
         if (/(?:password|otp|secret|token|masked)/i.test(cls)) return true;
         return false;
       };
+      const hasSecretAncestor = (el) => {
+        let cur = el;
+        let depth = 0;
+        while (cur && cur.nodeType === 1 && depth < 12) {
+          if (isMaskedOrSecret(cur)) return true;
+          cur = cur.parentElement;
+          depth += 1;
+        }
+        return false;
+      };
       const isVisible = (el) => {
         if (!el || el.nodeType !== 1) return false;
         if (el.hidden) return false;
@@ -890,25 +904,37 @@ export class ChromeCdpNode {
       const headingEl = Array.from(document.querySelectorAll("h1, h2")).find((el) => isVisible(el) && !isMaskedOrSecret(el));
       const amountRx = /(?:[$€£¥₩]\\s?\\d[\\d,.]*|\\b\\d[\\d,.]*\\s?(?:USD|EUR|GBP|KRW|JPY)\\b)/g;
       const amountSet = new Set();
+      const riskSet = new Set();
+      const RISK_TEXT_LIMIT = 12000;
+      let riskText = "";
       if (document.body) {
         const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
         let visited = 0;
         let node;
-        while ((node = walker.nextNode()) && visited < 1500 && amountSet.size < 8) {
+        while ((node = walker.nextNode()) && visited < 1500) {
           visited += 1;
           const parent = node.parentElement;
-          if (!parent || isMaskedOrSecret(parent) || !isVisible(parent)) continue;
+          if (!parent || !isVisible(parent) || hasSecretAncestor(parent)) continue;
           const pTag = (parent.tagName || "").toLowerCase();
           if (pTag === "script" || pTag === "style" || pTag === "noscript") continue;
           const text = String(node.nodeValue || "");
-          const matches = text.match(amountRx);
-          if (matches) {
-            for (const m of matches) {
-              const cleaned = m.replace(/\\s+/g, " ").trim().slice(0, 48);
-              if (cleaned) amountSet.add(cleaned);
-              if (amountSet.size >= 8) break;
+          if (!text) continue;
+          if (riskText.length < RISK_TEXT_LIMIT) {
+            riskText += " " + text.slice(0, RISK_TEXT_LIMIT - riskText.length);
+          }
+          if (amountSet.size < 8) {
+            const matches = text.match(amountRx);
+            if (matches) {
+              for (const m of matches) {
+                const cleaned = m.replace(/\\s+/g, " ").trim().slice(0, 48);
+                if (cleaned) amountSet.add(cleaned);
+                if (amountSet.size >= 8) break;
+              }
             }
           }
+        }
+        for (const item of riskPatterns) {
+          if (item.regex.test(riskText)) riskSet.add(item.code);
         }
       }
       const btnSet = new Set();
@@ -939,18 +965,20 @@ export class ChromeCdpNode {
           }
         } catch {}
       }
+      const snapshot = {
+        origin: location.origin || "",
+        pathname: location.pathname || "/",
+        title: document.title || "",
+        heading: headingEl ? String(headingEl.innerText || headingEl.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 160) : "",
+        visibleAmounts: Array.from(amountSet),
+        primaryButtons: Array.from(btnSet),
+        formActions: Array.from(formSet),
+      };
+      if (riskSet.size > 0) snapshot.riskWarnings = Array.from(riskSet).sort();
       return {
         captured: true,
         originMismatch: false,
-        snapshot: {
-          origin: location.origin || "",
-          pathname: location.pathname || "/",
-          title: document.title || "",
-          heading: headingEl ? String(headingEl.innerText || headingEl.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 160) : "",
-          visibleAmounts: Array.from(amountSet),
-          primaryButtons: Array.from(btnSet),
-          formActions: Array.from(formSet),
-        },
+        snapshot,
       };
     })()`;
 

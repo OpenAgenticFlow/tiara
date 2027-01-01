@@ -327,6 +327,16 @@ async function handleHostMessage(msg) {
             if (/(?:password|otp|secret|token|masked)/i.test(cls)) return true;
             return false;
           };
+          const hasSecretAncestor = (el) => {
+            let cur = el;
+            let depth = 0;
+            while (cur && cur.nodeType === 1 && depth < 12) {
+              if (isMaskedOrSecret(cur)) return true;
+              cur = cur.parentElement;
+              depth += 1;
+            }
+            return false;
+          };
           const isVisible = (el) => {
             if (!el || el.nodeType !== 1 || el.hidden) return false;
             try {
@@ -337,25 +347,48 @@ async function handleHostMessage(msg) {
           };
           const headingEl = Array.from(document.querySelectorAll("h1, h2")).find((el) => isVisible(el) && !isMaskedOrSecret(el));
           const amountRx = /(?:[$€£¥₩]\s?\d[\d,.]*|\b\d[\d,.]*\s?(?:USD|EUR|GBP|KRW|JPY)\b)/g;
+          // Keep in lockstep with EXTRACTABLE_RISK_WARNING_PATTERNS in src/core/binding.mjs
+          // (duplicated here because the MV3 content-script function cannot import Node modules).
+          const riskPatterns = [
+            { code: "FINAL_SALE", regex: /(?:\bfinal[ \t]+sale\b|\ball[ \t]+sales[ \t]+final\b)/i },
+            { code: "NON_REFUNDABLE", regex: /(?:\bnon[- ]?refundable\b|\bno[ \t]+refunds?\b|\bno[ \t]+returns?\b|환불[ \t]*불가|반품[ \t]*불가|청약철회[ \t]*불가)/i },
+            { code: "AUTO_RENEWAL", regex: /(?:\bauto[- ]?renew(?:s|al|ing)?\b|\bautomatically[ \t]+renews?\b|\brecurring[ \t]+(?:charge|billing|payment)s?\b|자동[ \t]*결제|자동[ \t]*갱신)/i },
+            { code: "RETURN_WINDOW", regex: /(?:\b\d{1,3}[ \t-]?days?[ \t]+(?:return|returns|refund|exchange|money[- ]back)\b|\breturns?[ \t]+(?:window|period)\b|\breturns?[ \t]+(?:accepted[ \t]+)?(?:within|for)[ \t]+\d{1,3}[ \t]+days?\b|\d{1,3}[ \t]*일[ \t]*(?:이내)?[ \t]*(?:반품|교환|환불)|(?:반품|교환|환불)[ \t]*(?:기한|가능[ \t]*기간))/i },
+            { code: "EXCHANGE_ONLY", regex: /(?:\bexchanges?[ \t]+only\b|\bonly[ \t]+exchanges?\b|교환[ \t]*만[ \t]*(?:가능|됩니다)?|교환[ \t]*전용)/i },
+            { code: "STORE_CREDIT", regex: /(?:\bstore[ \t-]?credit\b|\bmerchandise[ \t]+credit\b|스토어[ \t]*크레딧|상품권[ \t]*(?:으로)?[ \t]*만[ \t]*(?:환불|지급)|적립금[ \t]*(?:으로)?[ \t]*만[ \t]*(?:환불|지급))/i },
+          ];
           const amountSet = new Set();
+          const riskSet = new Set();
+          const RISK_TEXT_LIMIT = 12000;
+          let riskText = "";
           if (document.body) {
             const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
             let visited = 0;
             let node;
-            while ((node = walker.nextNode()) && visited < 1500 && amountSet.size < 8) {
+            while ((node = walker.nextNode()) && visited < 1500) {
               visited += 1;
               const parent = node.parentElement;
-              if (!parent || isMaskedOrSecret(parent) || !isVisible(parent)) continue;
+              if (!parent || !isVisible(parent) || hasSecretAncestor(parent)) continue;
               const pTag = (parent.tagName || "").toLowerCase();
               if (pTag === "script" || pTag === "style" || pTag === "noscript") continue;
-              const matches = String(node.nodeValue || "").match(amountRx);
-              if (matches) {
-                for (const m of matches) {
-                  const cleaned = m.replace(/\s+/g, " ").trim().slice(0, 48);
-                  if (cleaned) amountSet.add(cleaned);
-                  if (amountSet.size >= 8) break;
+              const text = String(node.nodeValue || "");
+              if (!text) continue;
+              if (riskText.length < RISK_TEXT_LIMIT) {
+                riskText += " " + text.slice(0, RISK_TEXT_LIMIT - riskText.length);
+              }
+              if (amountSet.size < 8) {
+                const matches = text.match(amountRx);
+                if (matches) {
+                  for (const m of matches) {
+                    const cleaned = m.replace(/\s+/g, " ").trim().slice(0, 48);
+                    if (cleaned) amountSet.add(cleaned);
+                    if (amountSet.size >= 8) break;
+                  }
                 }
               }
+            }
+            for (const item of riskPatterns) {
+              if (item.regex.test(riskText)) riskSet.add(item.code);
             }
           }
           const btnSet = new Set();
@@ -384,18 +417,20 @@ async function handleHostMessage(msg) {
               }
             } catch {}
           }
+          const snapshot = {
+            origin: location.origin || "",
+            pathname: location.pathname || "/",
+            title: document.title || "",
+            heading: headingEl ? String(headingEl.innerText || headingEl.textContent || "").replace(/\s+/g, " ").trim().slice(0, 160) : "",
+            visibleAmounts: Array.from(amountSet),
+            primaryButtons: Array.from(btnSet),
+            formActions: Array.from(formSet),
+          };
+          if (riskSet.size > 0) snapshot.riskWarnings = Array.from(riskSet).sort();
           return {
             captured: true,
             originMismatch: false,
-            snapshot: {
-              origin: location.origin || "",
-              pathname: location.pathname || "/",
-              title: document.title || "",
-              heading: headingEl ? String(headingEl.innerText || headingEl.textContent || "").replace(/\s+/g, " ").trim().slice(0, 160) : "",
-              visibleAmounts: Array.from(amountSet),
-              primaryButtons: Array.from(btnSet),
-              formActions: Array.from(formSet),
-            },
+            snapshot,
           };
         },
       });

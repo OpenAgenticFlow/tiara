@@ -8,24 +8,52 @@ const IDEMPOTENCY_KEY_RE = /^[\x21-\x7e]{1,128}$/;
 
 export const PAGE_STATE_PROTOCOL = "HHP-PAGE-V1";
 
-export const EXTRACTABLE_RISK_WARNING_PATTERNS = Object.freeze([
+// Case-insensitive, linear-safe source patterns. `source` is exported so browser-side
+// capture code (Chrome CDP Runtime.evaluate / MV3 content script) can compile the exact
+// same regexes without re-typing them; `regex` is the validated RegExp used in Node.
+const RISK_WARNING_SOURCES = Object.freeze([
   Object.freeze({
     code: "FINAL_SALE",
-    regex: assertLinearSafeRegex("(?i)(?:\\bfinal[ \\t]+sale\\b|\\ball[ \\t]+sales[ \\t]+final\\b)"),
+    source: "(?:\\bfinal[ \\t]+sale\\b|\\ball[ \\t]+sales[ \\t]+final\\b)",
   }),
   Object.freeze({
     code: "NON_REFUNDABLE",
-    regex: assertLinearSafeRegex("(?i)(?:\\bnon[- ]?refundable\\b|\\bno[ \\t]+refunds?\\b|\\bno[ \\t]+returns?\\b|환불[ \\t]*불가|반품[ \\t]*불가|청약철회[ \\t]*불가)"),
+    source: "(?:\\bnon[- ]?refundable\\b|\\bno[ \\t]+refunds?\\b|\\bno[ \\t]+returns?\\b|환불[ \\t]*불가|반품[ \\t]*불가|청약철회[ \\t]*불가)",
   }),
   Object.freeze({
     code: "AUTO_RENEWAL",
-    regex: assertLinearSafeRegex("(?i)(?:\\bauto[- ]?renew(?:s|al|ing)?\\b|\\bautomatically[ \\t]+renews?\\b|\\brecurring[ \\t]+(?:charge|billing|payment)s?\\b|자동[ \\t]*결제|자동[ \\t]*갱신)"),
+    source: "(?:\\bauto[- ]?renew(?:s|al|ing)?\\b|\\bautomatically[ \\t]+renews?\\b|\\brecurring[ \\t]+(?:charge|billing|payment)s?\\b|자동[ \\t]*결제|자동[ \\t]*갱신)",
+  }),
+  Object.freeze({
+    code: "RETURN_WINDOW",
+    source: "(?:\\b\\d{1,3}[ \\t-]?days?[ \\t]+(?:return|returns|refund|exchange|money[- ]back)\\b|\\breturns?[ \\t]+(?:window|period)\\b|\\breturns?[ \\t]+(?:accepted[ \\t]+)?(?:within|for)[ \\t]+\\d{1,3}[ \\t]+days?\\b|\\d{1,3}[ \\t]*일[ \\t]*(?:이내)?[ \\t]*(?:반품|교환|환불)|(?:반품|교환|환불)[ \\t]*(?:기한|가능[ \\t]*기간))",
+  }),
+  Object.freeze({
+    code: "EXCHANGE_ONLY",
+    source: "(?:\\bexchanges?[ \\t]+only\\b|\\bonly[ \\t]+exchanges?\\b|교환[ \\t]*만[ \\t]*(?:가능|됩니다)?|교환[ \\t]*전용)",
+  }),
+  Object.freeze({
+    code: "STORE_CREDIT",
+    source: "(?:\\bstore[ \\t-]?credit\\b|\\bmerchandise[ \\t]+credit\\b|스토어[ \\t]*크레딧|상품권[ \\t]*(?:으로)?[ \\t]*만[ \\t]*(?:환불|지급)|적립금[ \\t]*(?:으로)?[ \\t]*만[ \\t]*(?:환불|지급))",
   }),
 ]);
 
+export const EXTRACTABLE_RISK_WARNING_PATTERNS = Object.freeze(
+  RISK_WARNING_SOURCES.map((item) =>
+    Object.freeze({
+      code: item.code,
+      source: item.source,
+      regex: assertLinearSafeRegex(`(?i)${item.source}`),
+    }),
+  ),
+);
+
+const RISK_WARNING_CODES = new Set(EXTRACTABLE_RISK_WARNING_PATTERNS.map((item) => item.code));
+
 /**
  * Extracts normalized checkout risk warning codes (`FINAL_SALE`, `NON_REFUNDABLE`,
- * `AUTO_RENEWAL`) from text or a page-state snapshot without mutating digests.
+ * `AUTO_RENEWAL`, `RETURN_WINDOW`, `EXCHANGE_ONLY`, `STORE_CREDIT`) from text or a
+ * page-state snapshot without mutating digests.
  */
 export function extractCheckoutRiskWarnings(input) {
   let haystack = "";
@@ -49,7 +77,7 @@ export function extractCheckoutRiskWarnings(input) {
   if (input && typeof input === "object" && Array.isArray(input.riskWarnings)) {
     for (const w of input.riskWarnings) {
       const code = String(w || "").trim().toUpperCase();
-      if (code === "FINAL_SALE" || code === "NON_REFUNDABLE" || code === "AUTO_RENEWAL") {
+      if (RISK_WARNING_CODES.has(code)) {
         found.add(code);
       }
     }
