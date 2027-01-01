@@ -52,6 +52,32 @@ function keyIdFromPublicKeyPem(publicKeyPem) {
   return sha256Hex(String(publicKeyPem)).slice(0, 16);
 }
 
+// Reference-only stub: 1-128 printable ASCII chars with no whitespace/control chars.
+const AP2_MANDATE_REF_RE = /^[\x21-\x7e]{1,128}$/;
+
+function normalizeAp2MandateRef(raw) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "string" || !AP2_MANDATE_REF_RE.test(raw)) {
+    throw new SecurityInvariantError(
+      "ap2MandateRef must be a 1-128 character printable ASCII string without whitespace when provided.",
+      { code: "INVALID_AP2_MANDATE_REF", statusCode: 400 },
+    );
+  }
+  return raw;
+}
+
+/**
+ * Strict standard-base64 decoder: rejects non-base64 characters, bad length, missing
+ * padding, or non-canonical encodings that Buffer.from("base64") would silently accept.
+ */
+function decodeStrictBase64(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length % 4 !== 0) return null;
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(value)) return null;
+  const buf = Buffer.from(value, "base64");
+  if (buf.toString("base64") !== value) return null;
+  return buf;
+}
+
 /**
  * Generates an Ed25519 keypair for receipt signing.
  * @returns {{ algorithm: "Ed25519", keyId: string, publicKeyPem: string, privateKeyPem: string }}
@@ -109,9 +135,7 @@ export function toInTotoStatement(receipt, options = {}) {
       receipt,
       // Optional stub; see file header. Reference-only mapping to a Google AP2
       // mandate identifier — no AP2 mandate is created or verified here.
-      ap2MandateRef: options.ap2MandateRef === undefined || options.ap2MandateRef === null
-        ? null
-        : String(options.ap2MandateRef),
+      ap2MandateRef: normalizeAp2MandateRef(options.ap2MandateRef),
     },
   };
 }
@@ -156,16 +180,42 @@ export function signReceiptDsse(receipt, options = {}) {
       statusCode: 400,
     });
   }
-  const privateKey = crypto.createPrivateKey(privateKeyPem);
+  let privateKey;
+  try {
+    privateKey = crypto.createPrivateKey(privateKeyPem);
+  } catch (err) {
+    throw new SecurityInvariantError(`Invalid private key PEM: ${err.message}`, {
+      code: "INVALID_SIGNING_KEY",
+      statusCode: 400,
+    });
+  }
   if (privateKey.asymmetricKeyType !== "ed25519") {
     throw new SecurityInvariantError(
       `Unsupported receipt signing key type: ${privateKey.asymmetricKeyType}. Use Ed25519.`,
       { code: "UNSUPPORTED_SIGNING_KEY", statusCode: 400 },
     );
   }
-  const derivedPublicPem =
-    options.publicKeyPem ||
-    crypto.createPublicKey(privateKey).export({ type: "spki", format: "pem" }).toString();
+  const derivedPublicKey = crypto.createPublicKey(privateKey);
+  const derivedPublicPem = derivedPublicKey.export({ type: "spki", format: "pem" }).toString();
+  if (options.publicKeyPem) {
+    let suppliedPublicKey;
+    try {
+      suppliedPublicKey = crypto.createPublicKey(String(options.publicKeyPem));
+    } catch (err) {
+      throw new SecurityInvariantError(`Invalid public key PEM: ${err.message}`, {
+        code: "INVALID_PUBLIC_KEY",
+        statusCode: 400,
+      });
+    }
+    const suppliedDer = suppliedPublicKey.export({ type: "spki", format: "der" });
+    const derivedDer = derivedPublicKey.export({ type: "spki", format: "der" });
+    if (!suppliedDer.equals(derivedDer)) {
+      throw new SecurityInvariantError("publicKeyPem does not match privateKeyPem.", {
+        code: "KEY_MISMATCH",
+        statusCode: 400,
+      });
+    }
+  }
   const keyId = String(options.keyId || keyIdFromPublicKeyPem(derivedPublicPem));
   const payloadType = String(options.payloadType || DSSE_PAYLOAD_TYPE_INTOTO);
   const statement = toInTotoStatement(receipt, {
@@ -252,11 +302,9 @@ export function verifyDsseReceipt(envelope, options = {}) {
     return invalid("publicKeyPem is required to verify a DSSE receipt.", "KEY_REQUIRED", { payloadType: envelope.payloadType });
   }
 
-  let payloadBytes;
-  try {
-    payloadBytes = Buffer.from(envelope.payload, "base64");
-  } catch {
-    return invalid("Envelope payload is not valid base64.", "INVALID_ENVELOPE", { payloadType: envelope.payloadType });
+  const payloadBytes = decodeStrictBase64(envelope.payload);
+  if (!payloadBytes) {
+    return invalid("Envelope payload is not valid canonical base64.", "INVALID_ENVELOPE", { payloadType: envelope.payloadType });
   }
   if (payloadBytes.length === 0) {
     return invalid("Envelope payload decodes to zero bytes.", "INVALID_ENVELOPE", { payloadType: envelope.payloadType });
@@ -277,6 +325,7 @@ export function verifyDsseReceipt(envelope, options = {}) {
   }
 
   const pae = dssePae(envelope.payloadType, payloadBytes);
+  const expectedKeyId = keyIdFromPublicKeyPem(publicKey.export({ type: "spki", format: "pem" }).toString());
   const wantedKeyId = options.keyId ? String(options.keyId) : null;
   const candidates = wantedKeyId
     ? envelope.signatures.filter((s) => String(s.keyid || "") === wantedKeyId)
@@ -294,9 +343,19 @@ export function verifyDsseReceipt(envelope, options = {}) {
   let lastError = null;
   for (const candidate of candidates) {
     try {
-      const sigBytes = Buffer.from(candidate.sig, "base64");
+      const sigBytes = decodeStrictBase64(candidate.sig);
+      if (!sigBytes) {
+        lastError = "signature is not valid base64";
+        continue;
+      }
       const ok = sigBytes.length > 0 && crypto.verify(null, pae, publicKey, sigBytes);
       if (ok) {
+        // When the caller did not pin a keyId, the envelope keyid is still checked
+        // against the supplied public key's fingerprint so a tampered keyid cannot pass.
+        if (wantedKeyId === null && candidate.keyid && String(candidate.keyid) !== expectedKeyId) {
+          lastError = "signature keyid does not match the supplied public key";
+          continue;
+        }
         verified = true;
         verifiedKeyId = String(candidate.keyid || "");
         break;
@@ -351,7 +410,16 @@ export function verifyDsseReceipt(envelope, options = {}) {
     });
   }
 
-  const recomputed = sha256Hex(canonicalizeJcs(receipt));
+  let recomputed;
+  try {
+    recomputed = sha256Hex(canonicalizeJcs(receipt));
+  } catch (err) {
+    return invalid(
+      `Receipt body cannot be canonicalized: ${err?.message || "invalid receipt"}`,
+      "INVALID_STATEMENT",
+      { payloadType: envelope.payloadType, signerKeyId: verifiedKeyId, statement, receipt },
+    );
+  }
   if (!timingSafeHexEqual(subjectDigest, recomputed)) {
     return invalid(
       "Receipt body does not match the signed in-toto subject digest (tampered receipt).",
@@ -365,6 +433,20 @@ export function verifyDsseReceipt(envelope, options = {}) {
     );
   }
 
+  const rawAp2Ref = statement.predicate?.ap2MandateRef;
+  let ap2MandateRef = null;
+  if (rawAp2Ref !== undefined && rawAp2Ref !== null) {
+    if (typeof rawAp2Ref !== "string" || !AP2_MANDATE_REF_RE.test(rawAp2Ref)) {
+      return invalid("in-toto predicate carries a malformed ap2MandateRef stub.", "INVALID_STATEMENT", {
+        payloadType: envelope.payloadType,
+        signerKeyId: verifiedKeyId,
+        statement,
+        receipt,
+      });
+    }
+    ap2MandateRef = rawAp2Ref;
+  }
+
   return {
     valid: true,
     code: "OK",
@@ -374,6 +456,6 @@ export function verifyDsseReceipt(envelope, options = {}) {
     subjectDigestValid: true,
     statement,
     receipt,
-    ap2MandateRef: statement.predicate?.ap2MandateRef ?? null,
+    ap2MandateRef,
   };
 }

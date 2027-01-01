@@ -28,11 +28,19 @@ import { SimulatorNode } from "../../src/nodes/simulator.mjs";
 export const STORE_NAME = "Northwind Supply";
 
 export const CLEAN_CHECKOUT = Object.freeze({
+  store: STORE_NAME,
+  item: "Trail Runner Jacket",
+  quantity: 1,
+  fee: null,
   total: "$129.00",
   terms: "Returns accepted within 30 days.",
 });
 
 export const DRIFTED_CHECKOUT = Object.freeze({
+  store: STORE_NAME,
+  item: "Trail Runner Jacket",
+  quantity: 1,
+  fee: null,
   total: "$199.00",
   terms: "Final Sale — no returns or refunds.",
 });
@@ -46,17 +54,21 @@ function escapeHtml(text) {
 }
 
 export function renderCheckoutHtml(state) {
+  const store = escapeHtml(state.store || state.storeName || STORE_NAME);
+  const item = escapeHtml(state.item || "Trail Runner Jacket");
+  const quantity = escapeHtml(String(state.quantity ?? 1));
+  const feeLine = state.fee ? `\n    <p class="fee">Service fee ${escapeHtml(state.fee)}</p>` : "";
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>${escapeHtml(STORE_NAME)} — Checkout</title>
+  <title>${store} — Checkout</title>
 </head>
 <body>
-  <header><span class="store">${escapeHtml(STORE_NAME)}</span></header>
+  <header><span class="store">${store}</span></header>
   <main>
-    <h1>Order Summary</h1>
-    <p class="item">Trail Runner Jacket × 1</p>
+    <h1>Order Summary — ${item} × ${quantity}</h1>
+    <p class="item">${item} × ${quantity}</p>${feeLine}
     <p class="total-label">Total due</p>
     <p id="grand-total" class="total">${escapeHtml(state.total)}</p>
     <p class="terms">${escapeHtml(state.terms)}</p>
@@ -104,7 +116,9 @@ export function extractCheckoutSnapshot(html, origin) {
   );
   const title = firstMatch(source, /<title[^>]*>([\s\S]*?)<\/title>/i);
   const heading = firstMatch(source, /<h1[^>]*>([\s\S]*?)<\/h1>/i);
-  const visibleAmounts = Array.from(new Set(visibleText.match(/\$\d[\d,]*\.\d{2}/g) || []));
+  const visibleAmounts = Array.from(
+    new Set(visibleText.match(/(?:[$€£¥₩]\s?\d[\d,.]*|\b\d[\d,.]*\s?(?:USD|EUR|GBP|KRW|JPY)\b)/g) || []),
+  );
   const primaryButtons = Array.from(
     new Set(
       (source.match(/<button[^>]*>([\s\S]*?)<\/button>/gi) || [])

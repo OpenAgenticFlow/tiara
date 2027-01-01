@@ -48,9 +48,13 @@ function serialize(value, depth) {
   if (Array.isArray(value)) {
     const parts = [];
     for (let i = 0; i < value.length; i += 1) {
-      const item = serialize(value[i], depth + 1);
-      // JSON.stringify renders holes/undefined array slots as null; JCS has no holes.
-      parts.push(item === undefined ? "null" : item);
+      // JSON.stringify (and RFC 8785, which is defined in terms of it) renders
+      // holes/undefined array slots as null; JCS has no holes.
+      if (value[i] === undefined) {
+        parts.push("null");
+        continue;
+      }
+      parts.push(serialize(value[i], depth + 1));
     }
     return `[${parts.join(",")}]`;
   }

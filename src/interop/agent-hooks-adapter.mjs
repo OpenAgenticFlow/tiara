@@ -55,10 +55,65 @@ export const INTERCEPTION_POINTS = Object.freeze([
 ]);
 
 const POINT_SET = new Set(INTERCEPTION_POINTS);
-const RFC3339_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+const RFC3339_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|([+-])(\d{2}):(\d{2}))$/;
+
+function isValidRfc3339Instant(value) {
+  if (typeof value !== "string") return false;
+  const match = RFC3339_RE.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 60) return false;
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (day < 1 || day > daysInMonth) return false;
+  if (match[7]) {
+    const offsetHour = Number(match[8]);
+    const offsetMinute = Number(match[9]);
+    if (offsetHour > 23 || offsetMinute > 59) return false;
+  }
+  return true;
+}
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function ensureJsonSerializable(value) {
+  try {
+    JSON.stringify(value);
+    return value;
+  } catch {
+    const seen = new WeakSet();
+    const walk = (item, depth) => {
+      if (item === null) return null;
+      const type = typeof item;
+      if (type === "bigint") return item.toString();
+      if (type === "function" || type === "symbol" || type === "undefined") return undefined;
+      if (type !== "object") return item;
+      if (seen.has(item) || depth > 32) return "[Circular]";
+      seen.add(item);
+      let out;
+      if (Array.isArray(item)) {
+        out = item.map((entry) => {
+          const walked = walk(entry, depth + 1);
+          return walked === undefined ? null : walked;
+        });
+      } else {
+        out = {};
+        for (const [key, entry] of Object.entries(item)) {
+          const walked = walk(entry, depth + 1);
+          if (walked !== undefined) out[key] = walked;
+        }
+      }
+      seen.delete(item);
+      return out;
+    };
+    return walk(value, 0);
+  }
 }
 
 function hasOwn(obj, key) {
@@ -82,8 +137,8 @@ export function validateHooksRequest(request) {
   if (typeof request.interception_point !== "string" || !POINT_SET.has(request.interception_point)) {
     return invalidRequest("HooksRequest.interception_point is missing or not a defined interception point.");
   }
-  if (typeof request.timestamp !== "string" || !RFC3339_RE.test(request.timestamp)) {
-    return invalidRequest("HooksRequest.timestamp must be an RFC 3339 instant with a UTC offset.");
+  if (!isValidRfc3339Instant(request.timestamp)) {
+    return invalidRequest("HooksRequest.timestamp must be a valid RFC 3339 instant with a UTC offset.");
   }
 
   switch (request.interception_point) {
@@ -96,7 +151,7 @@ export function validateHooksRequest(request) {
     }
     case "input": {
       const input = request.input;
-      if (!isPlainObject(input) || !hasOwn(input, "content")) {
+      if (!isPlainObject(input) || !hasOwn(input, "content") || input.content === undefined || input.content === null) {
         return invalidRequest("input requires input.content.");
       }
       if (!["user", "system", "external"].includes(input.role)) {
@@ -159,7 +214,12 @@ export function validateHooksRequest(request) {
       return { valid: true };
     }
     case "output": {
-      if (!isPlainObject(request.output) || !hasOwn(request.output, "content")) {
+      if (
+        !isPlainObject(request.output) ||
+        !hasOwn(request.output, "content") ||
+        request.output.content === undefined ||
+        request.output.content === null
+      ) {
         return invalidRequest("output requires output.content.");
       }
       return { valid: true };
@@ -387,7 +447,34 @@ export async function evaluateHooksRequest(request, options = {}) {
   const agent = String(options.agent || "agent-hooks");
   const point = request.interception_point;
   const includeExt = options.includeExtensions !== false;
+  const failClosed = (reason, message) =>
+    makeResponse(
+      { decision: "deny", reason, message },
+      includeExt
+        ? {
+            opentiara: {
+              adapter: "opentiara",
+              spec: AGENT_HOOKS_SPEC,
+              interceptionPoint: point,
+              applied: false,
+              error: reason,
+            },
+          }
+        : null,
+    );
 
+  try {
+    return await evaluateHooksRequestInner(request, options, { agent, point, includeExt, failClosed });
+  } catch (err) {
+    // Never fall through to allow when an unexpected internal error occurs (§6.3 fail-closed).
+    return failClosed(
+      "host_error:internal_error",
+      `OpenTiara adapter failed closed: ${err?.message || "internal error"}`,
+    );
+  }
+}
+
+async function evaluateHooksRequestInner(request, options, { agent, point, includeExt, failClosed }) {
   if (point === "pre_tool_call") {
     const started = performance.now();
     const toolName = request.tool_call.name;
@@ -454,7 +541,15 @@ export async function evaluateHooksRequest(request, options = {}) {
     }
 
     if (!options.legacyAsk && typeof options.approvalResolver === "function") {
-      const identity = computeContextIdentity(request);
+      let identity;
+      try {
+        identity = computeContextIdentity(request);
+      } catch (err) {
+        return failClosed(
+          "host_error:context_invalid",
+          `Request context cannot be canonicalized for approval: ${err?.message || "invalid context"}`,
+        );
+      }
       const approvalRequest = {
         context_identity: identity,
         interception_point: point,
@@ -485,10 +580,14 @@ export async function evaluateHooksRequest(request, options = {}) {
   }
 
   if (point === "post_tool_call") {
+    // Circular / non-JSON values cannot be a valid wire payload; break cycles before
+    // DLP so the sanitizer can traverse every reachable secret and the response stays
+    // JSON-serializable.
+    const safeOutput = ensureJsonSerializable(request.tool_result.value);
     const scan = inspectToolOutput({
       agent,
       toolName: request.tool_call.name,
-      output: request.tool_result.value,
+      output: safeOutput,
       policy: options.policy || null,
     });
     const ext = includeExt
@@ -515,7 +614,7 @@ export async function evaluateHooksRequest(request, options = {}) {
           decision: "transform",
           reason,
           message,
-          transform: { value: scan.sanitizedOutput },
+          transform: { value: ensureJsonSerializable(scan.sanitizedOutput) },
         },
         ext,
       );

@@ -23,9 +23,12 @@ Mapping honesty notes:
 - `receipt-dsse.mjs` supports Ed25519 only; the predicate type URI is a label, not a
   hosted schema; `ap2MandateRef` is a reference-only field and makes no AP2 claim.
 - `action-normalizer.mjs` is a heuristic outcome model, not a POSIX shell parser: it
-  tokenizes quotes/redirections and classifies common programs; anything it cannot
-  classify is returned with `reversibility: "unknown"` (and therefore requires
-  approval) instead of being guessed as safe. It never executes a command.
+  tokenizes quotes/redirections/ANSI-C quoting, splits chained commands (`;`, `&&`,`||`, `|`, `&`)
+  and subshells, unwraps command substitutions (`$(...)`, backticks), wrappers (`sudo`, `env`,
+  `xargs`, `sh -c`, `eval`, `find -exec`), and classifies common programs; anything it cannot
+  classify is returned with `reversibility: "unknown"` (and therefore requires approval)
+  instead of being guessed as safe. Approvals bind `cwd` and the full argv in `stateHash` and
+  support an optional `expiresAt`. It never executes a command.
 
 Samples and wiring docs: [`examples/interop-sandbox/`](../../examples/interop-sandbox/README.md).
 Demos: [`examples/demo-dom-drift/`](../../examples/demo-dom-drift/README.md),

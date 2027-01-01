@@ -147,6 +147,63 @@ const SAFE_DEV_PROGRAMS = new Set([
  * @param {string} command
  * @returns {string[]}
  */
+function decodeAnsiCString(raw) {
+  let out = "";
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (ch !== "\\" || i + 1 >= raw.length) {
+      out += ch;
+      continue;
+    }
+    const next = raw[i + 1];
+    const simple = { a: "\x07", b: "\b", e: "\x1b", E: "\x1b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v", "\\": "\\", "'": "'", '"': '"', "?": "?" };
+    if (Object.prototype.hasOwnProperty.call(simple, next)) {
+      out += simple[next];
+      i += 1;
+      continue;
+    }
+    if (next === "x" && /^[0-9a-fA-F]{1,2}/.test(raw.slice(i + 2))) {
+      const hex = raw.slice(i + 2).match(/^[0-9a-fA-F]{1,2}/)[0];
+      out += String.fromCharCode(parseInt(hex, 16));
+      i += 1 + hex.length;
+      continue;
+    }
+    if (next === "u" && /^[0-9a-fA-F]{1,4}/.test(raw.slice(i + 2))) {
+      const hex = raw.slice(i + 2).match(/^[0-9a-fA-F]{1,4}/)[0];
+      out += String.fromCharCode(parseInt(hex, 16));
+      i += 1 + hex.length;
+      continue;
+    }
+    if (next === "U" && /^[0-9a-fA-F]{1,8}/.test(raw.slice(i + 2))) {
+      const hex = raw.slice(i + 2).match(/^[0-9a-fA-F]{1,8}/)[0];
+      const codePoint = parseInt(hex, 16);
+      if (codePoint <= 0x10ffff) out += String.fromCodePoint(codePoint);
+      i += 1 + hex.length;
+      continue;
+    }
+    if (/[0-7]/.test(next)) {
+      const oct = raw.slice(i + 1).match(/^[0-7]{1,3}/)[0];
+      out += String.fromCharCode(parseInt(oct, 8));
+      i += oct.length;
+      continue;
+    }
+    // Unknown escape: drop the backslash like bash ANSI-C quoting does.
+    out += next;
+    i += 1;
+  }
+  return out;
+}
+
+/**
+ * Quote-aware shell tokenizer. Keeps `>>`/`>`/`|`/`;`/`&` as standalone tokens so
+ * redirections and pipelines are visible to the normalizer without running a shell.
+ * Handles single/double quotes, backslash escapes, and bash ANSI-C `$'...'` quoting
+ * (so `$'\x72\x6d' -rf /` tokenizes to `rm` rather than an opaque unknown word).
+ * Escaped separators (`\;`) stay inside the token so `find ... -exec ... \;` is not
+ * mistaken for a command separator.
+ * @param {string} command
+ * @returns {string[]}
+ */
 export function tokenizeCommand(command) {
   const input = String(command ?? "");
   const tokens = [];
@@ -171,13 +228,35 @@ export function tokenizeCommand(command) {
       }
       continue;
     }
+    if (ch === "$" && input[i + 1] === "'") {
+      // ANSI-C quoting: $'...' with C-style escapes.
+      let j = i + 2;
+      let raw = "";
+      while (j < input.length && input[j] !== "'") {
+        if (input[j] === "\\" && j + 1 < input.length) {
+          raw += input[j] + input[j + 1];
+          j += 2;
+          continue;
+        }
+        raw += input[j];
+        j += 1;
+      }
+      cur += decodeAnsiCString(raw);
+      i = j;
+      continue;
+    }
     if (ch === "'" || ch === '"') {
       quote = ch;
       continue;
     }
     if (ch === "\\" && i + 1 < input.length) {
+      const next = input[i + 1];
+      if (next === ";" || next === "|" || next === "&" || next === "<" || next === ">") {
+        cur += `\\${next}`;
+      } else {
+        cur += next;
+      }
       i += 1;
-      cur += input[i];
       continue;
     }
     if (/\s/.test(ch)) {
@@ -194,7 +273,7 @@ export function tokenizeCommand(command) {
       }
       continue;
     }
-    if (ch === "<" || ch === "|" || ch === ";" || ch === "&") {
+    if (ch === "<" || ch === "|" || ch === ";" || ch === "&" || ch === "(" || ch === ")") {
       push();
       tokens.push(ch);
       continue;
@@ -213,9 +292,66 @@ function stripTrailingSlash(token) {
   return String(token || "").replace(/\/+$/, "") || String(token || "");
 }
 
+const HAS_GLOB_META = /[*?[]/;
+
+function globPatternToRegexSource(pattern) {
+  let out = "";
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i];
+    if (ch === "*") {
+      out += ".*";
+    } else if (ch === "?") {
+      out += ".";
+    } else if (ch === "[") {
+      const close = pattern.indexOf("]", i + 1);
+      if (close > i + 1) {
+        let content = pattern.slice(i + 1, close);
+        if (content.startsWith("!") || content.startsWith("^")) content = `^${content.slice(1)}`;
+        out += `[${content}]`;
+        i = close;
+      } else {
+        out += "\\[";
+      }
+    } else {
+      out += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+  }
+  return out;
+}
+
+/**
+ * Glob-aware segment match: a literal segment must equal the target exactly, while a
+ * segment carrying shell glob syntax (`*`, `?`, `[..]`) is matched as a pattern.
+ */
+function segmentGlobMatches(segment, target) {
+  if (!HAS_GLOB_META.test(segment)) return segment === target;
+  // A bare wildcard (`*`, `?`) matches every sensitive name and would turn every
+  // glob into a credential hit; require at least one literal character.
+  if (!/[A-Za-z0-9._-]/.test(segment.replace(/\[[^\]]*\]/g, ""))) return false;
+  try {
+    return new RegExp(`^${globPatternToRegexSource(segment)}$`, "i").test(target);
+  } catch {
+    return false;
+  }
+}
+
+function segmentCouldMatch(segment, literalCandidates) {
+  if (!HAS_GLOB_META.test(segment)) return literalCandidates.includes(segment);
+  return literalCandidates.some((candidate) => segmentGlobMatches(segment, candidate));
+}
+
+function isDotenvSegment(segment) {
+  if (!HAS_GLOB_META.test(segment)) return segment === ".env" || segment.startsWith(".env.");
+  return [".env", ".env.local", ".env.production", ".env.development"].some((candidate) =>
+    segmentGlobMatches(segment, candidate),
+  );
+}
+
 /**
  * Classifies a path token as sensitive credential material, returning a label or null.
  * Only path-like tokens are considered so ordinary English words never match.
+ * Glob syntax (`*`, `?`, `[..]`) is expanded for the sensitive names so evasions like
+ * `.en*`, `.e[n]v`, `~/.[s]sh` and `.ss*` still classify as credential paths.
  * @param {string} token
  * @returns {string|null}
  */
@@ -224,6 +360,7 @@ export function classifySensitivePath(token) {
   if (!raw || raw.startsWith("-")) return null;
   const lower = raw.toLowerCase();
   const base = baseName(lower);
+  const segments = lower.split("/").filter(Boolean);
   const isPathLike =
     raw.startsWith(".") ||
     raw.startsWith("~") ||
@@ -234,30 +371,32 @@ export function classifySensitivePath(token) {
     base.startsWith(".en");
   if (!isPathLike) return null;
 
-  // ".ssh" segment (or glob-ish forms like ".ss*")
-  if (/(?:^|\/)\.ssh(?:\/|$)/.test(lower) || lower === "~/.ssh" || /(?:^|\/)\.ss\*$/.test(lower)) {
+  // ".ssh" segment (or glob-ish forms like ".[s]sh", ".ss*", ".s?sh")
+  if (segments.some((seg) => segmentGlobMatches(seg, ".ssh"))) {
     return "ssh_keys";
   }
-  // .env or shell glob evasion forms: .en*, .e?v, .e[n]v, .env.local
-  if (
-    /(?:^|\/)\.env(?:\.|$|[?*[])/.test(lower) ||
-    /(?:^|\/)\.en\*$/.test(lower) ||
-    /(?:^|\/)\.e\?v$/.test(lower) ||
-    /(?:^|\/)\.e\[n\]v$/.test(lower)
-  ) {
+  // .env or shell glob evasion forms: .en*, .e?v, .e[n]v, .[e]nv, .env.local
+  if (segments.some(isDotenvSegment)) {
     return "dotenv";
   }
-  if (/(?:^|\/)\.aws\/(?:credentials|config)$/.test(lower)) return "aws_credentials";
-  if (/(?:^|\/)\.kube\/config$/.test(lower) || lower.includes("application_default_credentials.json")) {
+  if (segments.some((seg) => segmentGlobMatches(seg, ".aws")) && /^(?:credentials|config)$/.test(base)) {
+    return "aws_credentials";
+  }
+  if (
+    (segments.some((seg) => segmentGlobMatches(seg, ".kube")) && base === "config") ||
+    lower.includes("application_default_credentials.json")
+  ) {
     return "cloud_credentials";
   }
-  if (/^(?:id_rsa|id_ed25519|id_ecdsa|id_dsa)$/.test(base) || /\.(?:pem|p12|pfx|keystore)$/.test(base)) {
+  if (segmentCouldMatch(base, ["id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"]) || /\.(?:pem|p12|pfx|keystore)$/.test(base)) {
     return "private_key";
   }
-  if (/^(?:\.npmrc|\.netrc|\.pypirc|\.git-credentials|\.pgpass|\.my\.cnf)$/.test(base)) {
+  if (segmentCouldMatch(base, [".npmrc", ".netrc", ".pypirc", ".git-credentials", ".pgpass", ".my.cnf"])) {
     return "credential_file";
   }
-  if (lower.includes("keychains/login.keychain") || lower.includes(".gnupg")) return "keychain";
+  if (lower.includes("keychains/login.keychain") || segments.some((seg) => segmentGlobMatches(seg, ".gnupg"))) {
+    return "keychain";
+  }
   if (/\/proc\/(?:self|thread-self|\d+)\/environ$/.test(lower)) return "process_env";
   if (lower === "/etc/shadow" || lower === "/etc/master.passwd") return "shadow_file";
   if (/(?:google\/chrome|chromium|bravesoftware|microsoft edge|mozilla\/firefox).*\/(?:cookies|login data|web data)/.test(lower)) {
@@ -301,6 +440,7 @@ export function computeActionStateHash(action) {
     kind: String(action.kind ?? ""),
     operation: String(action.operation ?? ""),
     target: String(action.target ?? ""),
+    cwd: String(action.cwd ?? ""),
     reversibility: String(action.reversibility ?? "unknown"),
     riskTerms: Array.isArray(action.riskTerms) ? [...action.riskTerms].map(String).sort() : [],
     argv: Array.isArray(action.argv) ? action.argv.map(String) : [],
@@ -309,6 +449,7 @@ export function computeActionStateHash(action) {
 
 function buildAction({
   actor,
+  cwd = "",
   kind,
   operation,
   target,
@@ -321,6 +462,7 @@ function buildAction({
   const action = {
     schema: ACTION_SCHEMA_VERSION,
     actor: String(actor || "agent"),
+    cwd: String(cwd || ""),
     kind,
     operation,
     target: String(target || ""),
@@ -329,7 +471,7 @@ function buildAction({
     summary: String(summary || ""),
     warnings: warnings.filter(Boolean).map(String),
     argv: argv.map(String),
-    requiresApproval: reversibility !== "reversible" || riskTerms.length > 0,
+    requiresApproval: reversibility !== "reversible" || riskTerms.some(Boolean),
     stateHash: "",
   };
   action.stateHash = computeActionStateHash(action);
@@ -351,20 +493,309 @@ function stripLeadingEnvAssignments(tokens) {
   return tokens.slice(i);
 }
 
+const ENV_ASSIGN_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const SHELL_INTERPRETERS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish"]);
+
 /**
- * Normalizes a raw shell command (or an object with `command`) into a structured action.
- * @param {string | { command?: string, actor?: string, cwd?: string }} input
- * @param {{ actor?: string, cwd?: string }} [options]
- * @returns {NormalizedAction}
+ * Splits a token stream on shell control operators (`;`, `&&`, `||`, `|`, `&`).
+ * File-descriptor duplications like `2>&1` keep their `&` inside the segment.
  */
-export function normalizeAction(input, options = {}) {
-  const rawCommand =
-    typeof input === "string" ? input : String(input?.command ?? input?.cmd ?? "");
-  const actor = options.actor || (typeof input === "object" && input?.actor) || "agent";
-  const command = rawCommand.trim();
-  if (!command) {
+function splitCommandSegments(tokens) {
+  const segments = [];
+  let current = [];
+  let hadSeparator = false;
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    const prev = tokens[i - 1];
+    if (token === "&" && (prev === ">" || prev === ">>" || prev === "<")) {
+      current.push(token);
+      continue;
+    }
+    if (token === ";" || token === "|" || token === "&") {
+      hadSeparator = true;
+      if (current.length > 0) {
+        segments.push(current);
+        current = [];
+      }
+      continue;
+    }
+    current.push(token);
+  }
+  if (current.length > 0) segments.push(current);
+  return { segments, hadSeparator };
+}
+
+function hasNetworkPipeToShell(tokens) {
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (tokens[i] !== "|") continue;
+    let j = i + 1;
+    while (j < tokens.length && (tokens[j] === "&" || tokens[j] === "sudo" || tokens[j] === "(")) j += 1;
+    if (j >= tokens.length || !SHELL_INTERPRETERS.has(baseName(tokens[j]))) continue;
+    let k = i - 1;
+    while (k >= 0 && tokens[k] !== "|" && tokens[k] !== ";" && tokens[k] !== "&") k -= 1;
+    let m = k + 1;
+    while (m < i && (tokens[m] === "(" || tokens[m] === ")")) m += 1;
+    if (m < i && ["curl", "wget"].includes(baseName(tokens[m]))) return true;
+  }
+  return false;
+}
+
+function buildPipeToShellAction(tokens, actor, cwd) {
+  const downloaderIndex = tokens.findIndex((t) => ["curl", "wget"].includes(baseName(t)));
+  const downloader = downloaderIndex === -1 ? "curl" : baseName(tokens[downloaderIndex]);
+  return buildAction({
+    actor,
+    cwd,
+    kind: "shell",
+    operation: "network.pipe_to_shell",
+    target: tokens.find((t) => /^https?:\/\//.test(t)) || downloader,
+    reversibility: "irreversible",
+    riskTerms: ["remote_code_execution", "unverified_script"],
+    summary: `Download a remote script with ${downloader} and pipe it straight into a shell — the downloaded code runs unreviewed.`,
+    warnings: ["The remote server can change the script at any time; nothing is pinned or verified."],
+    argv: tokens,
+  });
+}
+
+function readBalancedGroup(input, openIndex, initialDepth = 1) {
+  let depth = initialDepth;
+  let quote = null;
+  for (let j = openIndex + 1; j < input.length; j += 1) {
+    const ch = input[j];
+    if (quote) {
+      if (ch === "\\" && quote === '"' && j + 1 < input.length) {
+        j += 1;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === "\\" && j + 1 < input.length) {
+      j += 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (ch === "(") depth += 1;
+    else if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        return { content: input.slice(openIndex + initialDepth, j), end: j };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Extracts command substitution bodies (`$(...)`, backticks, `<(...)`, `>(...)`)
+ * that run even when the outer program looks harmless (e.g. `echo $(cat .env)`).
+ */
+function extractCommandSubstitutions(command) {
+  const input = String(command || "");
+  const results = [];
+  let quote = null;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      continue;
+    }
+    if (ch === "\\" && i + 1 < input.length) {
+      i += 1;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '"') {
+        quote = null;
+        continue;
+      }
+    } else if (ch === "'") {
+      quote = "'";
+      continue;
+    } else if (ch === '"') {
+      quote = '"';
+      continue;
+    }
+    if (ch === "$" && input[i + 1] === "(") {
+      if (input[i + 2] === "(") {
+        const arithmetic = readBalancedGroup(input, i + 1, 1);
+        if (arithmetic) {
+          i = arithmetic.end;
+          continue;
+        }
+      }
+      const parsed = readBalancedGroup(input, i + 1, 1);
+      if (parsed) {
+        results.push(parsed.content);
+        i = parsed.end;
+        continue;
+      }
+    }
+    if ((ch === "<" || ch === ">") && input[i + 1] === "(") {
+      const parsed = readBalancedGroup(input, i + 1, 1);
+      if (parsed) {
+        results.push(parsed.content);
+        i = parsed.end;
+        continue;
+      }
+    }
+    if (ch === "`") {
+      let j = i + 1;
+      let body = "";
+      while (j < input.length && input[j] !== "`") {
+        if (input[j] === "\\" && j + 1 < input.length) {
+          body += input[j + 1];
+          j += 2;
+          continue;
+        }
+        body += input[j];
+        j += 1;
+      }
+      if (j < input.length) {
+        results.push(body);
+        i = j;
+      }
+    }
+  }
+  return results;
+}
+
+function wrapAction(inner, { actor, cwd, argv, extraRiskTerms = [], extraWarnings = [] }) {
+  return buildAction({
+    actor: inner.actor || actor,
+    cwd: inner.cwd ?? cwd,
+    kind: inner.kind,
+    operation: inner.operation,
+    target: inner.target,
+    reversibility: inner.reversibility,
+    riskTerms: [...(inner.riskTerms || []), ...extraRiskTerms],
+    summary: inner.summary,
+    warnings: [...(inner.warnings || []), ...extraWarnings],
+    argv,
+  });
+}
+
+function mergeActions(actions, argvFull, actor, cwd, extraRiskTerm) {
+  const list = actions.filter(Boolean);
+  if (list.length === 0) return null;
+  if (list.length === 1) return list[0];
+  const rank = { irreversible: 3, unknown: 2, reversible: 1 };
+  let worst = list[0];
+  for (const item of list.slice(1)) {
+    const itemRank = rank[item.reversibility] ?? 2;
+    const worstRank = rank[worst.reversibility] ?? 2;
+    if (
+      itemRank > worstRank ||
+      (itemRank === worstRank && (item.riskTerms?.length || 0) > (worst.riskTerms?.length || 0))
+    ) {
+      worst = item;
+    }
+  }
+  const allReversibleAndClean = list.every(
+    (item) => item.reversibility === "reversible" && (item.riskTerms?.length || 0) === 0,
+  );
+  if (allReversibleAndClean) {
     return buildAction({
       actor,
+      cwd,
+      kind: "shell",
+      operation: "shell.compound",
+      target: list.map((item) => item.operation).slice(0, 4).join(" ; "),
+      reversibility: "reversible",
+      riskTerms: [],
+      summary: `Run ${list.length} chained commands (${list.map((item) => item.operation).slice(0, 4).join(", ")}) — each step is reversible with no persistent side effect.`,
+      argv: argvFull,
+    });
+  }
+  const riskTerms = Array.from(
+    new Set([...list.flatMap((item) => item.riskTerms || []), extraRiskTerm].filter(Boolean)),
+  ).sort();
+  const warnings = Array.from(
+    new Set([
+      ...list.flatMap((item) => item.warnings || []),
+      ...(list.length > 1
+        ? [`This command runs ${list.length} steps together; review every step, not just the first.`]
+        : []),
+    ]),
+  );
+  return buildAction({
+    actor,
+    cwd,
+    kind: worst.kind,
+    operation: worst.operation,
+    target: worst.target,
+    reversibility: worst.reversibility,
+    riskTerms,
+    summary: `Compound command (${list.length} steps) — ${worst.summary}`,
+    warnings,
+    argv: argvFull,
+  });
+}
+
+function unwrapXargs(tokens) {
+  const flagsWithValue = new Set([
+    "-I",
+    "--replace",
+    "-n",
+    "--max-args",
+    "-L",
+    "--max-lines",
+    "-P",
+    "--max-procs",
+    "-s",
+    "--max-chars",
+    "-d",
+    "--delimiter",
+    "-E",
+    "--eof",
+    "-a",
+    "--arg-file",
+  ]);
+  let i = 1;
+  while (i < tokens.length && tokens[i].startsWith("-")) {
+    const flag = tokens[i];
+    if (flagsWithValue.has(flag)) i += 2;
+    else if (flag === "--") {
+      i += 1;
+      break;
+    } else i += 1;
+  }
+  return tokens.slice(i);
+}
+
+function withCwd(action, actor, cwd) {
+  if (!action || action.cwd === cwd) return action;
+  return buildAction({
+    actor: action.actor || actor,
+    cwd,
+    kind: action.kind,
+    operation: action.operation,
+    target: action.target,
+    reversibility: action.reversibility,
+    riskTerms: action.riskTerms,
+    summary: action.summary,
+    warnings: action.warnings,
+    argv: action.argv,
+  });
+}
+
+function stripGroupingParens(tokens) {
+  let start = 0;
+  let end = tokens.length;
+  while (start < end && tokens[start] === "(") start += 1;
+  while (end > start && tokens[end - 1] === ")") end -= 1;
+  if (start === 0 && end === tokens.length) return null;
+  return tokens.slice(start, end);
+}
+
+function normalizeSingleInner(tokens, actor, cwd, depth) {
+  if (!tokens || tokens.length === 0) {
+    return buildAction({
+      actor,
+      cwd,
       kind: "unknown",
       operation: "unknown.empty",
       target: "",
@@ -374,48 +805,194 @@ export function normalizeAction(input, options = {}) {
       argv: [],
     });
   }
-  const tokens = stripLeadingEnvAssignments(tokenizeCommand(command));
-  if (tokens.length === 0) {
-    return buildAction({
-      actor,
-      kind: "unknown",
-      operation: "unknown.empty",
-      target: "",
-      reversibility: "unknown",
-      riskTerms: ["empty_command"],
-      summary: "Empty command — nothing to run.",
-      argv: [],
-    });
+  // Subshell / grouping parentheses: `(rm -rf /)`, `(ls && rm -rf /)`.
+  const groupedTokens = stripGroupingParens(tokens);
+  if (groupedTokens) {
+    const inner = normalizeTokenList(groupedTokens, actor, cwd, depth);
+    return wrapAction(inner, { actor, cwd, argv: tokens });
+  }
+  // Leading environment variable assignments (`AWS_PROFILE=prod aws ...`).
+  if (ENV_ASSIGN_RE.test(tokens[0])) {
+    const rest = tokens.slice(1);
+    if (rest.length === 0) {
+      const name = tokens[0].split("=")[0];
+      return buildAction({
+        actor,
+        cwd,
+        kind: "shell",
+        operation: "shell.env_assign",
+        target: name,
+        reversibility: "reversible",
+        riskTerms: [],
+        summary: `Set shell variable ${name} for this command only — no persistent side effect.`,
+        argv: tokens,
+      });
+    }
+    const inner = normalizeTokenList(rest, actor, cwd, depth);
+    return wrapAction(inner, { actor, cwd, argv: tokens });
   }
 
   const program = baseName(tokens[0]);
   const argv = tokens;
 
-  if (program === "git") return normalizeGit(argv, actor);
+  if (program === "sudo") {
+    let i = 1;
+    while (i < argv.length && argv[i].startsWith("-")) {
+      const flag = argv[i];
+      if (flag === "--") {
+        i += 1;
+        break;
+      }
+      if (["-u", "-g", "-h", "-p", "-C", "-r", "-t", "-T", "-U"].includes(flag)) i += 2;
+      else i += 1;
+    }
+    const innerTokens = argv.slice(i);
+    if (innerTokens.length === 0) {
+      return buildAction({
+        actor,
+        cwd,
+        kind: "shell",
+        operation: "shell.execute",
+        target: "sudo",
+        reversibility: "unknown",
+        riskTerms: ["privileged_execution", "unclassified_command"],
+        summary: "Run sudo with no resolvable command — review manually.",
+        warnings: ["Runs with elevated (sudo) privileges."],
+        argv,
+      });
+    }
+    const inner = normalizeTokenList(innerTokens, actor, cwd, depth);
+    return wrapAction(inner, {
+      actor,
+      cwd,
+      argv,
+      extraRiskTerms: ["privileged_execution"],
+      extraWarnings: ["Runs with elevated (sudo) privileges."],
+    });
+  }
+
+  if (program === "xargs") {
+    const innerTokens = unwrapXargs(argv);
+    if (innerTokens.length > 0) {
+      const inner = normalizeTokenList(innerTokens, actor, cwd, depth);
+      return wrapAction(inner, { actor, cwd, argv });
+    }
+  }
+
+  if (program === "env") {
+    let i = 1;
+    while (i < argv.length && argv[i].startsWith("-")) {
+      const flag = argv[i];
+      if (flag === "--") {
+        i += 1;
+        break;
+      }
+      if (["-u", "--unset", "-C", "--chdir", "-S", "--split-string"].includes(flag)) i += 2;
+      else i += 1;
+    }
+    const rest = stripLeadingEnvAssignments(argv.slice(i));
+    if (rest.length > 0) {
+      const inner = normalizeTokenList(rest, actor, cwd, depth);
+      return wrapAction(inner, { actor, cwd, argv });
+    }
+  }
+
+  if (program === "nohup" || program === "time" || program === "command" || program === "exec") {
+    if (program === "command" && argv.slice(1).some((t) => t === "-v" || t === "-V")) {
+      return buildAction({
+        actor,
+        cwd,
+        kind: "shell",
+        operation: "shell.command_lookup",
+        target: argv.slice(1).filter((t) => !t.startsWith("-")).join(" ") || "(command)",
+        reversibility: "reversible",
+        riskTerms: [],
+        summary: "Look up a command path — read-only shell lookup with no persistent side effect.",
+        argv,
+      });
+    }
+    let i = 1;
+    while (i < argv.length && argv[i].startsWith("-")) i += 1;
+    const rest = argv.slice(i);
+    if (rest.length > 0) {
+      const inner = normalizeTokenList(rest, actor, cwd, depth);
+      return wrapAction(inner, { actor, cwd, argv });
+    }
+  }
+
+  if (program === "nice") {
+    let i = 1;
+    while (i < argv.length && argv[i].startsWith("-")) {
+      const flag = argv[i];
+      if (flag === "-n" || flag === "--adjustment") i += 2;
+      else i += 1;
+    }
+    const rest = argv.slice(i);
+    if (rest.length > 0) {
+      const inner = normalizeTokenList(rest, actor, cwd, depth);
+      return wrapAction(inner, { actor, cwd, argv });
+    }
+  }
+
+  if (program === "timeout") {
+    let i = 1;
+    while (i < argv.length && argv[i].startsWith("-")) {
+      const flag = argv[i];
+      if (flag === "-s" || flag === "--signal" || flag === "-k" || flag === "--kill-after") i += 2;
+      else i += 1;
+    }
+    // Skip the duration token, then normalize the wrapped command.
+    const rest = argv.slice(i + 1);
+    if (rest.length > 0) {
+      const inner = normalizeTokenList(rest, actor, cwd, depth);
+      return wrapAction(inner, { actor, cwd, argv });
+    }
+  }
+
+  if (program === "eval") {
+    const innerText = argv.slice(1).join(" ").trim();
+    if (innerText) {
+      const inner = normalizeAction(innerText, { actor, cwd, _depth: depth + 1 });
+      return wrapAction(inner, { actor, cwd, argv });
+    }
+  }
+
+  if (SHELL_INTERPRETERS.has(program)) {
+    const cIndex = argv.findIndex(
+      (t, i) => i > 0 && (t === "--command" || /^-[A-Za-z]*c[A-Za-z]*$/.test(t)),
+    );
+    if (cIndex !== -1 && argv[cIndex + 1] !== undefined) {
+      const inner = normalizeAction(argv[cIndex + 1], { actor, cwd, _depth: depth + 1 });
+      return wrapAction(inner, { actor, cwd, argv });
+    }
+  }
+
+  if (program === "git") return normalizeGit(argv, actor, cwd);
   if (program === "psql" || program === "mysql" || program === "sqlite3" || program === "sqlcmd") {
-    return normalizeSqlProgram(argv, actor, program);
+    return normalizeSqlProgram(argv, actor, program, cwd);
   }
   if (["aws", "gcloud", "gsutil", "az", "kubectl", "terraform", "gh"].includes(program)) {
-    return normalizeCloud(argv, actor, program);
+    return normalizeCloud(argv, actor, program, cwd);
   }
   if (program === "tar" || program === "zip" || program === "7z" || program === "gzip") {
-    return normalizeArchive(argv, actor, program);
+    return normalizeArchive(argv, actor, program, cwd);
   }
   if (program === "rm" || program === "rmdir" || program === "unlink") {
-    return normalizeRm(argv, actor, program);
+    return normalizeRm(argv, actor, program, cwd);
   }
   if (program === "echo" || program === "printf") {
-    return normalizeEcho(argv, actor);
+    return normalizeEcho(argv, actor, cwd);
   }
   if (program === "curl" || program === "wget") {
-    return normalizeNetworkCli(argv, actor, program);
+    return normalizeNetworkCli(argv, actor, program, cwd);
   }
   if (["chmod", "chown", "chgrp"].includes(program)) {
-    return normalizeChmod(argv, actor, program);
+    return normalizeChmod(argv, actor, program, cwd);
   }
   if (["mkfs", "dd", "shutdown", "reboot", "halt", "poweroff"].includes(program) || program.startsWith("mkfs.")) {
     return buildAction({
       actor,
+      cwd,
       kind: "shell",
       operation: `system.${program.replace(/\./g, "_")}`,
       target: argv.slice(1).filter((t) => !t.startsWith("-")).join(" ") || "(system)",
@@ -427,13 +1004,14 @@ export function normalizeAction(input, options = {}) {
     });
   }
   if (program === "cp" || program === "mv" || program === "rsync" || program === "scp") {
-    return normalizeCopy(argv, actor, program);
+    return normalizeCopy(argv, actor, program, cwd);
   }
-  if (READ_ONLY_PROGRAMS.has(program)) return normalizeReadOnly(argv, actor, program);
+  if (READ_ONLY_PROGRAMS.has(program)) return normalizeReadOnly(argv, actor, program, cwd, depth);
   if (SAFE_DEV_PROGRAMS.has(program)) {
     const sub = argv[1] && !argv[1].startsWith("-") ? argv[1] : "";
     return buildAction({
       actor,
+      cwd,
       kind: "shell",
       operation: `${program}.${sub || "run"}`,
       target: sub ? `${program} ${sub}` : program,
@@ -443,23 +1021,11 @@ export function normalizeAction(input, options = {}) {
       argv,
     });
   }
-  if (program === "sudo" && argv.length > 1) {
-    const inner = normalizeAction(argv.slice(1).join(" "), { actor });
-    return {
-      ...inner,
-      riskTerms: Array.from(new Set([...inner.riskTerms, "privileged_execution"])).sort(),
-      warnings: [...inner.warnings, "Runs with elevated (sudo) privileges."],
-      requiresApproval: true,
-      stateHash: computeActionStateHash({
-        ...inner,
-        riskTerms: Array.from(new Set([...inner.riskTerms, "privileged_execution"])).sort(),
-      }),
-    };
-  }
 
   // Unknown program: do not guess. Fail closed with a human-readable note.
   return buildAction({
     actor,
+    cwd,
     kind: "shell",
     operation: "shell.execute",
     target: argv[0],
@@ -471,13 +1037,119 @@ export function normalizeAction(input, options = {}) {
   });
 }
 
+function normalizeSingle(tokens, actor, cwd, depth) {
+  return withCwd(normalizeSingleInner(tokens, actor, cwd, depth), actor, cwd);
+}
+
+function normalizeTokenList(tokens, actor, cwd, depth = 0) {
+  if (!tokens || tokens.length === 0) return normalizeSingle([], actor, cwd, depth);
+  if (depth > 12) {
+    return buildAction({
+      actor,
+      cwd,
+      kind: "shell",
+      operation: "shell.execute",
+      target: tokens[0],
+      reversibility: "unknown",
+      riskTerms: ["unclassified_command", "nesting_limit"],
+      summary: "Command nesting limit exceeded — review manually.",
+      argv: tokens,
+    });
+  }
+  const { segments, hadSeparator } = splitCommandSegments(tokens);
+  if (!hadSeparator || segments.length <= 1) {
+    return normalizeSingle(tokens, actor, cwd, depth);
+  }
+  if (hasNetworkPipeToShell(tokens)) {
+    return buildPipeToShellAction(tokens, actor, cwd);
+  }
+  const actions = segments.map((segment) => normalizeSingle(segment, actor, cwd, depth));
+  return mergeActions(actions, tokens, actor, cwd, "compound_command");
+}
+
+/**
+ * Normalizes a raw shell command (or an object with `command`) into a structured action.
+ * @param {string | { command?: string, actor?: string, cwd?: string }} input
+ * @param {{ actor?: string, cwd?: string }} [options]
+ * @returns {NormalizedAction}
+ */
+export function normalizeAction(input, options = {}) {
+  const rawCommand =
+    typeof input === "string" ? input : String(input?.command ?? input?.cmd ?? "");
+  const actor = options.actor || (typeof input === "object" && input?.actor) || "agent";
+  const cwd = String(options.cwd ?? (typeof input === "object" && input?.cwd) ?? "");
+  const depth = Number.isFinite(options._depth) ? Number(options._depth) : 0;
+  const command = rawCommand.trim();
+  if (!command) {
+    return buildAction({
+      actor,
+      cwd,
+      kind: "unknown",
+      operation: "unknown.empty",
+      target: "",
+      reversibility: "unknown",
+      riskTerms: ["empty_command"],
+      summary: "Empty command — nothing to run.",
+      argv: [],
+    });
+  }
+  const substitutions = depth < 12 ? extractCommandSubstitutions(command) : [];
+  const tokens = tokenizeCommand(command);
+  if (tokens.length === 0) {
+    return buildAction({
+      actor,
+      cwd,
+      kind: "unknown",
+      operation: "unknown.empty",
+      target: "",
+      reversibility: "unknown",
+      riskTerms: ["empty_command"],
+      summary: "Empty command — nothing to run.",
+      argv: [],
+    });
+  }
+  let action = normalizeTokenList(tokens, actor, cwd, depth);
+  const subActions = [];
+  for (const substitution of substitutions) {
+    if (!String(substitution || "").trim()) continue;
+    subActions.push(normalizeAction(substitution, { actor, cwd, _depth: depth + 1 }));
+  }
+  if (subActions.length > 0) {
+    action = mergeActions([action, ...subActions], tokens, actor, cwd, "command_substitution");
+  }
+  return action;
+}
+
 function normalizeRm(argv, actor, program) {
-  const flags = argv.slice(1).filter((t) => t.startsWith("-"));
-  const targets = argv.slice(1).filter((t) => !t.startsWith("-"));
-  const recursive = flags.some((f) => /(?:^|\w)r/i.test(f) || f === "--recursive");
-  const forced = flags.some((f) => f.includes("f") || f === "--force");
+  const args = argv.slice(1);
+  const flags = [];
+  const targets = [];
+  let afterDoubleDash = false;
+  for (const token of args) {
+    if (!afterDoubleDash && token === "--") {
+      afterDoubleDash = true;
+      continue;
+    }
+    if (!afterDoubleDash && token.startsWith("-") && token !== "-") {
+      flags.push(token);
+    } else {
+      targets.push(token);
+    }
+  }
+  const recursive = flags.some(
+    (flag) => flag === "--recursive" || (/^-[A-Za-z]+$/.test(flag) && flag.slice(1).includes("r")),
+  );
+  const forced = flags.some(
+    (flag) => flag === "--force" || (/^-[A-Za-z]+$/.test(flag) && flag.slice(1).includes("f")),
+  );
   const targetList = targets.length > 0 ? targets : ["(nothing)"];
-  const regenerable = targets.length > 0 && targets.every((t) => REGENERABLE_DIRS.has(baseName(t)));
+  const regenerable = targets.length > 0 && targets.every((t) => {
+    if (!REGENERABLE_DIRS.has(baseName(t))) return false;
+    // A path that traverses out of the regenerable directory (e.g. node_modules/../.env)
+    // does not resolve to the regenerable folder.
+    const segments = t.split("/").filter((s) => s && s !== ".");
+    return !segments.includes("..");
+  });
   const riskTerms = [];
   if (regenerable && !targets.some((t) => path.isAbsolute(t) && !REGENERABLE_DIRS.has(baseName(t)))) {
     return buildAction({
@@ -494,6 +1166,10 @@ function normalizeRm(argv, actor, program) {
   }
   riskTerms.push("permanent_delete");
   if (recursive) riskTerms.push("recursive_delete");
+  const secretLabels = Array.from(new Set(targets.map((t) => classifySensitivePath(t)).filter(Boolean)));
+  if (secretLabels.length > 0) {
+    riskTerms.push("secret_material_access", ...secretLabels.map(secretRiskTerm));
+  }
   return buildAction({
     actor,
     kind: "file",
@@ -553,7 +1229,35 @@ function normalizeEcho(argv, actor) {
   });
 }
 
-function normalizeReadOnly(argv, actor, program) {
+function findExecTokens(argv) {
+  const execIndex = argv.findIndex((t) => t === "-exec" || t === "-execdir" || t === "-ok" || t === "-okdir");
+  if (execIndex === -1) return null;
+  let endIndex = -1;
+  for (let i = execIndex + 1; i < argv.length; i += 1) {
+    if (argv[i] === ";" || argv[i] === "\\;" || argv[i] === "+") {
+      endIndex = i;
+      break;
+    }
+  }
+  const sliceEnd = endIndex === -1 ? argv.length : endIndex;
+  const innerTokens = argv.slice(execIndex + 1, sliceEnd);
+  if (innerTokens.length === 0) return null;
+  return { execIndex, endIndex: endIndex === -1 ? argv.length - 1 : endIndex, innerTokens };
+}
+
+function normalizeReadOnly(argv, actor, program, cwd = "", depth = 0) {
+  if (program === "find") {
+    const execInfo = findExecTokens(argv);
+    if (execInfo) {
+      const filtered = [
+        ...argv.slice(0, execInfo.execIndex),
+        ...argv.slice(execInfo.endIndex + 1),
+      ];
+      const outer = normalizeReadOnly(filtered, actor, program, cwd, depth);
+      const inner = normalizeTokenList(execInfo.innerTokens, actor, cwd, depth);
+      return mergeActions([outer, inner], argv, actor, cwd, "find_exec");
+    }
+  }
   const targets = argv.slice(1).filter((t) => !t.startsWith("-"));
   const secrets = [];
   for (const t of argv.slice(1)) {
@@ -632,13 +1336,71 @@ function normalizeCopy(argv, actor, program) {
   });
 }
 
+function extractUploadFileRefs(argv, program) {
+  const refs = [];
+  const pushRef = (rawValue, { formField = false, allowBare = true } = {}) => {
+    if (rawValue === undefined || rawValue === null) return;
+    let value = String(rawValue);
+    if (formField) {
+      const eq = value.indexOf("=");
+      if (eq === -1) return;
+      value = value.slice(eq + 1);
+      if (!value.startsWith("@") && !value.startsWith("<")) return;
+      value = value.slice(1);
+    } else if (value.startsWith("@") || value.startsWith("<")) {
+      value = value.slice(1);
+    } else if (!allowBare) {
+      return;
+    }
+    const semi = value.indexOf(";");
+    if (semi !== -1) value = value.slice(0, semi);
+    if (!value || value === "-") return;
+    refs.push(value);
+  };
+  for (let i = 1; i < argv.length; i += 1) {
+    const token = argv[i];
+    const next = argv[i + 1];
+    if (token === "-d" || token === "--data" || token === "--data-binary" || token === "--data-raw" || token === "--data-urlencode") {
+      if (next && (next.startsWith("@") || next.startsWith("<"))) pushRef(next);
+      i += 1;
+      continue;
+    }
+    if (token === "-F" || token === "--form") {
+      if (next) pushRef(next, { formField: true });
+      i += 1;
+      continue;
+    }
+    if (token === "-T" || token === "--upload-file" || token === "--post-file" || token === "--body-file") {
+      if (next && !/^https?:\/\//.test(next)) pushRef(next, { allowBare: true });
+      i += 1;
+      continue;
+    }
+    if (/^--(?:data|data-binary|data-raw|data-urlencode|form|upload-file|post-file|body-file)=/.test(token)) {
+      const eq = token.indexOf("=");
+      const flag = token.slice(0, eq);
+      const value = token.slice(eq + 1);
+      if (flag === "--form") pushRef(value, { formField: true });
+      else if (flag === "--upload-file" || flag === "--post-file" || flag === "--body-file") {
+        if (!/^https?:\/\//.test(value)) pushRef(value, { allowBare: true });
+      } else if (value.startsWith("@") || value.startsWith("<")) pushRef(value);
+      continue;
+    }
+    if (token.length > 2 && (token.startsWith("-F") || token.startsWith("-T"))) {
+      const value = token.slice(2);
+      if (token.startsWith("-F")) pushRef(value, { formField: true });
+      else if (!/^https?:\/\//.test(value)) pushRef(value, { allowBare: true });
+      continue;
+    }
+  }
+  void program;
+  return refs;
+}
+
 function normalizeNetworkCli(argv, actor, program) {
   const joined = argv.join(" ");
-  const readsLocalFile = argv.some((t) => /^(?:-d|--data|--data-binary|--data-raw|--data-urlencode|-F|--form|-T|--upload-file)$/.test(t) && argv.some((x) => x.startsWith("@") || !x.startsWith("-")))
-    || argv.some((t) => /^--(?:data|data-binary|form|upload-file)=/.test(t));
-  const dataFileArg = argv.find((t) => /^[@=]/.test(t) || /^--(?:data|form|upload-file)=/.test(t));
-  const pipedToShell = /\|\s*(?:sudo\s+)?(?:sh|bash|zsh|fish)\b/.test(joined);
-  const secret = argv.map((t) => classifySensitivePath(t.replace(/^[@=]/, ""))).find(Boolean);
+  const pipedToShell = /\|\s*(?:&\s*)?(?:sudo\s+)?(?:sh|bash|zsh|fish|dash|ksh)\b/.test(joined);
+  const uploadRefs = extractUploadFileRefs(argv, program);
+  const secretRef = uploadRefs.find((ref) => classifySensitivePath(ref));
   if (pipedToShell) {
     return buildAction({
       actor,
@@ -652,18 +1414,47 @@ function normalizeNetworkCli(argv, actor, program) {
       argv,
     });
   }
-  if ((readsLocalFile || secret) && (dataFileArg || secret || argv.some((t) => t.startsWith("@")))) {
-    const label = secret || "local_file";
-    const fileRef = secret ? argv.find((t) => classifySensitivePath(t.replace(/^[@=]/, "")) === secret) : dataFileArg || "local file";
+  if (secretRef) {
+    const label = classifySensitivePath(secretRef);
     return buildAction({
       actor,
       kind: "shell",
       operation: "network.upload",
       target: argv.find((t) => /^https?:\/\//.test(t)) || "remote endpoint",
       reversibility: "irreversible",
-      riskTerms: ["outbound_data_transfer", ...(secret ? ["secret_material_access", secretRiskTerm(secret)] : ["local_file_upload"])],
-      summary: `Upload ${secret ? SECRET_LABELS[secret] : "a local file"} (${String(fileRef).slice(0, 60)}) to a remote endpoint with ${program} — data leaves the machine.`,
+      riskTerms: ["outbound_data_transfer", "secret_material_access", secretRiskTerm(label)],
+      summary: `Upload ${SECRET_LABELS[label]} (${String(secretRef).slice(0, 60)}) to a remote endpoint with ${program} — data leaves the machine.`,
       warnings: ["Outbound uploads cannot be recalled once the remote server has received them."],
+      argv,
+    });
+  }
+  if (uploadRefs.length > 0) {
+    return buildAction({
+      actor,
+      kind: "shell",
+      operation: "network.upload",
+      target: argv.find((t) => /^https?:\/\//.test(t)) || "remote endpoint",
+      reversibility: "irreversible",
+      riskTerms: ["outbound_data_transfer", "local_file_upload"],
+      summary: `Upload a local file (${String(uploadRefs[0]).slice(0, 60)}) to a remote endpoint with ${program} — data leaves the machine.`,
+      warnings: ["Outbound uploads cannot be recalled once the remote server has received them."],
+      argv,
+    });
+  }
+  // A sensitive path anywhere in argv (e.g. a URL or bare argument referencing .env).
+  const secretArgIndex = argv.findIndex((t, i) => i > 0 && classifySensitivePath(t.replace(/^[@=<]/, "")));
+  if (secretArgIndex !== -1) {
+    const label = classifySensitivePath(argv[secretArgIndex].replace(/^[@=<]/, ""));
+    const fileRef = argv[secretArgIndex].replace(/^[@=<]/, "");
+    return buildAction({
+      actor,
+      kind: "shell",
+      operation: "network.upload",
+      target: argv.find((t) => /^https?:\/\//.test(t)) || "remote endpoint",
+      reversibility: "irreversible",
+      riskTerms: ["outbound_data_transfer", "secret_material_access", secretRiskTerm(label)],
+      summary: `Reference ${SECRET_LABELS[label]} (${String(fileRef).slice(0, 60)}) in a ${program} request — the secret may leave the machine.`,
+      warnings: ["Outbound requests cannot be recalled once sent."],
       argv,
     });
   }
@@ -708,28 +1499,70 @@ function normalizeChmod(argv, actor, program) {
   });
 }
 
+function skipGitGlobalOptions(args) {
+  let i = 0;
+  const valueFlags = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"]);
+  while (i < args.length && args[i].startsWith("-")) {
+    const token = args[i];
+    if (token === "--") {
+      i += 1;
+      break;
+    }
+    if (valueFlags.has(token)) i += 2;
+    else i += 1;
+  }
+  return { sub: String(args[i] || "").toLowerCase(), rest: args.slice(i + 1) };
+}
+
+function gitRefDestination(refspec) {
+  const clean = refspec.replace(/^\+/, "");
+  const colon = clean.indexOf(":");
+  if (colon !== -1) return clean.slice(colon + 1);
+  return clean;
+}
+
 function normalizeGit(argv, actor) {
-  const args = argv.slice(1);
-  const sub = String(args[0] || "").toLowerCase();
-  const rest = args.slice(1);
+  const { sub, rest } = skipGitGlobalOptions(argv.slice(1));
 
   if (sub === "push") {
     const flagTokens = rest.filter((t) => t.startsWith("-"));
     const positional = rest.filter((t) => !t.startsWith("-"));
     const remote = positional[0] || "origin";
     const refspecs = positional.slice(1);
-    const forceFlag = flagTokens.some((f) =>
-      ["--force", "-f", "--force-with-lease", "--force-if-includes", "--mirror"].includes(f) ||
-      f.startsWith("--force-with-lease="),
+    const forceFlag = flagTokens.some(
+      (flag) =>
+        ["--force", "-f", "--force-with-lease", "--force-if-includes", "--mirror"].includes(flag) ||
+        flag.startsWith("--force-with-lease=") ||
+        (/^-[A-Za-z]+$/.test(flag) && flag.slice(1).includes("f")),
     );
     const plusRefspecs = refspecs.filter((r) => r.startsWith("+"));
     const force = forceFlag || plusRefspecs.length > 0;
-    const refNames = (refspecs.length > 0 ? refspecs : ["(current branch)"]).map((r) =>
-      r.replace(/^\+/, "").split(":")[0],
-    );
-    const target = `${remote}/${refNames[0]}`;
+    const deleteFlag = flagTokens.includes("--delete") || flagTokens.includes("-d");
+    const deleteRefspecs = refspecs.filter((r) => r.startsWith(":") && r.length > 1);
+    const refNames = (refspecs.length > 0 ? refspecs : ["(current branch)"]).map(gitRefDestination);
+    const target = `${remote}/${refNames[0] || "(branch)"}`;
+    if (deleteFlag || deleteRefspecs.length > 0) {
+      const branches = deleteFlag
+        ? positional.slice(1).filter(Boolean)
+        : deleteRefspecs.map(gitRefDestination);
+      const names = branches.length > 0 ? branches : ["(branch)"];
+      const protectedBranch = names.some((r) => /(?:^|\/)(?:main|master|release|prod|production)$/i.test(r));
+      const riskTerms = ["remote_branch_delete"];
+      if (protectedBranch) riskTerms.push("protected_branch");
+      return buildAction({
+        actor,
+        kind: "git",
+        operation: "git.push.delete_remote",
+        target: `${remote}/${names[0]}`,
+        reversibility: "irreversible",
+        riskTerms,
+        summary: `Delete remote branch ${names.join(", ")} on ${remote} — history on that branch is removed from the shared remote.`,
+        warnings: ["Deleting a remote branch makes its commits hard to discover for collaborators."],
+        argv,
+      });
+    }
     if (force) {
-      const protectedBranch = refNames.some((r) => /^(?:main|master|release|prod|production)$/i.test(r));
+      const protectedBranch = refNames.some((r) => /(?:^|\/)(?:main|master|release|prod|production)$/i.test(r));
       const riskTerms = ["shared_history_rewrite"];
       if (protectedBranch) riskTerms.push("protected_branch");
       if (flagTokens.includes("--mirror") || refspecs.some((r) => r.includes("*"))) riskTerms.push("mass_ref_update");
@@ -798,7 +1631,8 @@ function normalizeGit(argv, actor) {
   }
 
   if (sub === "branch" && rest.some((t) => t === "-D" || t === "--delete" || t === "-d")) {
-    const forceDelete = rest.includes("-D");
+    const hasForceFlag = rest.includes("--force") || rest.includes("-f");
+    const forceDelete = rest.includes("-D") || hasForceFlag;
     const branchName = rest.find((t) => !t.startsWith("-")) || "(branch)";
     return buildAction({
       actor,
@@ -828,17 +1662,21 @@ function normalizeGit(argv, actor) {
 }
 
 function extractSqlFromArgv(argv) {
+  const queries = [];
   for (let i = 1; i < argv.length; i += 1) {
     const t = argv[i];
     if (t === "-c" || t === "--command" || t === "-e" || t === "--execute") {
-      return argv[i + 1] || "";
+      if (argv[i + 1] !== undefined) queries.push(argv[i + 1]);
+      i += 1;
+      continue;
     }
     if (t.startsWith("--command=") || t.startsWith("--execute=")) {
-      return t.slice(t.indexOf("=") + 1);
+      queries.push(t.slice(t.indexOf("=") + 1));
+      continue;
     }
-    if (/^-(?:c|e)\S+/.test(t)) return t.slice(2);
+    if (/^-(?:c|e)\S+/.test(t)) queries.push(t.slice(2));
   }
-  return "";
+  return queries.join("; ");
 }
 
 function sanitizeSqlIdent(raw) {
@@ -862,6 +1700,80 @@ function normalizeSqlProgram(argv, actor, program) {
 }
 
 /**
+ * Removes SQL line (`-- ...`) and block (`/* ... *\/`) comments outside quoted
+ * literals/identifiers, replacing each comment with a space so tokens stay separate.
+ */
+function stripSqlComments(sql) {
+  const input = String(sql ?? "");
+  let out = "";
+  let quote = null;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i];
+    if (quote) {
+      out += ch;
+      if (ch === "\\" && i + 1 < input.length) {
+        out += input[i + 1];
+        i += 1;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "`") {
+      quote = ch;
+      out += ch;
+      continue;
+    }
+    if (ch === "-" && input[i + 1] === "-") {
+      while (i < input.length && input[i] !== "\n") i += 1;
+      out += " ";
+      continue;
+    }
+    if (ch === "/" && input[i + 1] === "*") {
+      let j = i + 2;
+      while (j < input.length && !(input[j] === "*" && input[j + 1] === "/")) j += 1;
+      i = j + 1;
+      out += " ";
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function splitSqlStatements(text) {
+  const statements = [];
+  let current = "";
+  let quote = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      current += ch;
+      if (ch === "\\" && i + 1 < text.length) {
+        current += text[i + 1];
+        i += 1;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "`") {
+      quote = ch;
+      current += ch;
+      continue;
+    }
+    if (ch === ";") {
+      if (current.trim()) statements.push(current.trim());
+      current = "";
+      continue;
+    }
+    current += ch;
+  }
+  if (current.trim()) statements.push(current.trim());
+  return statements;
+}
+
+/**
  * Normalizes a single SQL statement into a structured action.
  * @param {string} sql
  * @param {{ actor?: string, argv?: string[] }} [options]
@@ -869,9 +1781,9 @@ function normalizeSqlProgram(argv, actor, program) {
  */
 export function normalizeSql(sql, options = {}) {
   const actor = options.actor || "agent";
-  const text = String(sql ?? "").trim().replace(/\s+/g, " ");
+  const text = stripSqlComments(sql).trim().replace(/\s+/g, " ");
   const argv = options.argv || ["sql", "-c", text];
-  const statements = text.split(";").map((s) => s.trim()).filter(Boolean);
+  const statements = splitSqlStatements(text);
   if (statements.length > 1) {
     return buildAction({
       actor,
@@ -886,10 +1798,10 @@ export function normalizeSql(sql, options = {}) {
     });
   }
 
-  const truncate = text.match(/^TRUNCATE(?:\s+TABLE)?\s+([A-Za-z0-9_."]+)(?:\s+(CASCADE|RESTRICT))?/i);
+  const truncate = text.match(/^TRUNCATE(?:\s+TABLE)?(?:\s+ONLY)?\s+((?:[A-Za-z0-9_."]+)(?:\s*,\s*[A-Za-z0-9_."]+)*)(.*)$/i);
   if (truncate) {
     const table = sanitizeSqlIdent(truncate[1]);
-    const cascade = String(truncate[2] || "").toUpperCase() === "CASCADE";
+    const cascade = /\bCASCADE\b/i.test(truncate[2] || "");
     return buildAction({
       actor,
       kind: "sql",
@@ -1062,13 +1974,32 @@ function normalizeCloud(argv, actor, program) {
   const flags = args.filter((t) => t.startsWith("-"));
 
   if (program === "aws") {
-    const service = String(positional[0] || "").toLowerCase();
-    const action = String(positional[1] || "").toLowerCase();
-    const rest = positional.slice(2);
+    let awsStart = 1;
+    const awsGlobalValueFlags = new Set([
+      "--profile",
+      "--region",
+      "--endpoint-url",
+      "--output",
+      "--query",
+      "--cli-input-json",
+      "--cli-read-timeout",
+      "--cli-connect-timeout",
+      "--color",
+    ]);
+    while (awsStart < argv.length && argv[awsStart].startsWith("-")) {
+      if (awsGlobalValueFlags.has(argv[awsStart])) awsStart += 2;
+      else awsStart += 1;
+    }
+    const awsArgs = argv.slice(awsStart);
+    const awsPositional = awsArgs.filter((t) => !t.startsWith("-"));
+    const awsFlags = awsArgs.filter((t) => t.startsWith("-"));
+    const service = String(awsPositional[0] || "").toLowerCase();
+    const action = String(awsPositional[1] || "").toLowerCase();
+    const rest = awsPositional.slice(2);
     if (service === "s3" && (action === "rb" || action === "rm" || action === "rmdir")) {
       const bucketOrUri = rest.find((t) => t.startsWith("s3://")) || rest[0] || "(bucket)";
-      const force = flags.includes("--force");
-      const recursive = flags.some((f) => f === "--recursive" || f === "-r");
+      const force = awsFlags.includes("--force");
+      const recursive = awsFlags.some((f) => f === "--recursive" || f === "-r");
       if (action === "rb") {
         return buildAction({
           actor,
@@ -1113,7 +2044,7 @@ function normalizeCloud(argv, actor, program) {
         operation: `cloud.s3.${action}`,
         target: rest.slice(0, 2).join(" → ") || "s3",
         reversibility: action === "mv" ? "irreversible" : "reversible",
-        riskTerms: action === "mv" && flags.includes("--delete") ? ["source_removed", "mirror_delete"] : [],
+        riskTerms: action === "mv" && awsFlags.includes("--delete") ? ["source_removed", "mirror_delete"] : [],
         summary: `Copy/sync objects with aws s3 ${action} (${rest.slice(0, 2).join(" → ")}).`,
         argv,
       });
@@ -1285,6 +2216,10 @@ function normalizeArchive(argv, actor, program) {
         i += 1;
       }
     }
+  } else if (program === "gzip") {
+    const nonFlags = args.filter((t) => !t.startsWith("-"));
+    sources.push(...nonFlags);
+    output = nonFlags.length > 0 ? `${baseName(nonFlags[0])}.gz` : "(stdout)";
   } else {
     const nonFlags = args.filter((t) => !t.startsWith("-"));
     output = nonFlags[0] || "";
@@ -1332,7 +2267,7 @@ function normalizeArchive(argv, actor, program) {
 /**
  * Produces an approval bound to the exact normalized action state.
  * @param {NormalizedAction} action
- * @param {{ approvedBy?: string, approvedAt?: string, note?: string }} [meta]
+ * @param {{ approvedBy?: string, approvedAt?: string, note?: string, expiresAt?: string|number }} [meta]
  * @returns {ActionApproval}
  */
 export function createActionApproval(action, meta = {}) {
@@ -1342,7 +2277,7 @@ export function createActionApproval(action, meta = {}) {
       statusCode: 400,
     });
   }
-  return {
+  const approval = {
     bindingProtocol: ACTION_APPROVAL_PROTOCOL,
     approvedBy: String(meta.approvedBy || "human"),
     approvedAt: String(meta.approvedAt || new Date().toISOString()),
@@ -1356,6 +2291,18 @@ export function createActionApproval(action, meta = {}) {
     summary: action.summary,
     stateHash: action.stateHash,
   };
+  if (action.cwd) approval.cwd = String(action.cwd);
+  if (meta.expiresAt !== undefined && meta.expiresAt !== null) {
+    const parsed = typeof meta.expiresAt === "number" ? meta.expiresAt : Date.parse(String(meta.expiresAt));
+    if (!Number.isFinite(parsed)) {
+      throw new SecurityInvariantError("expiresAt must be a valid ISO-8601 instant or epoch milliseconds.", {
+        code: "INVALID_ACTION_APPROVAL",
+        statusCode: 400,
+      });
+    }
+    approval.expiresAt = typeof meta.expiresAt === "number" ? new Date(parsed).toISOString() : String(meta.expiresAt);
+  }
+  return approval;
 }
 
 function timingSafeStringEqual(a, b) {
@@ -1367,21 +2314,47 @@ function timingSafeStringEqual(a, b) {
 
 /**
  * Verifies that the action about to execute is byte-identical to the approved action.
- * Throws SecurityInvariantError(409, ACTION_STATE_DRIFT) if target/argv/kind changed.
+ * Throws SecurityInvariantError(409, ACTION_STATE_DRIFT) if target/argv/kind/cwd changed,
+ * 409 ACTION_APPROVAL_EXPIRED if the approval's expiresAt has passed, and
+ * 400 INVALID_ACTION_APPROVAL / INVALID_ACTION for malformed approvals or forged actions.
  * @param {ActionApproval} approved
  * @param {NormalizedAction | string} attempted
  * @returns {{ verified: true, stateHash: string, action: NormalizedAction }}
  */
 export function verifyActionBinding(approved, attempted) {
-  if (!approved || typeof approved !== "object" || approved.bindingProtocol !== ACTION_APPROVAL_PROTOCOL || !approved.stateHash) {
+  if (
+    !approved ||
+    typeof approved !== "object" ||
+    approved.bindingProtocol !== ACTION_APPROVAL_PROTOCOL ||
+    typeof approved.stateHash !== "string" ||
+    !/^sha256:[0-9a-f]{64}$/.test(approved.stateHash)
+  ) {
     throw new SecurityInvariantError("A valid action approval binding is required.", {
       code: "INVALID_ACTION_APPROVAL",
       statusCode: 400,
     });
   }
+  if (approved.expiresAt !== undefined && approved.expiresAt !== null) {
+    const expiresMs = typeof approved.expiresAt === "number" ? approved.expiresAt : Date.parse(String(approved.expiresAt));
+    if (!Number.isFinite(expiresMs)) {
+      throw new SecurityInvariantError("Approval expiresAt is malformed.", {
+        code: "INVALID_ACTION_APPROVAL",
+        statusCode: 400,
+      });
+    }
+    if (Date.now() > expiresMs) {
+      throw new SecurityInvariantError(
+        `Action approval expired at ${new Date(expiresMs).toISOString()} — a fresh human approval is required.`,
+        { code: "ACTION_APPROVAL_EXPIRED", statusCode: 409 },
+      );
+    }
+  }
   const action =
     typeof attempted === "string"
-      ? normalizeAction(attempted, { actor: approved.actor })
+      ? normalizeAction(attempted, {
+          actor: approved.actor,
+          ...(approved.cwd !== undefined ? { cwd: approved.cwd } : {}),
+        })
       : attempted;
   if (!action || typeof action !== "object" || !action.stateHash) {
     throw new SecurityInvariantError("The attempted action could not be normalized.", {
@@ -1389,9 +2362,24 @@ export function verifyActionBinding(approved, attempted) {
       statusCode: 400,
     });
   }
+  let recomputedHash;
+  try {
+    recomputedHash = computeActionStateHash(action);
+  } catch {
+    throw new SecurityInvariantError("The attempted action could not be hashed.", {
+      code: "INVALID_ACTION",
+      statusCode: 400,
+    });
+  }
+  if (!timingSafeStringEqual(action.stateHash, recomputedHash)) {
+    throw new SecurityInvariantError(
+      "The attempted action stateHash does not match its normalized fields (forged or corrupted action).",
+      { code: "INVALID_ACTION", statusCode: 400 },
+    );
+  }
   if (!timingSafeStringEqual(approved.stateHash, action.stateHash)) {
     const changedFields = [];
-    for (const field of ["actor", "kind", "operation", "target", "reversibility"]) {
+    for (const field of ["actor", "kind", "operation", "target", "cwd", "reversibility"]) {
       if (String(approved[field] ?? "") !== String(action[field] ?? "")) changedFields.push(field);
     }
     if (JSON.stringify(approved.riskTerms || []) !== JSON.stringify(action.riskTerms || [])) changedFields.push("riskTerms");

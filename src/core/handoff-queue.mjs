@@ -55,6 +55,7 @@ export class HandoffQueue extends EventTarget {
   #ephemeralSecrets = new Map();
   #recentBlindSelectors = new Map();
   #domRecheckAttempts = new Map();
+  #inFlightExecutions = new Set();
   #firewallEvents = [];
   #firewallBlockCount = 0;
   #approvalSecurity = {
@@ -1583,6 +1584,30 @@ export class HandoffQueue extends EventTarget {
   async approve(ticketId, { note = "", attestation = null, elicitationContent = null, approverId = null } = {}) {
     const ticket = this.#tickets.get(ticketId);
     const ctrl = this.#controllers.get(ticketId);
+    if (
+      ticket &&
+      ticket.status === PAUSE_STATE &&
+      Number.isFinite(ticket.expiresAt) &&
+      Date.now() > ticket.expiresAt
+    ) {
+      // Guard against a delayed expiry timer: an approval whose expiresAt has passed
+      // must never become APPROVED.
+      this.#spendingLedger.release({ ticketId: ticket.id, reason: "expired" });
+      ticket.status = "EXPIRED";
+      ticket.decision = "expired";
+      ticket.finishedAt = new Date().toISOString();
+      ticket.updatedAt = ticket.finishedAt;
+      ticket.timeline.push(this.#entry("danger", "Approval ticket expired before human tap."));
+      this.#emit("update", ticket);
+      ctrl?.resolveWait?.({
+        decision: "expired",
+        ticketId: ticket.id,
+        action: ticket.action,
+        signedBy: null,
+        note: "",
+      });
+      if (ctrl) ctrl.resolveWait = null;
+    }
     if (!ticket || !ctrl || ticket.status !== PAUSE_STATE) {
       throw new SecurityInvariantError("Handoff ticket is not currently in PAUSED_FOR_HUMAN.", {
         code: "NOT_PAUSED_FOR_HUMAN",
@@ -1730,6 +1755,28 @@ export class HandoffQueue extends EventTarget {
     this.#sweepExpiredExecutionLeases();
     const normIdemKey = normalizeIdempotencyKey(idempotencyKey);
 
+    // Reject concurrent double-submit of the same approval before any await can
+    // interleave two executions of the same ticket.
+    if (ticket && this.#inFlightExecutions.has(ticket.id)) {
+      throw new SecurityInvariantError(
+        `Execution for ticket ${ticket.id} is already in progress — duplicate submit blocked.`,
+        {
+          code: "EXECUTION_IN_PROGRESS",
+          statusCode: 409,
+          details: { ticketId: ticket.id },
+        },
+      );
+    }
+
+    if (ticket && ticket.status === "APPROVED" && Number.isFinite(ticket.expiresAt) && Date.now() > ticket.expiresAt) {
+      ticket.status = "EXPIRED";
+      ticket.decision = "expired";
+      ticket.finishedAt = new Date().toISOString();
+      ticket.updatedAt = ticket.finishedAt;
+      ticket.timeline.push(this.#entry("danger", "Approval ticket expired before execution verification."));
+      this.#emit("update", ticket);
+    }
+
     // Handle post-approval idempotency retries cleanly (#71)
     if (ticket && normIdemKey && ticket.idempotencyKey === normIdemKey) {
       if (ticket.executionState === "COMMITTED") {
@@ -1782,6 +1829,7 @@ export class HandoffQueue extends EventTarget {
       }
     }
 
+    if (ticket) this.#inFlightExecutions.add(ticket.id);
     try {
       const receipt = verifyExecutionBinding(ticket, {
         action,
@@ -2198,6 +2246,8 @@ export class HandoffQueue extends EventTarget {
         });
       }
       throw err;
+    } finally {
+      this.#inFlightExecutions.delete(ticketId);
     }
   }
 
