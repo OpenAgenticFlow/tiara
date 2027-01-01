@@ -236,6 +236,6 @@ Full comparison: [`docs/COMPARISON.md`](docs/COMPARISON.md).
 ## 📚 Docs, Roadmap & License
 
 - 📖 **Docs**: [`spec/HHP-1.0.md`](spec/HHP-1.0.md) · [`CLOAK_AND_YOLO`](docs/CLOAK_AND_YOLO.md) · [`PRIVACY_RECEIPT`](docs/PRIVACY_RECEIPT.md) · [`TEAM_GOVERNANCE`](docs/TEAM_GOVERNANCE.md) · [`SECURITY_GAUNTLET`](docs/SECURITY_GAUNTLET.md) · [`SECURITY_ARCHITECTURE`](docs/SECURITY_ARCHITECTURE.md) · [`SECURITY.md`](SECURITY.md)
-- 🗺️ **Status**: **`v1.0.4` + 5-crate Rust core** ([Milestones](https://github.com/OpenAgenticFlow/tiara/milestones))
+- 🗺️ **Status**: **`v1.0.5` + 5-crate Rust core** ([Milestones](https://github.com/OpenAgenticFlow/tiara/milestones))
 - 🤝 **Contribute**: [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`good first issue`](https://github.com/OpenAgenticFlow/tiara/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 - ⚖️ **License**: Apache-2.0 ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)) · [Security Advisories](https://github.com/OpenAgenticFlow/tiara/security/advisories/new)

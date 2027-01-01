@@ -2,6 +2,15 @@
 
 All notable changes to **OpenTiara** are documented in this file.
 
+## [v1.0.5] — 2027-01-01 — v3 Pocket Inbox Approval Card, Cloak Proxy Hardening & Allowlist Safety
+
+### Changed
+- **Pocket Inbox Approval Card v3 (`#213`)**: `PAUSED_FOR_HUMAN` cards in `src/web/index.html` get a cleaner visual hierarchy — the OpenTiara logo and an agent SVG icon pill (`/assets/agents/<agent>.svg` via an allowlisted read-only route in `src/tunnel/server.mjs`), a merchant + origin hero with large tabular amount, human-readable checkout-term chips (`Final sale`, `Exchange only`, `Return window`), state-accurate vault-isolation copy (`Card kept in local vault` / `Secret kept in local vault` / `TOTP secret kept in local vault` / `No secret in this request`), and a collapsed `Technical details` disclosure showing a short `sha256:` digest. Covered by `tests/approval-card-v3.test.mjs`.
+
+### Security
+- **Cloak Proxy DNS-Rebinding & Vault-Isolation Hardening (`#202`, PR `#214`)**: `/llm/<provider>/*` now validates the loopback `Host` header (`127.0.0.1`, `localhost`, `[::1]`) and rejects any `Origin` header (`403 HOST_FORBIDDEN` / `ORIGIN_FORBIDDEN`). Per-caller `CloakVaultPool` partitions vaults by `X-Tiara-Cloak-Session` or provider credential hash (bounded 256-entry LRU, ephemeral vault for anonymous callers). Form-urlencoded, text, JSON/XML, and GraphQL bodies are cloaked, while unsupported binary payloads fail closed with `415 UNSUPPORTED_CONTENT_TYPE`. Covered by `tests/cloak-proxy-rebinding-202.test.mjs`.
+- **Live Firewall Feed Always-Allow Targeting & Core-Tool Allowlist Guard (`#205`, PR `#215`)**: `inferAllowCandidate` in `src/web/index.html` now matches `deriveFirewallAllowTarget` (secret-file paths, `:line`-stripped attribution, URL domains) and never proposes core built-in shell/file tools; blocks with no scoped candidate show only "Keep Blocked". `updatePolicyFirewall` (`src/core/policy.mjs`) and `POST /api/firewall/allow` (`src/tunnel/server.mjs`) reject adding core built-in tools to `allowlist_tools` with `400 CORE_TOOL_NOT_ALLOWLISTABLE`. Covered by `tests/firewall-allowlist-205.test.mjs`.
+
 ## [v1.0.4] — 2027-01-01 — Live Checkout Risk Terms on Pocket Inbox & Approval-First Positioning
 
 ### Added
