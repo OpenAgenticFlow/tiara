@@ -2,6 +2,14 @@
 
 All notable changes to **OpenTiara** are documented in this file.
 
+## [v1.0.4] — 2027-01-01 — Live Checkout Risk Terms on Pocket Inbox & Approval-First Positioning
+
+### Added
+- **Live DOM Checkout Risk Terms on Pocket Inbox Approval Cards (`#199`, PR `#209`)**: `capturePageState()` (`src/nodes/chrome-cdp.mjs`) and the MV3 `capture_page_state` handler (`extensions/chrome/background.js`) now walk bounded visible DOM text (1,500 nodes / 12,000 chars, skipping script/style/noscript/inputs/masked elements) and fill `snapshot.riskWarnings` with EN/KR checkout terms — `RETURN_WINDOW`, `EXCHANGE_ONLY`, and `STORE_CREDIT` join `FINAL_SALE`, `NON_REFUNDABLE`, and `AUTO_RENEWAL` in `src/core/binding.mjs` (all `assertLinearSafeRegex`-checked). `PAUSED_FOR_HUMAN` cards in `src/web/index.html` render the matched terms as an escaped `Risk Terms` block under the title. The `riskWarnings` key is omitted when empty, keeping `HHP-PAGE-V1` digests byte-identical. Covered by `tests/issue-199-live-risk-warnings.test.mjs`.
+
+### Changed
+- **README Repositioning (PR `#211`)**: Leads with approval gating for irreversible actions, secret isolation (`opentiara cloak`), and MCP tool-list pinning (`opentiara lock`); the local hook firewall is described as an extra guardrail, with a note that OpenTiara does not replace an OS sandbox. Rule ranges now match what ships on `main` (`SF-001`–`SF-012`, `EX-001`–`EX-009`, `CD-001`–`CD-006`, `TP-001`–`TP-007`, `PC-001`–`PC-002`, `DC-001`–`DC-005`, `HHP-001`).
+
 ## [v1.0.3] — 2026-12-31 — ANSI-C Octal & Unicode Escape Firewall Normalization
 
 ### Security
