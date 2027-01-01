@@ -225,23 +225,23 @@ test("action-normalizer: state-bound approval rejects target and argv drift with
 // ───────────────────────────── Agent Hooks adapter ─────────────────────────────
 
 test("agent-hooks-adapter: pre_tool_call maps firewall decisions to Agent Hooks v0.8 verdicts", async () => {
-  const denied = await evaluateHooksRequest(preTool("cat .env"), { cwd: "/home/dev/project" });
+  const denied = await evaluateHooksRequest(preTool("cat .env"), { cwd: "/tmp/opentiara-sample-project" });
   assert.equal(denied.verdict.decision, "deny");
   assert.equal(denied.verdict.reason, "opentiara:SF-001");
   assert.equal(denied.verdict.approval, undefined);
   assert.equal(denied.extensions.opentiara.ruleId, "SF-001");
   assert.match(denied.extensions.opentiara.actionStateHash, /^sha256:[0-9a-f]{64}$/);
 
-  const allowed = await evaluateHooksRequest(preTool("git status"), { cwd: "/home/dev/project" });
+  const allowed = await evaluateHooksRequest(preTool("git status"), { cwd: "/tmp/opentiara-sample-project" });
   assert.deepEqual(allowed.verdict, { decision: "allow" });
 
-  const liftable = await evaluateHooksRequest(preTool("psql -c 'DROP TABLE users'"), { cwd: "/home/dev/project" });
+  const liftable = await evaluateHooksRequest(preTool("psql -c 'DROP TABLE users'"), { cwd: "/tmp/opentiara-sample-project" });
   assert.equal(liftable.verdict.decision, "deny");
   assert.equal(liftable.verdict.reason, "opentiara:DC-004");
   assert.deepEqual(liftable.verdict.approval, {});
 
   const legacy = await evaluateHooksRequest(preTool("psql -c 'DROP TABLE users'"), {
-    cwd: "/home/dev/project",
+    cwd: "/tmp/opentiara-sample-project",
     legacyAsk: true,
   });
   assert.equal(legacy.verdict.decision, "ask");
@@ -290,7 +290,7 @@ test("agent-hooks-adapter: approval seam resolution validation and post_tool_cal
   const identity = computeContextIdentity(request);
 
   const approved = await evaluateHooksRequest(request, {
-    cwd: "/home/dev/project",
+    cwd: "/tmp/opentiara-sample-project",
     approvalResolver: async (approvalRequest) => {
       assert.equal(approvalRequest.context_identity, identity);
       assert.equal(approvalRequest.interception_point, "pre_tool_call");
@@ -306,7 +306,7 @@ test("agent-hooks-adapter: approval seam resolution validation and post_tool_cal
   assert.equal(approved.extensions.opentiara.resolvedBy, "approval");
 
   const rejected = await evaluateHooksRequest(request, {
-    cwd: "/home/dev/project",
+    cwd: "/tmp/opentiara-sample-project",
     approvalResolver: async ({ context_identity }) => ({
       outcome: "reject",
       context_identity,
@@ -318,7 +318,7 @@ test("agent-hooks-adapter: approval seam resolution validation and post_tool_cal
   assert.equal(rejected.extensions.opentiara.resolvedBy, "rejection");
 
   const mismatch = await evaluateHooksRequest(request, {
-    cwd: "/home/dev/project",
+    cwd: "/tmp/opentiara-sample-project",
     approvalResolver: async () => ({
       outcome: "approve",
       context_identity: `sha256:${"0".repeat(64)}`,
@@ -329,7 +329,7 @@ test("agent-hooks-adapter: approval seam resolution validation and post_tool_cal
   assert.equal(mismatch.verdict.reason, "host_error:approval_identity_mismatch");
 
   const failed = await evaluateHooksRequest(request, {
-    cwd: "/home/dev/project",
+    cwd: "/tmp/opentiara-sample-project",
     approvalResolver: async () => {
       throw new Error("hub offline");
     },
@@ -337,7 +337,7 @@ test("agent-hooks-adapter: approval seam resolution validation and post_tool_cal
   assert.equal(failed.verdict.reason, "host_error:approval_resolver_failed");
 
   const unresolved = await evaluateHooksRequest(request, {
-    cwd: "/home/dev/project",
+    cwd: "/tmp/opentiara-sample-project",
     approvalResolver: async ({ context_identity }) => ({ outcome: "unresolved", context_identity }),
   });
   assert.equal(unresolved.verdict.decision, "deny");
@@ -357,7 +357,7 @@ test("agent-hooks-adapter: approval seam resolution validation and post_tool_cal
     tool_call: { id: "call-2", name: "Bash", args: { command: "cat deploy.log" } },
     tool_result: { value: "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE", is_error: false },
   });
-  const transformed = await evaluateHooksRequest(leaky, { cwd: "/home/dev/project" });
+  const transformed = await evaluateHooksRequest(leaky, { cwd: "/tmp/opentiara-sample-project" });
   assert.equal(transformed.verdict.decision, "transform");
   assert.equal(transformed.verdict.reason, "opentiara:output_dlp");
   assert.equal(typeof transformed.verdict.transform.value, "string");
@@ -377,7 +377,7 @@ test("agent-hooks-adapter: approval seam resolution validation and post_tool_cal
   assert.equal(modelResponse.extensions.opentiara.applied, false);
 
   // Factory produces an equivalent interceptor.
-  const handler = createHooksHandler({ cwd: "/home/dev/project" });
+  const handler = createHooksHandler({ cwd: "/tmp/opentiara-sample-project" });
   assert.equal((await handler(preTool("cat .env"))).verdict.reason, "opentiara:SF-001");
 });
 

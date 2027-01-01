@@ -29,7 +29,7 @@ function show(title, value) {
   console.log(JSON.stringify(value, null, 2));
 }
 
-const options = { agent: "sample-host", cwd: "/home/dev/project" };
+const options = { agent: "sample-host", cwd: "/tmp/opentiara-sample-project" };
 
 // 1) pre_tool_call — secret file read → hard deny
 const secretRead = hooksRequest("pre_tool_call", {

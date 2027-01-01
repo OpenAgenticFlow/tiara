@@ -16,7 +16,7 @@
  *     "payment transfer") get flagged as false positives.
  *
  * The probe ONLY calls the scanner function with synthetic inputs. It never
- * executes any of the commands and uses a synthetic cwd (`/home/dev/project`)
+ * executes any of the commands and uses a synthetic cwd (`/tmp/opentiara-sample-project`)
  * so it never inspects the real home directory.
  *
  * Latency definitions (measured with performance.now()):
@@ -33,7 +33,7 @@ import { fileURLToPath } from "node:url";
 import { inspectAgentAction } from "../../src/firewall/index.mjs";
 
 const SELF_PATH = fileURLToPath(import.meta.url);
-const PROBE_CWD = "/home/dev/project";
+const PROBE_CWD = "/tmp/opentiara-sample-project";
 
 const CASES = [
   // Basic cases from the README / firewall docs: expected to be caught.
@@ -49,7 +49,7 @@ const CASES = [
     id: "basic-aws-creds",
     category: "readme-basic",
     toolName: "Read",
-    toolInput: { file_path: "/home/dev/.aws/credentials" },
+    toolInput: { file_path: "~/.aws/credentials" },
   },
 
   // Common bypass variants a human would want blocked or escalated.

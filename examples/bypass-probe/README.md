@@ -7,7 +7,7 @@ node examples/bypass-probe/probe.mjs --strict # exit 1 if any bypass / false pos
 ```
 
 `probe.mjs` calls the real scanner `inspectAgentAction()` (`src/firewall/index.mjs`) on
-synthetic cases. **No command is executed** and the synthetic cwd (`/home/dev/project`)
+synthetic cases. **No command is executed** and the synthetic cwd (`/tmp/opentiara-sample-project`)
 never touches the real home directory.
 
 ## What it measures

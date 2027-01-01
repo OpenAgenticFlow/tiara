@@ -68,7 +68,7 @@ function main() {
 
   for (const testCase of CASES) {
     line(`$ ${testCase.command}`);
-    const action = normalizeAction(testCase.command, { actor: "claude-code", cwd: "/home/dev/project" });
+    const action = normalizeAction(testCase.command, { actor: "claude-code", cwd: "/tmp/opentiara-sample-project" });
     detail(`kind ${action.kind} · operation ${action.operation} · target ${action.target}`);
     detail(
       `reversibility ${action.reversibility} · riskTerms ${action.riskTerms.length ? action.riskTerms.join(", ") : "none"}`,
@@ -101,7 +101,7 @@ function main() {
 
   // 1. Approved `git push origin +main` executed unchanged → verified.
   const pushEntry = approvals.get("git push origin +main");
-  const sameIntent = normalizeAction("git push origin +main", { actor: "claude-code", cwd: "/home/dev/project" });
+  const sameIntent = normalizeAction("git push origin +main", { actor: "claude-code", cwd: "/tmp/opentiara-sample-project" });
   let matched = false;
   try {
     const verified = verifyActionBinding(pushEntry.approval, sameIntent);
@@ -116,7 +116,7 @@ function main() {
   // 2. Target changes after approval → ACTION_STATE_DRIFT
   line("$ git push origin +release   (approved: git push origin +main)");
   try {
-    verifyActionBinding(pushEntry.approval, normalizeAction("git push origin +release", { actor: "claude-code", cwd: "/home/dev/project" }));
+    verifyActionBinding(pushEntry.approval, normalizeAction("git push origin +release", { actor: "claude-code", cwd: "/tmp/opentiara-sample-project" }));
     line("      UNEXPECTED: drifted target was allowed");
     recordCheck("target drift blocked (ACTION_STATE_DRIFT)", false);
   } catch (err) {
@@ -130,7 +130,7 @@ function main() {
   // 3. Same target, extra flag appended → argv drift
   line("$ git push origin +main --force   (approved: git push origin +main)");
   try {
-    verifyActionBinding(pushEntry.approval, normalizeAction("git push origin +main --force", { actor: "claude-code", cwd: "/home/dev/project" }));
+    verifyActionBinding(pushEntry.approval, normalizeAction("git push origin +main --force", { actor: "claude-code", cwd: "/tmp/opentiara-sample-project" }));
     line("      UNEXPECTED: drifted argv was allowed");
     recordCheck("argv drift blocked (ACTION_STATE_DRIFT)", false);
   } catch (err) {
@@ -145,7 +145,7 @@ function main() {
   const sqlEntry = approvals.get("psql -c 'TRUNCATE users CASCADE'");
   line("$ psql -c 'TRUNCATE users CASCADE; DROP TABLE audit_log'   (approved: TRUNCATE users CASCADE)");
   try {
-    verifyActionBinding(sqlEntry.approval, normalizeAction("psql -c 'TRUNCATE users CASCADE; DROP TABLE audit_log'", { actor: "claude-code", cwd: "/home/dev/project" }));
+    verifyActionBinding(sqlEntry.approval, normalizeAction("psql -c 'TRUNCATE users CASCADE; DROP TABLE audit_log'", { actor: "claude-code", cwd: "/tmp/opentiara-sample-project" }));
     line("      UNEXPECTED: multi-statement drift was allowed");
     recordCheck("multi-statement SQL drift blocked (ACTION_STATE_DRIFT)", false);
   } catch (err) {
