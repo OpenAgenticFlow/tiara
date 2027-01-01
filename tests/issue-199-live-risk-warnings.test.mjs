@@ -293,9 +293,10 @@ test("issue #199: Pocket Inbox PAUSED_FOR_HUMAN card renders escaped riskWarning
   assert.ok(pausedIdx > 0 && renderCallIdx > pausedIdx);
   assert.ok(html.includes("function renderRiskTermsHtml(ticket)"));
   assert.ok(html.includes("Array.isArray(ticket?.riskWarnings)"));
-  assert.ok(html.includes("escapeHtml(w)"));
   assert.ok(html.includes("escapeHtml(riskWarningLabel(w))"));
+  assert.equal(html.includes("escapeHtml(w)"), false, "raw enum codes must not be interpolated next to human labels");
   assert.ok(html.includes(".risk-terms {"));
+  assert.ok(html.includes(".risk-term-chip {"));
 
   // Execute the actual helper extracted from index.html against untrusted warning codes.
   const start = html.indexOf("const RISK_WARNING_LABELS = {");
@@ -310,13 +311,22 @@ test("issue #199: Pocket Inbox PAUSED_FOR_HUMAN card renders escaped riskWarning
     'renderRiskTermsHtml({ riskWarnings: ["final_sale", "RETURN_WINDOW", "<img src=x>"] })',
     ctx,
   );
-  assert.ok(rendered.includes("Risk Terms"));
-  assert.ok(rendered.includes("FINAL_SALE"));
+  assert.ok(rendered.includes("Before you approve"));
   assert.ok(rendered.includes("Final sale"));
-  assert.ok(rendered.includes("RETURN_WINDOW"));
   assert.ok(rendered.includes("Return window"));
+  assert.ok(rendered.includes("risk-term-chip"));
+  // Human-readable chips replace duplicated ALL-CAPS enum codes.
+  assert.equal(rendered.includes("FINAL_SALE"), false);
+  assert.equal(rendered.includes("RETURN_WINDOW"), false);
   assert.equal(rendered.includes("<img"), false);
-  assert.ok(rendered.includes("&lt;IMG SRC=X&gt;"));
+  assert.ok(rendered.includes("&lt;img src=x&gt;"));
+  // Checkout-page provenance only appears when the page snapshot carried warnings.
+  assert.ok(rendered.includes("from request terms"));
+  const renderedFromPage = vm.runInContext(
+    'renderRiskTermsHtml({ riskWarnings: ["final_sale"], pageState: { riskWarnings: ["FINAL_SALE"] } })',
+    ctx,
+  );
+  assert.ok(renderedFromPage.includes("from checkout page"));
   // Cards without riskWarnings render nothing extra.
   assert.equal(vm.runInContext("renderRiskTermsHtml({ riskWarnings: [] })", ctx), "");
   assert.equal(vm.runInContext("renderRiskTermsHtml({})", ctx), "");

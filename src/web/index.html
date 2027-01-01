@@ -405,21 +405,134 @@
     .kv-value.emerald { color: var(--emerald); }
     .kv-value.amber { color: var(--amber-ink); }
 
+    /* v3 Approval Card — calm checkout terms + Pocket Inbox approval layout */
     .risk-terms {
-      border: 1px solid var(--crimson-border); background: var(--crimson-bg);
-      border-radius: var(--radius-control); padding: 8px 10px;
-      display: flex; flex-direction: column; gap: 4px;
+      border: 1px solid var(--amber-border); background: var(--amber-bg);
+      border-radius: 9px; padding: 11px 12px;
+      display: flex; flex-direction: column; gap: 7px;
     }
     .risk-terms-head {
-      font-family: var(--mono); font-size: 9.5px; font-weight: 600; letter-spacing: 0.05em;
-      text-transform: uppercase; color: var(--crimson-ink);
+      display: flex; align-items: center; gap: 6px;
+      font-family: var(--sans); font-size: 11.5px; font-weight: 600;
+      letter-spacing: 0; text-transform: none; color: var(--amber-ink);
     }
-    .risk-term { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 11.5px; }
-    .risk-term-code {
-      font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--crimson-ink);
-      font-variant-numeric: tabular-nums; flex-shrink: 0;
+    .risk-terms-head svg { flex-shrink: 0; }
+    .risk-terms-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    .risk-term-chip {
+      font-size: 12px; font-weight: 500; line-height: 1.35; color: var(--amber-ink);
+      background: var(--surface); border: 1px solid var(--amber-border);
+      border-radius: 6px; padding: 3px 8px;
     }
-    .risk-term-label { color: var(--ink-2); font-size: 11.5px; text-align: right; }
+
+    .ticket-card.approval-card-v3 {
+      padding: 0; gap: 0; border: 1px solid var(--border); border-radius: 14px;
+      overflow: hidden; background: var(--surface);
+      box-shadow: 0 1px 2px rgba(15, 16, 20, 0.04), 0 8px 24px rgba(15, 16, 20, 0.05);
+    }
+    @media (prefers-color-scheme: dark) {
+      .ticket-card.approval-card-v3 { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 28px rgba(0, 0, 0, 0.45); }
+    }
+    .ticket-card.approval-card-v3.PAUSED_FOR_HUMAN { border-left: 1px solid var(--border); }
+    .ticket-card.approval-card-v3.focused-ticket { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+    .appr-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+    }
+    .appr-brand {
+      display: flex; align-items: center; gap: 8px; min-width: 0;
+      font-size: 12.5px; font-weight: 600; color: var(--ink); letter-spacing: -0.01em;
+    }
+    .appr-brand-logo {
+      width: 24px; height: 24px; border-radius: 6px; object-fit: cover; display: block;
+      border: 1px solid var(--border); box-shadow: 0 1px 2px rgba(15, 16, 20, 0.08); flex-shrink: 0;
+    }
+    .appr-brand-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .appr-brand-sep { color: var(--muted); font-weight: 400; margin: 0 1px; }
+    .appr-brand-sub { color: var(--ink-2); font-weight: 500; }
+    .appr-agent {
+      display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; max-width: 140px;
+      font-family: var(--mono); font-size: 11px; color: var(--ink-2);
+      background: var(--bg); border: 1px solid var(--border);
+      padding: 3px 7px 3px 6px; border-radius: 6px; line-height: 1.35;
+    }
+    .appr-agent > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .appr-agent-icon { width: 12px; height: 12px; display: block; flex-shrink: 0; border-radius: 2px; }
+
+    .appr-hero { padding: 20px 16px 16px; }
+    .appr-merchant-row {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px;
+    }
+    .appr-merchant {
+      font-size: 15px; font-weight: 600; color: var(--ink); letter-spacing: -0.015em;
+      line-height: 1.3; min-width: 0; overflow-wrap: anywhere;
+    }
+    .appr-origin {
+      font-size: 12px; color: var(--muted); flex-shrink: 1; min-width: 0; max-width: 55%;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .appr-amount {
+      font-size: 32px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums;
+      color: var(--ink); line-height: 1.1; margin: 6px 0 8px;
+    }
+    .appr-amount-currency { font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 5px; letter-spacing: 0; }
+    .appr-summary { font-size: 13px; color: var(--ink-2); line-height: 1.45; overflow-wrap: anywhere; }
+    .approval-card-v3 .risk-terms { margin: 0 16px 16px; }
+
+    .appr-isolation {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 11px 16px; border-top: 1px solid var(--border);
+      font-size: 12px; color: var(--ink-2);
+    }
+    .appr-iso-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .appr-iso-left svg { flex-shrink: 0; }
+    .appr-iso-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .appr-iso-badge {
+      font-family: var(--mono); font-size: 11px; font-weight: 500; color: var(--emerald);
+      background: var(--emerald-bg); border: 1px solid var(--emerald-border);
+      padding: 1px 6px; border-radius: 5px; white-space: nowrap; flex-shrink: 0;
+    }
+
+    .appr-details { border-top: 1px solid var(--border); background: var(--surface-2); }
+    .appr-details-summary {
+      list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 16px; cursor: pointer; user-select: none; font-size: 12px; color: var(--muted);
+    }
+    .appr-details-summary::-webkit-details-marker { display: none; }
+    .appr-details-left { display: flex; align-items: center; gap: 5px; min-width: 0; }
+    .appr-chev { flex-shrink: 0; transition: transform 0.15s ease; }
+    .appr-details[open] .appr-chev { transform: rotate(90deg); }
+    .appr-details-hash {
+      font-family: var(--mono); font-size: 11px; color: var(--muted);
+      white-space: nowrap; flex-shrink: 0; font-variant-numeric: tabular-nums;
+    }
+    .appr-details-body { padding: 0 16px 12px; display: flex; flex-direction: column; gap: 8px; }
+    .appr-details-body .kv-table { padding: 7px 0 0; border-bottom: none; }
+    .appr-details-body .kv-row { font-size: 11px; gap: 8px; }
+    .appr-details-body .kv-value { font-size: 10.5px; }
+    .appr-details-body .viewport-stage { max-height: 170px; }
+
+    .appr-actions {
+      display: flex; gap: 8px; padding: 12px 16px 14px;
+      border-top: 1px solid var(--border); background: var(--surface);
+    }
+    .appr-btn {
+      height: 44px; border-radius: 9px; padding: 0 10px; font-family: inherit;
+      font-size: 14px; font-weight: 600; letter-spacing: -0.01em;
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; transition: opacity 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+    }
+    .appr-btn:disabled { opacity: 0.55; cursor: default; }
+    .appr-btn-approve {
+      flex: 1; min-width: 0; border: none; background: var(--ink); color: var(--surface);
+      font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .appr-btn-approve:hover:not(:disabled) { opacity: 0.9; }
+    .appr-btn-decline {
+      width: 96px; flex-shrink: 0; border: 1px solid var(--border);
+      background: var(--surface); color: var(--ink-2); font-weight: 500;
+    }
+    .appr-btn-decline:hover:not(:disabled) { background: var(--track); }
 
     .otp-slots { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
     .otp-slot {
@@ -1744,10 +1857,15 @@ npx -y opentiara doctor</pre>
       EXCHANGE_ONLY: "Exchange only",
       STORE_CREDIT: "Store credit",
     };
+    const RISK_WARNING_DISPLAY_ORDER = [
+      "FINAL_SALE", "NON_REFUNDABLE", "EXCHANGE_ONLY", "STORE_CREDIT", "AUTO_RENEWAL", "RETURN_WINDOW",
+    ];
 
     function riskWarningLabel(code) {
       const key = String(code || "").trim().toUpperCase();
-      return RISK_WARNING_LABELS[key] || key;
+      if (RISK_WARNING_LABELS[key]) return RISK_WARNING_LABELS[key];
+      const readable = key.replace(/[_-]+/g, " ").toLowerCase();
+      return readable ? readable.charAt(0).toUpperCase() + readable.slice(1) : key;
     }
 
     function renderRiskTermsHtml(ticket) {
@@ -1755,10 +1873,17 @@ npx -y opentiara doctor</pre>
         ? ticket.riskWarnings.map((w) => String(w || "").trim().toUpperCase()).filter(Boolean).slice(0, 6)
         : [];
       if (warnings.length === 0) return "";
-      const rows = warnings
-        .map((w) => `<div class="risk-term"><span class="risk-term-code">${escapeHtml(w)}</span><span class="risk-term-label">${escapeHtml(riskWarningLabel(w))}</span></div>`)
+      warnings.sort((a, b) => {
+        const ai = RISK_WARNING_DISPLAY_ORDER.indexOf(a);
+        const bi = RISK_WARNING_DISPLAY_ORDER.indexOf(b);
+        return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi) || a.localeCompare(b);
+      });
+      const chips = warnings
+        .map((w) => `<span class="risk-term-chip">${escapeHtml(riskWarningLabel(w))}</span>`)
         .join("");
-      return `<div class="risk-terms" role="alert" aria-label="Checkout risk terms"><div class="risk-terms-head">Risk Terms</div>${rows}</div>`;
+      const pageWarnings = Array.isArray(ticket?.pageState?.riskWarnings) ? ticket.pageState.riskWarnings : [];
+      const source = pageWarnings.length > 0 ? "from checkout page" : "from request terms";
+      return `<div class="risk-terms" role="alert" aria-label="Checkout terms to review before approval"><div class="risk-terms-head"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8L14.4 13H1.6L8 1.8Z"/><path d="M8 6.2V9.2"/><circle cx="8" cy="11.3" r="0.6" fill="currentColor" stroke="none"/></svg><span>Before you approve · ${source}</span></div><div class="risk-terms-list">${chips}</div></div>`;
     }
 
     function humanizeTicketSummary(ticket) {
@@ -1774,6 +1899,243 @@ npx -y opentiara doctor</pre>
         }
       }
       return raw;
+    }
+
+    const AGENT_ICON_SLUGS = new Set([
+      "antigravity", "claude-code", "cline", "codex", "cursor",
+      "gemini-cli", "github-copilot", "openclaw", "playwright-mcp", "windsurf",
+    ]);
+    const CURRENCY_SYMBOLS = {
+      USD: "$", EUR: "€", GBP: "£", JPY: "¥", CNY: "¥", KRW: "₩", INR: "₹",
+      CAD: "CA$", AUD: "A$", CHF: "CHF ", HKD: "HK$", SGD: "S$",
+    };
+    const SYMBOL_CURRENCY = { "$": "USD", "€": "EUR", "£": "GBP", "¥": "JPY", "₩": "KRW", "₹": "INR" };
+    const ZERO_DECIMAL_CURRENCIES = new Set(["JPY", "KRW"]);
+    const AMOUNT_KEY_RE = /(amount|total|price|cost|value|sum|payment|usd|eur|krw|jpy|gbp|transfer)/i;
+    const GENERIC_MERCHANT_RE = /^(?:checkout|secure checkout|shop checkout|order summary|order review|payment|pay|confirm(?: order)?|review (?:your )?order|cart|shopping cart|sign in|log in|login|checkout page)$/i;
+
+    function normalizeCurrencyCode(value) {
+      const code = String(value || "").trim().toUpperCase();
+      return /^[A-Z]{3}$/.test(code) ? code : null;
+    }
+
+    function parseAmountCandidate(raw, explicitCurrency) {
+      if (typeof raw === "number" && Number.isFinite(raw)) {
+        const currency = normalizeCurrencyCode(explicitCurrency);
+        return { value: raw, currency, symbol: currency ? (CURRENCY_SYMBOLS[currency] || null) : null, raw };
+      }
+      if (typeof raw !== "string") return null;
+      const text = raw.trim();
+      if (!text) return null;
+      const matches = text.replace(/,/g, "").match(/-?\d+(?:\.\d+)?/g);
+      if (!matches || matches.length === 0) return null;
+      const nums = matches.map(Number).filter(Number.isFinite);
+      if (nums.length === 0) return null;
+      const value = Math.max(...nums);
+      const codeMatch = text.match(/\b(USD|EUR|GBP|JPY|KRW|CNY|CAD|AUD|CHF|HKD|SGD|INR)\b/i);
+      const symbolMatch = text.match(/[$€£¥₩₹]/);
+      const symbolCurrency = symbolMatch ? (SYMBOL_CURRENCY[symbolMatch[0]] || null) : null;
+      const currency = normalizeCurrencyCode(explicitCurrency) || normalizeCurrencyCode(codeMatch?.[1]) || symbolCurrency;
+      const symbol = symbolMatch?.[0] || (currency ? (CURRENCY_SYMBOLS[currency] || null) : null);
+      return { value, currency, symbol, raw: text };
+    }
+
+    function collectBoundAmountCandidate(boundParams, depth = 0) {
+      if (boundParams == null || depth > 3) return null;
+      if (typeof boundParams === "number" || typeof boundParams === "string") {
+        return parseAmountCandidate(boundParams);
+      }
+      if (typeof boundParams !== "object") return null;
+      const entries = Object.entries(boundParams);
+      let localCurrency = null;
+      for (const [key, val] of entries) {
+        if (/^currency(?:_code|code)?$/i.test(key) && typeof val === "string") {
+          localCurrency = normalizeCurrencyCode(val);
+        }
+      }
+      let best = null;
+      for (const [key, val] of entries) {
+        let candidate = null;
+        if (AMOUNT_KEY_RE.test(key) && (typeof val === "number" || typeof val === "string")) {
+          candidate = parseAmountCandidate(val, localCurrency || normalizeCurrencyCode(key));
+        } else if (val && typeof val === "object" && key !== "requestedSchema") {
+          candidate = collectBoundAmountCandidate(val, depth + 1);
+        }
+        if (candidate && (best === null || candidate.value > best.value)) best = candidate;
+      }
+      return best;
+    }
+
+    function formatAmountCandidate(candidate) {
+      if (!candidate) return null;
+      const currency = candidate.currency || null;
+      const symbol = currency ? (CURRENCY_SYMBOLS[currency] || candidate.symbol || null) : candidate.symbol || null;
+      if (currency && symbol) {
+        const zeroDec = ZERO_DECIMAL_CURRENCIES.has(currency);
+        try {
+          const num = new Intl.NumberFormat("en-US", {
+            minimumFractionDigits: zeroDec ? 0 : 2,
+            maximumFractionDigits: zeroDec ? 0 : 2,
+          }).format(candidate.value);
+          return { display: `${symbol}${num}`, code: currency };
+        } catch {
+          return { display: `${symbol}${candidate.value}`, code: currency };
+        }
+      }
+      if (typeof candidate.raw === "string") {
+        const cleaned = candidate.raw.replace(/\b(?:USD|EUR|GBP|JPY|KRW|CNY|CAD|AUD|CHF|HKD|SGD|INR)\b/ig, "").trim();
+        if (/[$€£¥₩₹]/.test(cleaned)) return { display: cleaned.replace(/\s+/g, " "), code: currency };
+      }
+      const hasFraction = !Number.isInteger(candidate.value) || (typeof candidate.raw === "string" && /\.\d/.test(candidate.raw));
+      try {
+        const num = new Intl.NumberFormat("en-US", {
+          minimumFractionDigits: hasFraction ? 2 : 0,
+          maximumFractionDigits: hasFraction ? 2 : 0,
+        }).format(candidate.value);
+        return { display: currency ? `${currency} ${num}` : num, code: null };
+      } catch {
+        return { display: String(candidate.value), code: null };
+      }
+    }
+
+    function resolveApprovalAmount(ticket) {
+      const topCurrency = normalizeCurrencyCode(ticket?.currency || ticket?.currencyCode || ticket?.currency_code);
+      let candidate = null;
+      for (const key of ["amount", "total", "price", "cost"]) {
+        if (ticket && (typeof ticket[key] === "number" || typeof ticket[key] === "string")) {
+          const parsed = parseAmountCandidate(ticket[key], topCurrency);
+          if (parsed && (candidate === null || parsed.value > candidate.value)) candidate = parsed;
+        }
+      }
+      const boundCandidate = collectBoundAmountCandidate(ticket?.boundParams);
+      if (boundCandidate) {
+        if (!boundCandidate.currency && topCurrency) {
+          boundCandidate.currency = topCurrency;
+          boundCandidate.symbol = CURRENCY_SYMBOLS[topCurrency] || boundCandidate.symbol;
+        }
+        if (!candidate || boundCandidate.value > candidate.value) candidate = boundCandidate;
+      }
+      if (candidate) return formatAmountCandidate(candidate);
+      const visibleAmounts = Array.isArray(ticket?.pageState?.visibleAmounts) ? ticket.pageState.visibleAmounts : [];
+      let pageBest = null;
+      for (const raw of visibleAmounts) {
+        const parsed = parseAmountCandidate(raw, topCurrency);
+        if (parsed && (pageBest === null || parsed.value > pageBest.value)) pageBest = parsed;
+      }
+      if (pageBest) {
+        if (!pageBest.currency && topCurrency) {
+          pageBest.currency = topCurrency;
+          pageBest.symbol = CURRENCY_SYMBOLS[topCurrency] || pageBest.symbol;
+        }
+        return formatAmountCandidate(pageBest);
+      }
+      return null;
+    }
+
+    function getTicketOriginHost(ticket) {
+      const raw = String(ticket?.origin || ticket?.pageState?.origin || "").trim();
+      if (!raw) return "";
+      try {
+        return new URL(raw).host;
+      } catch {
+        return raw.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").split(/[/?#]/)[0];
+      }
+    }
+
+    function findStringFieldDeep(obj, keyPattern, depth = 0) {
+      if (obj == null || depth > 3 || typeof obj !== "object") return "";
+      const entries = Object.entries(obj);
+      for (const [key, val] of entries) {
+        if (keyPattern.test(key) && (typeof val === "string" || typeof val === "number")) {
+          const text = String(val).trim();
+          if (text) return text;
+        }
+      }
+      for (const [, val] of entries) {
+        if (val && typeof val === "object") {
+          const nested = findStringFieldDeep(val, keyPattern, depth + 1);
+          if (nested) return nested;
+        }
+      }
+      return "";
+    }
+
+    function pickMerchantName(ticket) {
+      const bound = findStringFieldDeep(
+        ticket?.boundParams,
+        /^(?:merchant_name|merchantname|merchant|store_name|store|vendor|payee|seller|site_name|brand)$/i,
+      );
+      if (bound && bound.length <= 80) return bound;
+      for (const raw of [ticket?.pageState?.title, ticket?.pageState?.heading]) {
+        const text = String(raw || "").replace(/\s+/g, " ").trim();
+        if (!text) continue;
+        const parts = text.split(/\s+[—–|·]\s+|\s+-\s+/).map((part) => part.trim()).filter(Boolean);
+        for (const part of parts) {
+          if (part.length >= 2 && part.length <= 80 && !GENERIC_MERCHANT_RE.test(part)) return part;
+        }
+      }
+      return "";
+    }
+
+    function getTicketVaultRef(ticket) {
+      const direct = typeof ticket?.vaultRef === "string" ? ticket.vaultRef.trim() : "";
+      if (direct) return direct;
+      return findStringFieldDeep(ticket?.boundParams, /^vault_?ref$/i);
+    }
+
+    function ticketMentionsCard(ticket, vaultRef) {
+      const parts = [vaultRef || ""];
+      try { parts.push(JSON.stringify(ticket?.boundParams || {})); } catch {}
+      const haystack = parts.join(" ").toLowerCase();
+      return /(?:^|[^a-z])(?:cards?|credit|debit|visa|mastercard|amex|discover|cardholder|last4)(?:[^a-z]|$)/.test(haystack);
+    }
+
+    function renderApprovalIsolationHtml(ticket) {
+      const vaultRef = getTicketVaultRef(ticket);
+      let text;
+      if (vaultRef) {
+        if (ticket?.kind === "blind_totp") text = "TOTP secret kept in local vault";
+        else if (ticketMentionsCard(ticket, vaultRef)) text = "Card kept in local vault";
+        else text = "Secret kept in local vault";
+      } else {
+        text = "No secret in this request";
+      }
+      return `
+        <div class="appr-isolation">
+          <div class="appr-iso-left">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="var(--emerald)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>
+            <span class="appr-iso-text">${escapeHtml(text)}</span>
+          </div>
+          <span class="appr-iso-badge">0 B to model</span>
+        </div>`;
+    }
+
+    function renderAgentPillHtml(agent) {
+      const name = String(agent || "agent").trim() || "agent";
+      const slug = name.toLowerCase();
+      const iconHtml = AGENT_ICON_SLUGS.has(slug)
+        ? `<img class="appr-agent-icon" src="/assets/agents/${encodeURIComponent(slug)}.svg" alt="" width="12" height="12" />`
+        : "";
+      return `<span class="appr-agent">${iconHtml}<span>${escapeHtml(name)}</span></span>`;
+    }
+
+    function shortDigestLabel(digest) {
+      const raw = String(digest || "").trim();
+      if (!raw) return "";
+      const hasPrefix = raw.startsWith("sha256:");
+      const hex = hasPrefix ? raw.slice(7) : raw;
+      if (hex.length <= 12) return hasPrefix ? raw : `sha256:${raw}`;
+      return `${hasPrefix ? "sha256:" : ""}${hex.slice(0, 4)}…${hex.slice(-4)}`;
+    }
+
+    function summarizeBoundValue(value) {
+      let text;
+      if (typeof value === "object" && value !== null) {
+        try { text = JSON.stringify(value); } catch { text = String(value); }
+      } else {
+        text = String(value);
+      }
+      return text.length > 220 ? `${text.slice(0, 219)}…` : text;
     }
 
     function renderInbox() {
@@ -1865,7 +2227,8 @@ npx -y opentiara doctor</pre>
         const isFocused = focusedTicketId && ticket.id === focusedTicketId;
         card.id = `ticket-${ticket.id}`;
         card.dataset.ticketId = ticket.id;
-        card.className = `ticket-card ${ticket.status}${isFocused ? " focused-ticket" : ""}`;
+        const isApprovalCard = ticket.status === "PAUSED_FOR_HUMAN";
+        card.className = `ticket-card ${ticket.status}${isApprovalCard ? " approval-card-v3" : ""}${isFocused ? " focused-ticket" : ""}`;
         if (isFocused) focusedCardEl = card;
 
         let bodyHtml = "";
@@ -1891,7 +2254,6 @@ npx -y opentiara doctor</pre>
             </div>
             <div id="otp-msg-${ticket.id}" style="font-size:11.5px;font-weight:600;font-family:var(--mono);"></div>`;
         } else if (ticket.status === "PAUSED_FOR_HUMAN") {
-          const riskPill = ticket.riskLevel === "critical" ? "crimson" : "amber";
           let elicitHtml = "";
           if (ticket.boundParams?.elicitationMode === "url" && typeof ticket.boundParams?.url === "string") {
             try {
@@ -1922,29 +2284,77 @@ npx -y opentiara doctor</pre>
               elicitHtml = `<div data-elicit-form="${escapeHtml(ticket.id)}" style="display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);">${fieldsHtml}</div>`;
             }
           }
+          const amount = resolveApprovalAmount(ticket);
+          const originHost = getTicketOriginHost(ticket);
+          const summaryText = humanizeTicketSummary(ticket);
+          const merchantName = pickMerchantName(ticket) || originHost || summaryText || "Approval";
+          const showOrigin = Boolean(originHost && originHost !== merchantName);
+          const amountHtml = amount
+            ? `<div class="appr-amount">${escapeHtml(amount.display)}${amount.code ? `<span class="appr-amount-currency">${escapeHtml(amount.code)}</span>` : ""}</div>`
+            : "";
+          const approveLabel = amount ? `Approve ${amount.display}` : "Approve";
+          const digestShort = shortDigestLabel(ticket.approvalDigest || ticket.pageStateDigest || "");
+          const previewHtml = isSafeViewportUri(ticket.viewport)
+            ? `<div class="viewport-stage" style="min-height:0;max-height:170px;"><img src="${escapeHtml(ticket.viewport)}" alt="Approval preview" /></div>`
+            : "";
+          const boundRows = ticket.boundParams
+            ? Object.entries(ticket.boundParams)
+                .filter(([k]) => k !== "requestedSchema")
+                .slice(0, 8)
+                .map(([k, v]) => `<div class="kv-row"><span class="kv-label">${escapeHtml(k)}</span><span class="kv-value">${escapeHtml(summarizeBoundValue(v))}</span></div>`)
+                .join("")
+            : "";
+          const safeId = escapeHtml(ticket.id);
           bodyHtml += `
-            <div class="ticket-kicker-row">
-              <span class="ticket-kicker amber">PAUSED_FOR_HUMAN</span>
-              <span class="pill ${riskPill}">${escapeHtml(String(ticket.riskLevel || "high").toUpperCase())}</span>
+            <div class="appr-head">
+              <div class="appr-brand">
+                <img class="appr-brand-logo" src="/assets/opentiara-icon.png" alt="OpenTiara" width="24" height="24" />
+                <span class="appr-brand-text">OpenTiara <span class="appr-brand-sep">·</span> <span class="appr-brand-sub">Approval</span></span>
+              </div>
+              ${renderAgentPillHtml(ticket.agent)}
             </div>
-            <h3 class="ticket-title">${escapeHtml(humanizeTicketSummary(ticket))}</h3>
+            <div class="appr-hero">
+              <div class="appr-merchant-row">
+                <span class="appr-merchant">${escapeHtml(merchantName)}</span>
+                ${showOrigin ? `<span class="appr-origin">${escapeHtml(originHost)}</span>` : ""}
+              </div>
+              ${amountHtml}
+              <div class="appr-summary">${escapeHtml(summaryText)}</div>
+            </div>
             ${renderRiskTermsHtml(ticket)}
-            <div class="kv-table">
-              <div class="kv-row"><span class="kv-label">Agent</span><span class="kv-value">${escapeHtml(ticket.agent)}</span></div>
-              ${ticket.origin ? `<div class="kv-row"><span class="kv-label">Origin</span><span class="kv-value">${escapeHtml(ticket.origin)}</span></div>` : ""}
-              <div class="kv-row"><span class="kv-label">Action</span><span class="kv-value">${escapeHtml(ticket.action)}</span></div>
-              ${ticket.vaultRef ? `<div class="kv-row"><span class="kv-label">Vault Ref</span><span class="kv-value emerald">${escapeHtml(ticket.vaultRef)} (0 B)</span></div>` : ""}
-              ${ticket.boundParams ? Object.entries(ticket.boundParams).filter(([k]) => k !== "requestedSchema").slice(0, 4).map(([k, v]) => `<div class="kv-row"><span class="kv-label">${escapeHtml(k)}</span><span class="kv-value">${escapeHtml(typeof v === "object" ? JSON.stringify(v) : String(v))}</span></div>`).join("") : ""}
-              ${ticket.boundParams && ticket.approvalDigest ? `<div class="kv-row"><span class="kv-label">Binding</span><span class="kv-value emerald">${escapeHtml(String(ticket.approvalDigest).slice(0, 22))}…</span></div>` : ""}
-              ${ticket.pageState ? `<div class="kv-row"><span class="kv-label">Page</span><span class="kv-value">${escapeHtml([ticket.pageState.title, ticket.pageState.pathname].filter(Boolean).join(" · ") || ticket.pageState.origin || "/")}</span></div>` : ""}
-              ${ticket.pageState && Array.isArray(ticket.pageState.visibleAmounts) && ticket.pageState.visibleAmounts.length > 0 ? `<div class="kv-row"><span class="kv-label">Amounts</span><span class="kv-value amber">${escapeHtml(ticket.pageState.visibleAmounts.slice(0, 4).join(", "))}</span></div>` : ""}
-              ${ticket.pageStateDigest ? `<div class="kv-row"><span class="kv-label">State Hash</span><span class="kv-value emerald">${escapeHtml(String(ticket.pageStateDigest).slice(0, 22))}…</span></div>` : ""}
-            </div>
             ${elicitHtml}
-            ${isSafeViewportUri(ticket.viewport) ? `<div class="viewport-stage" style="min-height:0;max-height:170px;"><img src="${escapeHtml(ticket.viewport)}" alt="Approval preview" /></div>` : ""}
-            <div class="action-bar">
-              <button class="btn btn-primary" data-h-approve="${ticket.id}" type="button" style="flex:1;">Approve &amp; Continue</button>
-              <button class="btn btn-danger" data-h-reject="${ticket.id}" type="button">Reject</button>
+            ${renderApprovalIsolationHtml(ticket)}
+            <details class="appr-details">
+              <summary class="appr-details-summary">
+                <span class="appr-details-left">
+                  <svg class="appr-chev" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>
+                  <span>Technical details</span>
+                </span>
+                ${digestShort ? `<span class="appr-details-hash">${escapeHtml(digestShort)}</span>` : ""}
+              </summary>
+              <div class="appr-details-body">
+                ${previewHtml}
+                <div class="kv-table">
+                  <div class="kv-row"><span class="kv-label">Status</span><span class="kv-value amber">${escapeHtml(ticket.status)}${ticket.riskLevel ? ` · ${escapeHtml(String(ticket.riskLevel).toUpperCase())}` : ""}</span></div>
+                  <div class="kv-row"><span class="kv-label">Agent</span><span class="kv-value">${escapeHtml(ticket.agent)}</span></div>
+                  ${ticket.origin ? `<div class="kv-row"><span class="kv-label">Origin</span><span class="kv-value">${escapeHtml(ticket.origin)}</span></div>` : ""}
+                  <div class="kv-row"><span class="kv-label">Action</span><span class="kv-value">${escapeHtml(ticket.action)}</span></div>
+                  ${ticket.vaultRef ? `<div class="kv-row"><span class="kv-label">Vault Ref</span><span class="kv-value emerald">${escapeHtml(ticket.vaultRef)} (0 B)</span></div>` : ""}
+                  ${boundRows}
+                  ${ticket.approvalDigest ? `<div class="kv-row"><span class="kv-label">Binding</span><span class="kv-value emerald">${escapeHtml(String(ticket.approvalDigest))}</span></div>` : ""}
+                  ${ticket.pageState ? `<div class="kv-row"><span class="kv-label">Page</span><span class="kv-value">${escapeHtml([ticket.pageState.title, ticket.pageState.pathname].filter(Boolean).join(" · ") || ticket.pageState.origin || "/")}</span></div>` : ""}
+                  ${ticket.pageState && Array.isArray(ticket.pageState.visibleAmounts) && ticket.pageState.visibleAmounts.length > 0 ? `<div class="kv-row"><span class="kv-label">Amounts</span><span class="kv-value amber">${escapeHtml(ticket.pageState.visibleAmounts.slice(0, 4).join(", "))}</span></div>` : ""}
+                  ${ticket.pageState && Array.isArray(ticket.pageState.primaryButtons) && ticket.pageState.primaryButtons.length > 0 ? `<div class="kv-row"><span class="kv-label">Buttons</span><span class="kv-value">${escapeHtml(ticket.pageState.primaryButtons.slice(0, 4).join(", "))}</span></div>` : ""}
+                  ${ticket.pageStateDigest ? `<div class="kv-row"><span class="kv-label">State Hash</span><span class="kv-value emerald">${escapeHtml(String(ticket.pageStateDigest))}</span></div>` : ""}
+                  <div class="kv-row"><span class="kv-label">Ticket</span><span class="kv-value">${safeId}</span></div>
+                  ${ticket.createdAt ? `<div class="kv-row"><span class="kv-label">Created</span><span class="kv-value">${escapeHtml(ticket.createdAt)}</span></div>` : ""}
+                  ${Array.isArray(ticket.timeline) && ticket.timeline.length > 0 ? `<div class="kv-row"><span class="kv-label">Audit</span><span class="kv-value">${escapeHtml(String(ticket.timeline[ticket.timeline.length - 1]?.message || ""))}</span></div>` : ""}
+                </div>
+              </div>
+            </details>
+            <div class="appr-actions">
+              <button class="appr-btn appr-btn-approve" data-h-approve="${safeId}" type="button">${escapeHtml(approveLabel)}</button>
+              <button class="appr-btn appr-btn-decline" data-h-reject="${safeId}" type="button">Decline</button>
             </div>`;
         } else if (ticket.status === "LIVE_TAKEOVER") {
           bodyHtml += `
@@ -2107,7 +2517,7 @@ npx -y opentiara doctor</pre>
           if (btn.disabled) return;
           btn.disabled = true;
           const prevText = btn.textContent;
-          btn.textContent = "Rejecting…";
+          btn.textContent = "Declining…";
           try {
             const res = await api(`/api/handoffs/${btn.dataset.hReject}/reject`, { method: "POST" });
             if (res?.ticket) applyTicketUpdate(res.ticket);
