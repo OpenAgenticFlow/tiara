@@ -1,6 +1,8 @@
-# Human Handoff Protocol (HHP v1.0) — Normative Specification
+# Human Handoff Protocol envelopes (HHP v1.0) — Internal Specification
 
-**Status:** Stable Draft (`v1.0.0`) · **License:** Apache-2.0 · **Reference Runtimes:** OpenTiara Node.js Core (`src/`) & OpenTiara Rust Daemon (`tiara-rs/`)
+**Status:** Stable Draft (`v1.0.0`) · **License:** Apache-2.0 · **Reference Runtimes:** OpenTiara Node.js Core (`src/`) and optional Rust workspace (`tiara-rs/`)
+
+> **Naming:** `HHP-*` (`HHP-PAGE-V1`, `HHP-APPROVE-V1`, `HHP-RECEIPT-V1`, `HHP-1.0`) are protocol headers and envelopes used inside OpenTiara. They are **not** a separate product name; the product is **OpenTiara**.
 
 The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, and **MAY** in this document are to be interpreted as described in RFC 2119.
 
@@ -8,14 +10,14 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, and *
 
 ## 1. Purpose & Trust Model
 
-The **Human Handoff Protocol (HHP v1.0)** defines a zero-knowledge, local-first control plane between an **Untrusted AI Agent** (`Claude Code`, `browser-use`, `Playwright MCP`, or any MCP/HTTP caller), a **Local Hub** (`127.0.0.1` / Tailscale CGNAT `100.64.0.0/10`), and a **Paired Human Companion** (Phone Browser PWA, `ntfy`/`Telegram` push channel, or optional Android Companion APK).
+The **Human Handoff Protocol (HHP v1.0)** defines a local-first, blind-by-design control plane between an **Untrusted AI Agent** (`Claude Code`, `browser-use`, `Playwright MCP`, or any MCP/HTTP caller), a **Local Hub** (`127.0.0.1` / Tailscale CGNAT `100.64.0.0/10`), and a **Paired Human Companion** (Phone Browser PWA, `ntfy`/`Telegram` push channel, or optional Android Companion APK).
 
 ### 1.1 Five Non-Overridable P0 Security Invariants
-1. **Zero Secret Exposure to LLMs:** Plaintext passwords, SMS/push OTP codes, and raw notification bodies **MUST NOT** enter MCP `stdout`, LLM prompts, HTTP responses, SSE streams, push payloads, or disk logs.
+1. **Blind Secret Handling:** Plaintext passwords, SMS/push OTP codes, and raw notification bodies **MUST NOT** be returned to the model through MCP `stdout`, HTTP responses, SSE streams, push payloads, or disk logs on specified blind paths. (Implementations and integrations are tested with synthetic canaries; pattern-based DLP remains best-effort.)
 2. **Hardcoded `PAUSED_FOR_HUMAN`:** Irreversible actions (`pay`, `transfer`, `checkout`, `delete_account`, `send_email`, `grant_oauth`, `confirm_booking`, etc., after Unicode NFKC + zero-width/bidi + homoglyph normalization) **MUST** halt in `PAUSED_FOR_HUMAN` and **MUST NOT** be overridable by agent flags or prompts.
 3. **Zero Open Public Ports:** The Hub **MUST** bind strictly to loopback (`127.0.0.1`, `localhost`, `::1`) or Tailscale CGNAT (`100.64.0.0/10`). Chrome CDP **MUST** remain loopback-only.
 4. **Sanitized Screen Observations:** Third-party DOM, OCR, or notification text returned to agents **MUST** be wrapped in `<untrusted_screen_output>...</untrusted_screen_output>` with nested/fullwidth closing tags neutralized and Trojan-Source bidirectional control characters stripped.
-5. **Linear-Time Regexes & Origin Pinning:** Custom firewall regexes **MUST** be linear-time safe (no backreferences, adjacent unbounded wildcards, nested quantifiers, or quantified alternations). Blind DOM injection **MUST** atomically verify `location.origin` matches the scoped challenge origin and reject embedded URL userinfo (`user@host`).
+5. **Linear-Time Regexes & Origin Pinning:** Custom tripwire regexes **MUST** be linear-time safe (no backreferences, adjacent unbounded wildcards, nested quantifiers, or quantified alternations). Blind DOM injection **MUST** atomically verify `location.origin` matches the scoped challenge origin and reject embedded URL userinfo (`user@host`).
 
 ---
 
@@ -57,7 +59,7 @@ Agents inside Docker containers, macOS VMs, or remote workflows connect over aut
 ### 3.1 `tiara_request_blind_otp`
 Requests a single-use 4–8 digit OTP scoped strictly to `origin` and injects it directly into `selector` via loopback Chrome CDP with atomic `location.origin === origin` verification.
 - **Inputs:** `origin` (required), `selector` (required), `agent`, `tab_url`, `service_hint`, `timeout_sec` (default `120`).
-- **Sanitized Return:** `{"status":"injected","ticketId":"...","origin":"...","selector":"...","masked":"••••••"}` (0 plaintext bytes).
+- **Sanitized Return:** `{"status":"injected","ticketId":"...","origin":"...","selector":"...","masked":"••••••"}` (secret is injected into the page, not returned).
 
 ### 3.2 `tiara_request_blind_fill`
 Resolves a local secret (`vault_ref`) via the cross-platform vault router (`macOS Keychain`, `bw://`, `op://`, `secret-service://`, `wincred://`) gated behind `PAUSED_FOR_HUMAN` approval by default.
@@ -99,7 +101,7 @@ QUEUED
 
 ## 5. Application-Layer E2E Encryption (`tiara-e2e-v1`)
 
-To guarantee zero-knowledge confidentiality even across TLS-terminating tunnels (e.g., Cloudflare Quick Tunnel), HHP v1.0 specifies `tiara-e2e-v1`:
+To keep OTP and approval payloads unreadable at TLS-terminating relays (e.g., Cloudflare Quick Tunnel), HHP v1.0 specifies `tiara-e2e-v1`:
 
 - **Hub Public Key Discovery (`GET /api/crypto/pubkey`):** Returns `{ protocol: "tiara-e2e-v1", curve: "P-256", keyId, pub }`, where `pub` is base64url(65-byte uncompressed SEC1 P-256 point `0x04 || X[32] || Y[32]`) and `keyId` is the first 16 hex characters of `SHA-256(pubRaw)`.
 - **Envelope (`Content-Type: application/vnd.opentiara.e2e+json`):**
@@ -128,7 +130,7 @@ To guarantee zero-knowledge confidentiality even across TLS-terminating tunnels 
 
 ---
 
-## 7. Zero-Trust Blind CDP Firewall (`tiara-cdp-proxy`)
+## 7. Blind CDP Proxy (`tiara-cdp-proxy`)
 
 When an untrusted agent requires browser access alongside OpenTiara, it **SHOULD** connect through the loopback `tiara-cdp-proxy` (`--cdp-proxy-port 9223`) rather than raw Chrome CDP. The proxy **MUST**:
 - Block credential/cookie extraction methods (`Network.getCookies`, `Network.getAllCookies`, `Storage.getCookies`, `Network.getRequestPostData`, `Network.getResponseBody`, `Fetch.enable`, `Debugger.setBreakpoint*`, `Debugger.getScriptSource`) with JSON-RPC `-32003`.
@@ -155,7 +157,7 @@ OpenTiara bridges official **MCP Elicitation (`elicitation/create`)** requests b
 1. **Upstream MCP Server → `opentiara proxy` → Phone (`PAUSED_FOR_HUMAN` / `LIVE_TAKEOVER`):**
    - In `auto` (default) or `always` mode (`--bridge-elicitation`), `opentiara proxy` augments `initialize` `capabilities.elicitation` (`{ form: {}, url: {} }`) for missing modes and routes upstream `elicitation/create` requests to the paired mobile Pocket Inbox.
    - **URL Mode** (`mode: "url"`): Validates strictly `https://` or loopback `http://` without embedded userinfo, enforces `policy.blocked_origins`, and emits `notifications/elicitation/complete` upon acceptance.
-   - **Form Mode** (`mode: "form"`): Enforces flat primitive JSON Schemas (`string`, `number`, `integer`, `boolean`) and **MUST** reject any schema field requesting credentials or secrets (`password`, `otp`, `totp`, `pin`, `cvv`, `token`, `secret`, `api_key`, etc.) with JSON-RPC `-32003` (`TIARA_ELICITATION_SECRET_BLOCKED`) — preserving Invariant #1 (**0 B to LLMs**).
+   - **Form Mode** (`mode: "form"`): Enforces flat primitive JSON Schemas (`string`, `number`, `integer`, `boolean`) and **MUST** reject any schema field requesting credentials or secrets (`password`, `otp`, `totp`, `pin`, `cvv`, `token`, `secret`, `api_key`, etc.) with JSON-RPC `-32003` (`TIARA_ELICITATION_SECRET_BLOCKED`) — preserving Invariant #1 (blind secret handling).
    - Outcomes map deterministically: `approved` / `handed_back` → `accept`, `rejected` → `decline`, `expired` / `killed` → `cancel`.
 2. **OpenTiara MCP Server → Desktop Client URL Elicitation (`--elicitation-interop`):**
    - When an MCP client advertises `capabilities.elicitation.url`, OpenTiara may emit a best-effort URL Mode `elicitation/create` pointing strictly to `/#ticket=<ticketId>` (never including pairing tokens) alongside mobile push, and sends `notifications/elicitation/complete` as soon as the phone resolves the ticket.

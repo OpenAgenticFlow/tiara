@@ -313,7 +313,7 @@ export function inspectToolOutput({
 export function formatOutputFirewallBanner(scan, { color = true } = {}) {
   const { magenta, red, cyan, dim, reset } = ansiPalette(color);
 
-  const latency = typeof scan?.latencyMs === "number" ? `${scan.latencyMs.toFixed(2)}ms` : "<0.1ms";
+  const latency = typeof scan?.latencyMs === "number" ? `${scan.latencyMs.toFixed(2)}ms` : "n/a";
   const parts = [];
   if (scan.secretCount > 0) {
     parts.push(`${scan.secretCount} secret(s) redacted (${scan.bytesRedacted} B -> 0 B to LLM)`);

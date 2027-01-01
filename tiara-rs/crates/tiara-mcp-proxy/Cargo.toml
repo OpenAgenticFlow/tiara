@@ -8,7 +8,7 @@ documentation = "https://docs.rs/tiara-mcp-proxy"
 readme = "README.md"
 keywords = ["security", "mcp", "proxy", "ai-agent", "jsonrpc"]
 categories = ["development-tools", "network-programming"]
-description = "Pure-Rust MCP stdio JSON-RPC 2.0 Action Proxy with TOFU Rug-Pull Lockfile (RP-001/RP-002), batch-frame fail-close, and Output DLP."
+description = "Rust MCP stdio JSON-RPC 2.0 action proxy with TOFU rug-pull lockfile (RP-001/RP-002), batch-frame fail-close, and Output DLP."
 
 [dependencies]
 tiara-firewall = { version = "1.0.5", path = "../tiara-firewall" }

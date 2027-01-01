@@ -6,9 +6,9 @@ license = "Apache-2.0"
 repository = "https://github.com/OpenAgenticFlow/tiara"
 documentation = "https://docs.rs/tiara-rs"
 readme = "README.md"
-keywords = ["security", "ai-agent", "mcp", "firewall", "sandbox"]
+keywords = ["security", "ai-agent", "mcp", "approval", "sandbox"]
 categories = ["command-line-utilities", "authentication"]
-description = "Pure-Rust OpenTiara Human Sidecar daemon with zeroize vault, <100 LOC guard, HTTP control plane, and HHP v1.0 MCP server."
+description = "Rust OpenTiara daemon and CLI: HHP v1.0 approval handoff, state binding and receipts, zeroize vault, <100 LOC guard, optional hook engine, and MCP server."
 
 [workspace]
 members = [

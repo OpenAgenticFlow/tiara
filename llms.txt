@@ -1,6 +1,8 @@
 # OpenTiara
 
-> Desktop-First Little Snitch for AI coding agents (9 ecosystems): a 5-crate Pure-Rust security engine (`tiara-rs`, `tiara-firewall`, `tiara-mcp-proxy`, `tiara-sandbox`, 97-LOC `tiara-guard`) paired with a zero-dependency Node.js `npx` launcher that blocks secret exfiltration (.env, ~/.ssh, cloud keys, browser cookies) from prompt-injected skills and poisoned MCP servers in <2ms. Apache-2.0, zero cloud, zero telemetry.
+> Clear approvals for AI agents. Open-source local-first Trusted Surface / human approval layer between AI agents and irreversible actions: outcome and risk preview, approval bound to the approved state, re-check before execution (409 DOM_STATE_DRIFT), and a signed tamper-evident receipt. Repo: OpenAgenticFlow/tiara · npm/PyPI/CLI: opentiara · Rust crates: tiara-* · HHP-* are protocol headers/envelopes, not a product name. Apache-2.0, zero cloud, zero telemetry.
+
+The local regex/hook layer is a fast tripwire, not a security boundary: command-string rules can be bypassed (globbing, alternative flags, scripts). OpenTiara is not an OS sandbox, secret vault, or MCP scanner — it works alongside them (OpenShell, anthropics/sandbox-runtime, nono, bubblewrap/Seatbelt/Docker; OneCLI, Infisical, 1Password; agentgateway, snyk/agent-scan). Measured hook cold-start latency is ~170 ms pass / ~190 ms block on the v1.0.5 JS path; `npx -y opentiara hook` is not version-pinned yet, and the Rust core is not the default hook path today. Telegram/Slack/Discord/ntfy channels, extra vault adapters, and the PWA tunnel are experimental; M-of-N quorum, SIEM export, and signed org policy are contrib-candidate (frozen until design partner demand).
 
 Repository: https://github.com/OpenAgenticFlow/tiara · npm: opentiara · Docs index for AI agents: this file
 
@@ -11,9 +13,11 @@ Repository: https://github.com/OpenAgenticFlow/tiara · npm: opentiara · Docs i
 
 ## Product docs
 
-- [README](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/README.md): overview, commands, supported platforms
+- [README](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/README.md): overview, how it works, honest limits, roadmap
+- [Compatibility](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/compatibility.md): hook support, events, gaps across 9 coding agents, Agent Hooks v0.8 alignment status
 - [FAQ](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/FAQ.md)
 - [Comparison](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/COMPARISON.md)
+- [Security Policy](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/SECURITY.md): threat model and non-goals
 - [What Leaves Your Machine](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/WHAT_LEAVES_YOUR_MACHINE.md)
 - [Privacy Receipt](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/PRIVACY_RECEIPT.md)
 - [Safe YOLO & LLM Cloak Proxy](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/CLOAK_AND_YOLO.md)

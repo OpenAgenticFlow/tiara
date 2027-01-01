@@ -1,54 +1,103 @@
-# How OpenTiara Compares & Compatible Engines (2026)
+# How OpenTiara Compares (2027)
 
-OpenTiara is **not** another LLM or browser runtime — it is **Little Snitch for Claude Code, OpenClaw & MCP** backed by an open-source, local-first **Human Sidecar (`HHP v1.0`)**. It stops indirect prompt injection, rogue `SKILL.md` secret theft, and MCP `tools/list` poisoning in `<0.1ms` with exact `SKILL.md:line` attribution, while providing 0-byte Blind Vault injection, Blind CDP Firewall, and hardware-signed `PAUSED_FOR_HUMAN` approvals alongside the agents you already run.
+**OpenTiara is an open-source Trusted Surface — the human approval layer between
+an AI agent and an irreversible action.** Its line is: *Clear approvals for AI
+agents.* Ask only when an action cannot be undone, show the real outcome and
+risk terms instead of a raw command, bind the approval to the exact state you
+approved, re-check it before execution, and leave a signed, tamper-evident
+receipt.
 
----
+It is **not** an OS sandbox, **not** a secret vault, and **not** an MCP scanner.
+Those layers are already well served; OpenTiara is built to sit beside them.
 
-## 2026 Landscape Comparison
-
-| Dimension | Manual Hooks / Containers | `Claude Code /rc` | `Playwright MCP --extension` | `1Password + Browserbase` | **OpenTiara (`v1.0.0` GA · `HHP v1.0`)** |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Primary Role** | Ad-hoc regexes or heavy VM sandboxes | Remote terminal/IDE session control | Connects MCP agents to local Chrome tabs | Commercial vault inside a hosted cloud browser | **Real-time `<0.1ms` AI agent exfiltration firewall + local-first Human Sidecar** |
-| **Rogue `SKILL.md` & Exfiltration Defense** | Fragile shell regexes; no symlink/homoglyph defense | Terminal prompts only; no secret-read cut | None | None for local CLI/skills | **6 linear-time `O(n)` rule sets (5-crate Pure-Rust + Node), symlink/Unicode/octal/brace/quote-split normalization, exact `SKILL.md:line` attribution + `opentiara scan` + `opentiara yolo` / `cloak`** |
-| **MCP `tools/list` Poisoning Guard** | None | None | None | None | **`opentiara proxy` cuts poisoned tool descriptions (`-32003 TIARA_PROXY_TOOL_POISONING`) before LLM sees them** |
-| **Bidirectional Output Secret DLP** | None | None | None | None | **12 egress rules redact leaked keys/tokens (`0 B to LLM`) + quarantine indirect prompt injection in `tools/call` responses & `PostToolUse` / `tool:post`** |
-| **Interactive Little Snitch & Live Lab** | Manual YAML edits | Terminal prompts only | None | None | **1-tap Keep Blocked / Always Allow + live `SMART/STRICT/AUDIT` toggle + Web Live Attack Simulator Lab & 20-attack `opentiara demo redteam`** |
-| **Hard Interception Outside the LLM** | Container boundary only | Terminal prompts only | Cooperative tool calls only | Vendor cloud vault gate | **`opentiara shield` + OpenClaw `tool:pre` + `opentiara proxy` + Blind CDP Firewall (`TIARA_BLIND_CDP_FROZEN`)** |
-| **Passkeys, Turnstile, 2FA & Blind Fill** | Manual at desk | Manual at desk | Shares cookies; no blind OTP/fill | Hosted browser + paid subscription | **Local Chrome reuse + 0 B Blind OTP/TOTP/Fill + 5s Tap/Drag Phone Takeover** |
-| **Post-Approval Integrity & Receipts** | None | Session transcript | Raw tool logs | Vendor audit logs | **`HHP-PAGE-V1` drift lock (`409`), `HHP-APPROVE-V1` P-256 signing, `HHP-RECEIPT-V1` & `HHP-AUDIT-ANCHOR-V1`** |
-| **Hosting & Privacy** | Local | Anthropic cloud relay | Local (no E2E mobile hub) | Cloud browser & vendor lock-in | **100% Apache-2.0 · zero cloud · zero deps (`dependencies: {}`) · `tiara-e2e-v1` E2E** |
-
-> **Rule of thumb:** Put **OpenTiara** in front of `Claude Code`, `OpenClaw`, `Cursor`, `Playwright MCP`, and `browser-use` so rogue skills/MCPs can never exfiltrate `.env`/`~/.ssh`/Chrome cookies, and real logins/2FA/Passkeys/checkouts stay 0-byte to the LLM.
+> Star counts below were read from the GitHub API on 2027-01-01 and are a
+> snapshot, not a ranking. The local regex/hook layer is a fast tripwire, not a
+> security boundary — simple variants bypass it.
 
 ---
 
-## Core Supported & Compatible Engines
+## The gap OpenTiara targets
 
-### Primary Target Engines (First-Class Guides & Tests)
-1. **[`Claude Code`](../integrations/claude-code/README.md)** — `npx -y opentiara shield` (`PreToolUse` firewall across `Bash|Read|Edit|Write|Grep|Glob|WebFetch|mcp__.*`) + `claude mcp add opentiara -- npx -y opentiara mcp --auto-connect`.
-2. **[`OpenClaw`](../integrations/openclaw/README.md)** — `integrations/openclaw/opentiara-firewall-plugin.mjs` (`tool:pre` firewall plugin) + `openclaw mcp add opentiara -- npx -y opentiara mcp --auto-connect` + `opentiara scan`.
-3. **[`Playwright MCP`](../integrations/playwright-mcp/README.md)** — Hard-wrapped via `opentiara connect claude-code --proxy playwright` (`opentiara proxy` + Blind CDP Proxy).
-4. **[`browser-use`](../integrations/browser-use/README.md)** — Zero-dependency Python 3 client (`opentiara_client.py`) + `tiara-cdp-proxy` blind CDP firewall.
-
-### Also Compatible With (via `HHP v1.0` MCP `stdio` or Streamable HTTP `/mcp`)
-
-| Node | Compatible Engines & Transports | Primary Role |
+| Layer | Established projects (2027-01-01) | OpenTiara's position |
 | :--- | :--- | :--- |
-| **Coding & IDE Agents** | `Cursor`, `Windsurf`, `Codex`, `OpenClaw`, `Freefall`, `DeskDive`, `Kern` | MCP `stdio` or Streamable HTTP `/mcp` human approval & auth handoff |
-| **Desktop & VM Sandboxes** | `Agent-S`, `UI-TARS`, `Bytebot` (Docker/VNC), `Cua` / `Lume` (macOS VM), `n8n` | Authenticated `POST /mcp` over `host.docker.internal:7742/mcp` |
-| **Local Models (BYOK)** | `Ollama`, `Anthropic`, `OpenAI`, `Gemini`, `OpenRouter` | Zero lock-in — OpenTiara never requires a specific LLM vendor |
-| **Remote / Optional Nodes** | Zero-install Phone Browser PWA (iOS/Android), `ntfy`, `Telegram`, `Slack`, `Discord` | Zero-install remote approval, Live Touch Takeover, and scoped OTP relay |
+| **OS sandbox / isolation** | OpenShell (22.9k), `anthropics/sandbox-runtime` (8.8k), `nono` (5.7k), bubblewrap, Seatbelt, Docker, separate OS user | Integrate, do not compete. Sandboxes limit where code runs; they do not decide whether this payment, send, or delete is the one the user meant. |
+| **Destructive-command / firewall hooks** | `destructive_command_guard` (6.5k), `pipelock` (1.1k) | Same honest regex limits. OpenTiara keeps its hooks as a cheap tripwire and puts the value in outcome-first approval, state binding, and receipts. |
+| **Secret vaults / secret proxies** | OneCLI (3.8k), Infisical agent-vault (2.7k), 1Password | Work alongside. OpenTiara's blind handoff uses a local vault and never returns the secret to the model; it is not a vault replacement. |
+| **MCP scanning / gateways** | `agentgateway` (7.2k), `snyk/agent-scan` (3.4k), toolhive (2.4k), cisco mcp-scanner (1.2k) | Work alongside. `opentiara proxy` adds action policy and approval on top of MCP transports. |
+| **Phone approval** | Claude Code Remote Control (built in, Claude only), HumanLayer (13.1k, coding workspace) | Agent-agnostic approval surface with binding and receipts; Claude-only or workspace-only tools leave other agents open. |
+| **Approval binding + evidence** | Early projects only, e.g. `asqav-sdk` (618), `obsigna` (23) | The least crowded spot. OpenTiara already has `HHP-PAGE-V1` state binding, `409 DOM_STATE_DRIFT`, signed approval, and receipts in code. |
+| **Cross-agent policy / hooks** | No established project found | 9 agent adapters; `Agent Hooks v0.8` alignment and conformance matrix in progress ([docs/compatibility.md](compatibility.md)). |
+| **Open guard-bypass benchmark** | No public corpus found; gauntlet only tests OpenTiara's own rules | Publishing the bypass corpus and benchmark is a 2027 pillar. |
 
 ---
 
-## Complementary Financial Guardrails: Capped Virtual Cards + OpenTiara Blind Fill
+## Capability comparison
 
-OpenTiara's built-in local `SpendingLedger` scope is **intentionally frozen** as a local defense-in-depth guardrail. Local software cannot replace **issuer-enforced** spend controls — if an agent runs on a compromised machine or hits a deceptive merchant, the hard ceiling should live at your card issuer.
+| Dimension | Manual hooks / containers | Claude Code `/rc` | 1Password + Browserbase | **OpenTiara** |
+| :--- | :--- | :--- | :--- | :--- |
+| **Primary role** | Ad-hoc regexes or heavy VM sandboxes | Remote terminal/session control (Claude only) | Commercial vault inside a hosted cloud browser | **Approval layer with outcome preview, bound approval, re-check, receipts** |
+| **Outcome-first approval** | Raw command text | Terminal prompts | Vendor flow | **Outcome, amount, target, and risk terms (final sale, non-refundable, auto-renewal) on the card** |
+| **Approval bound to state** | None | Session transcript | Vendor logs | **`HHP-PAGE-V1` page snapshot + `approvalDigest`; re-check before execution → `409 DOM_STATE_DRIFT`** |
+| **Signed approval & receipt** | None | Session transcript | Vendor audit logs | **`HHP-APPROVE-V1` device signature, `HHP-RECEIPT-V1` in a SHA-256 hash-chained `audit.jsonl`** |
+| **Local tripwire (regex hooks)** | Ad-hoc regexes | Prompt only | None for local CLI | **9 agent adapters, normalization, `SKILL.md:line` attribution. Bypassable — not a security boundary** |
+| **MCP `tools/list` poisoning** | None | None | None | **`opentiara proxy` blocks poisoned tool descriptions before the model sees them; `opentiara lock` pins schemas** |
+| **Output DLP** | None | None | None | **Redacts common key/token patterns in hook and MCP output (pattern-based, not exhaustive)** |
+| **Blind 2FA / fill / takeover** | Manual at desk | Manual at desk | Hosted browser, paid | **Local Chrome handoff; secrets are injected into the page, not returned to the model** |
+| **Hosting & privacy** | Local | Anthropic cloud relay | Cloud browser, vendor lock-in | **Apache-2.0 · local-first · no telemetry · zero npm runtime deps (`dependencies: {}`)** |
 
-### Recommended Recipe (Defense in Depth)
-1. **Issue a single-merchant, capped virtual card** (e.g., via Stripe Issuing, Privacy.com, or your bank's virtual card API) with a strict per-transaction and monthly hard limit.
-2. **Store the card number / CVC in your local vault** (`macOS Keychain`, `op://` 1Password, `bw://` Bitwarden, `keepassxc://`, or `pass://`) — never in prompts, `.env` files, or agent memory.
-3. **Pin the vault reference to the exact merchant origin** in `~/.opentiara/policy.yaml`:
+> **Rule of thumb:** keep an OS sandbox for isolation, a vault or secret proxy
+> for credentials, and an MCP gateway/scanner for supply chain. Put **OpenTiara**
+> in front of irreversible actions so the user sees the outcome, approves the
+> exact state, and gets a receipt.
+
+---
+
+## What is core vs. experimental vs. frozen
+
+| Area | Status |
+| :--- | :--- |
+| Approval gate, `HHP-PAGE-V1` binding, `409 DOM_STATE_DRIFT`, `HHP-APPROVE-V1`, `HHP-RECEIPT-V1`, local audit chain | **Core** |
+| Desktop surface (Console, native dialogs, macOS menu bar), optional phone Pocket Inbox | **Core** |
+| MCP proxy, `opentiara lock`, MCP elicitation bridging | **Core** |
+| Blind OTP / TOTP / fill, live takeover, local Keychain path | **Core** |
+| Local tripwire hooks, output DLP, Privacy Receipt, `opentiara scan`/`score` | **Core, best-effort** |
+| Telegram, Slack, Discord, ntfy channels; 1Password / Bitwarden / KeePassXC / pass / Secret Service / WinCred vault adapters; PWA tunnel | **Experimental** |
+| M-of-N quorum, SIEM export, signed org policy | **contrib-candidate (frozen until design partner demand)** |
+
+---
+
+## Supported engines and transports
+
+- **Lifecycle hooks (9 coding agents):** Claude Code, Antigravity, OpenAI Codex
+  CLI, Gemini CLI, Cursor, Windsurf, GitHub Copilot / VS Code, Cline, OpenClaw.
+  Hook paths, events, wire contracts and gaps are listed in
+  [docs/compatibility.md](compatibility.md).
+- **MCP (any client):** `opentiara mcp` (stdio) or authenticated Streamable HTTP
+  `POST /mcp` for Docker/VM/remote workflows.
+- **Browser agents:** `browser-use` and Playwright MCP through the loopback
+  Blind CDP proxy (`--cdp-proxy-port 9223`) and `opentiara proxy`.
+- **Non-MCP callers:** `POST /api/handoffs` and SSE `GET /api/events`, plus the
+  Python SDK (`sdk/python/`).
+
+Protocol details: [`spec/HHP-1.0.md`](../spec/HHP-1.0.md). `HHP-*` are protocol
+headers and envelopes used by OpenTiara, not a separate product name.
+
+---
+
+## Complementary financial guardrails: capped virtual cards + blind fill
+
+OpenTiara's local `SpendingLedger` scope is frozen as a defense-in-depth
+guardrail. Local software cannot replace **issuer-enforced** spend controls — if
+an agent runs on a compromised machine or hits a deceptive merchant, the hard
+ceiling should live at your card issuer.
+
+1. **Issue a single-merchant, capped virtual card** (for example via Stripe
+   Issuing, Privacy.com, or your bank's virtual card API) with strict
+   per-transaction and monthly limits.
+2. **Store the card number / CVC in your local vault** (macOS Keychain or a
+   supported vault adapter) — not in prompts, `.env` files, or agent memory.
+3. **Pin the vault reference to the exact merchant origin** in
+   `~/.opentiara/policy.yaml`:
    ```yaml
    critical_origins:
      - "https://checkout.merchant.example"
@@ -58,17 +107,25 @@ OpenTiara's built-in local `SpendingLedger` scope is **intentionally frozen** as
      "op://Agents/MerchantCard/number":
        - "https://checkout.merchant.example"
    ```
-4. **Inject blindly & verify drift before submit**:
-   - The agent calls `tiara_request_blind_fill` (0 B exposed to LLM).
-   - OpenTiara captures a non-secret `HHP-PAGE-V1` snapshot (`visibleAmounts`, `primaryButtons`, `formActions`) and pauses in `PAUSED_FOR_HUMAN`.
-   - You approve once on your phone (with `HHP-APPROVE-V1` P-256 signing); `verifyApprovedExecution` blocks `409 DOM_STATE_DRIFT` if checkout text/amounts mutated after approval, and the issuer enforces the hard dollar ceiling regardless of what happens next.
+4. **Inject blindly and verify drift before submit:** the agent calls
+   `tiara_request_blind_fill`; OpenTiara captures a non-secret `HHP-PAGE-V1`
+   snapshot (`visibleAmounts`, `primaryButtons`, `formActions`) and pauses in
+   `PAUSED_FOR_HUMAN`. After approval, `verifyApprovedExecution` blocks with
+   `409 DOM_STATE_DRIFT` if checkout text or amounts changed. The issuer enforces
+   the hard dollar ceiling regardless.
 
 ---
 
-## iOS 0-Second 2FA Recipe: Prefer `tiara_request_blind_totp` Over SMS
+## iOS 2FA recipe: prefer `tiara_request_blind_totp` over SMS
 
-On **iOS**, automatic background SMS forwarding requires configuring iOS Shortcuts automations, and SMS codes are inherently slower and vulnerable to SIM-swap risk. Whenever a site supports an authenticator app (RFC 6238 TOTP), **prefer `tiara_request_blind_totp` for 0-second, zero-Shortcut 2FA**:
+On iOS, automatic background SMS forwarding needs iOS Shortcuts automations,
+and SMS codes are slower and exposed to SIM-swap risk. When a site supports an
+authenticator app (RFC 6238 TOTP), prefer `tiara_request_blind_totp`:
 
-1. Store the TOTP seed (or `op://Vault/Item` with 1Password `--otp` support / `bw://Item` / Keychain `otpauth://` URI) in your local vault.
-2. Call `tiara_request_blind_totp` from your agent — OpenTiara generates the current 6-digit RFC 6238 code locally in RAM, pins `location.origin`, injects directly into the masked OTP field (with optional `auto_submit`), and wipes the code immediately (**0 B to LLM**).
-3. Reserve **SMS Blind OTP** for legacy services that refuse TOTP, and **5-second Live Touch Takeover** (`tiara_request_takeover`) for Passkeys, Cloudflare Turnstile, CAPTCHAs, and bank app-push prompts.
+1. Store the TOTP seed (or a `vault_ref`) in your local vault.
+2. Call `tiara_request_blind_totp` — OpenTiara generates the current 6-digit
+   RFC 6238 code locally in RAM, pins `location.origin`, injects it directly into
+   the masked OTP field (with optional `auto_submit`), and wipes the code.
+3. Reserve **SMS Blind OTP** for services that refuse TOTP, and **live takeover**
+   (`tiara_request_takeover`) for Passkeys, Cloudflare Turnstile, CAPTCHAs, and
+   bank app-push prompts.

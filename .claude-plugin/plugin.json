@@ -1,7 +1,7 @@
 {
   "name": "opentiara",
   "version": "1.0.5",
-  "description": "Little Snitch for Claude Code — <0.1ms secret-leak firewall (PreToolUse), SKILL.md:line tracing, and 0-byte Blind Vault (MCP).",
+  "description": "Clear approvals for AI agents — outcome-first approval, state-bound re-checks (409 DOM_STATE_DRIFT), signed receipts, blind auth handoff, and a fast local tripwire for Claude Code (PreToolUse/PostToolUse hooks + MCP).",
   "author": {
     "name": "OpenAgenticFlow Contributors",
     "url": "https://github.com/OpenAgenticFlow/tiara"
@@ -11,12 +11,13 @@
   "license": "Apache-2.0",
   "keywords": [
     "claude-code",
-    "firewall",
+    "approval",
     "ai-security",
     "mcp",
     "prompt-injection",
     "hitl",
-    "blind-auth"
+    "blind-auth",
+    "human-approval"
   ],
   "mcpServers": {
     "opentiara": {

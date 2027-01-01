@@ -992,7 +992,7 @@ export function inspectMcpToolsList(tools, { mcpServer = "upstream" } = {}) {
 }
 
 /**
- * Formats a high-visibility Little Snitch style terminal alert banner for blocked/escalated actions.
+ * Formats a high-visibility terminal alert banner for blocked/escalated actions.
  */
 export function formatFirewallAlertBanner(result, { color = true } = {}) {
   const { red, yellow, cyan, dim, reset } = ansiPalette(color);
@@ -1000,7 +1000,7 @@ export function formatFirewallAlertBanner(result, { color = true } = {}) {
   const isBlock = result.decision === "block";
   const badgeColor = isBlock ? red : yellow;
   const badge = isBlock ? "OPENTIARA FIREWALL BLOCKED" : "OPENTIARA APPROVAL REQUIRED";
-  const latency = typeof result.latencyMs === "number" ? `${result.latencyMs.toFixed(2)}ms` : "<0.1ms";
+  const latency = typeof result.latencyMs === "number" ? `${result.latencyMs.toFixed(2)}ms` : "n/a";
   const source = result.attribution?.label || "unknown";
 
   const lines = [

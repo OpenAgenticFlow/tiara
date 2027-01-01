@@ -5,14 +5,14 @@
     "url": "https://github.com/OpenAgenticFlow"
   },
   "metadata": {
-    "description": "Official OpenAgenticFlow plugin marketplace for OpenTiara — Little Snitch for Claude Code & MCP.",
+    "description": "Official OpenAgenticFlow plugin marketplace for OpenTiara — clear approvals for AI agents (approval layer + local tripwire for Claude Code & MCP).",
     "version": "1.0.5"
   },
   "plugins": [
     {
       "name": "opentiara",
       "source": "./",
-      "description": "Little Snitch for Claude Code — <0.1ms secret-leak firewall, SKILL.md:line tracing & 0-byte Blind Vault (MCP).",
+      "description": "Clear approvals for AI agents — outcome-first approval, state-bound re-checks, signed receipts, blind auth handoff, and a fast local tripwire for Claude Code (hooks + MCP).",
       "version": "1.0.5",
       "category": "security"
     }

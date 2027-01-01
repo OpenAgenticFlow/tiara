@@ -338,7 +338,7 @@ function resolveOpenClawPluginsPath(homeDir = os.homedir()) {
 }
 
 /**
- * Installs or updates the OpenTiara Little Snitch `PreToolUse` (and optional `PostToolUse`)
+ * Installs or updates the OpenTiara `PreToolUse` (and optional `PostToolUse`)
  * firewall hooks in `~/.claude/settings.json` idempotently (creates a `.bak` backup with mode 0600).
  */
 export function installClaudeCodeShield({

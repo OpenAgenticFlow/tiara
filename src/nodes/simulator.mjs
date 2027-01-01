@@ -378,7 +378,7 @@ export class SimulatorNode {
         <text x="150" y="318" font-size="11" font-family="ui-monospace, Menlo, monospace" fill="${verified ? "#15803D" : "#B45309"}">${verified ? "Session token issued · Hand back to agent" : "Turnstile · Passkey · App-Push (Tap from phone)"}</text>
 
         <rect x="488" y="264" width="388" height="74" rx="12" fill="#FAF8F4" stroke="#E2DDD3"/>
-        <text x="508" y="295" font-size="12.5" font-weight="700" fill="#151513">Zero-Leak Guarantee</text>
+        <text x="508" y="295" font-size="12.5" font-weight="700" fill="#151513">Blind Handoff</text>
         <text x="508" y="317" font-size="11.5" fill="#6B665D">Cookies, Passkey assertions &amp; session stay inside local Chrome.</text>
         ${hitlBanner}
       `;

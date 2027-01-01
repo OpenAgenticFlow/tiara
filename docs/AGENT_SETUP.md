@@ -6,13 +6,14 @@
 > Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md and set up OpenTiara on this machine for me, following it exactly. Detect my OS and my AI agents first, show me a plain-language plan, and ask once before changing anything.
 > ```
 >
-> **You are the AI coding agent.** Execute this playbook end to end on the user's machine. Every command, flag, path and config file below exists in OpenTiara v0.9.x — do not invent flags.
+> **You are the AI coding agent.** Execute this playbook end to end on the user's machine. Every command, flag, path and config file below exists in OpenTiara v1.0.x — do not invent flags.
 
 ## What You Are Installing (30-second briefing)
 
-- **OpenTiara** is a local desktop firewall for AI coding agents (Apache-2.0, zero npm dependencies, zero cloud, zero telemetry). It sits on your agent's own lifecycle hooks (for example Claude Code `PreToolUse`, Cursor `beforeShellExecution`) and in front of MCP servers via `opentiara proxy`, so a prompt-injected skill or a poisoned MCP server cannot read `.env`, `~/.ssh`, cloud keys or browser cookies and ship them out.
+- **OpenTiara** is a local approval layer and fast tripwire for AI coding agents (Apache-2.0, zero npm dependencies, zero cloud, zero telemetry). Its headline is *Clear approvals for AI agents*: irreversible actions pause for a human, show the outcome and risk terms, bind the approval to the state that was shown, and leave a receipt. It sits on your agent's own lifecycle hooks (for example Claude Code `PreToolUse`, Cursor `beforeShellExecution`) and in front of MCP servers via `opentiara proxy`. The hook rules are regex/command-string tripwires: they flag common secret reads (`.env`, `~/.ssh`, cloud keys, browser cookies) and exfil patterns, but they **can be bypassed and are not a security boundary** — real isolation belongs to an OS sandbox.
 - It runs **only on this machine**: a background Hub on `127.0.0.1:7742` with **no public ports**, per-agent hooks, MCP registration, and (macOS only) a Menu Bar shield.
-- It **never** edits your repositories, uploads your code or secrets, or contacts a vendor. Every agent config it changes gets a `.bak` backup next to it.
+- It does not edit your source repositories, upload your code or secrets, or contact a vendor. Every agent config it changes gets a `.bak` backup next to it.
+- Hook commands are written as `npx -y opentiara hook ...` when no global CLI is installed. That command is **not version-pinned yet**; a pinned native binary as the default hook is planned. The npm path runs the JS engine, not the Rust core (`tiara-rs` is optional today). Cold-start hook invocation is ~170 ms pass / ~190 ms block on v1.0.5; the in-process rule engine is microseconds.
 
 ### Rules for you (non-negotiable)
 
@@ -63,7 +64,7 @@ Run these first. None of them writes to disk.
 
 `<appData>` = `~/Library/Application Support` (macOS), `%APPDATA%` (Windows), `$XDG_CONFIG_HOME` or `~/.config` (Linux).
 
-- If `connect --list` shows **no `✓`**: ask the user which agent they actually use, then arm it explicitly in Step 2 with `npx -y opentiara shield --agent <id>`. The firewall engine and the safe demo still work with zero agents installed.
+- If `connect --list` shows **no `✓`**: ask the user which agent they actually use, then arm it explicitly in Step 2 with `npx -y opentiara shield --agent <id>`. The local tripwire engine and the safe demo still work with zero agents installed.
 - Report a one-line summary before continuing: OS, Node version, detected agents, and any agent the user mentioned that was *not* detected.
 
 ## Step 1 — Read-only preflight, plain-language plan, confirm once
@@ -78,7 +79,7 @@ Run these first. None of them writes to disk.
    ```bash
    npx -y opentiara setup --dry-run
    ```
-   Lists everything Step 2 would change: which agent hooks, which MCP configs, how many existing MCP servers would be wrapped, the policy mode, the background service path, and (macOS) the Menu Bar app. Add `--json` for a structured summary. On v0.9.0 the first count line may read `Scanned undefined file(s)` — ignore it; take real counts and `file:line` findings from `opentiara scan`.
+   Lists everything Step 2 would change: which agent hooks, which MCP configs, how many existing MCP servers would be wrapped, the policy mode, the background service path, and (macOS) the Menu Bar app. Add `--json` for a structured summary. Some older v0.9.x builds printed `Scanned undefined file(s)`; current v1.0.x reports real counts. Take `file:line` findings from `opentiara scan`.
 
 3. **Summarize for the user, then ask once:**
    - **What I found** — each `opentiara scan` finding as `file:line` plus one plain sentence (use the table below).
@@ -107,7 +108,7 @@ npx -y opentiara setup --yes --demo
 Run the same command in PowerShell on Windows. It does this, in order (it prints 5 steps):
 
 1. `scan` preflight (read-only).
-2. Arms hooks for every detected agent, registers OpenTiara MCP, wraps existing third-party MCP servers with `opentiara proxy`, and sets `~/.opentiara/policy.yaml` (`mode=smart`, `enabled=true`).
+2. Arms hooks for every detected agent, registers OpenTiara MCP, wraps existing third-party MCP servers with `opentiara proxy`, and sets `~/.opentiara/policy.yaml` (`mode=smart`, `enabled=true`). Hooks are a fast local tripwire; approval binding for browser page state (`HHP-PAGE-V1`, `409 DOM_STATE_DRIFT`) is the part that guards irreversible checkout-style actions.
 3. Installs and starts the local background Hub on `127.0.0.1:7742` as an OS login service.
 4. (macOS) builds and launches the Menu Bar shield plus its Login Item; opens the 1-click Desktop Console (skip with `--no-open`).
 5. Runs the 15-second safe onboarding demo — one synthetic attack blocked and one dummy approval, zero real secrets touched. Non-interactive (fast) when an agent runs it.
@@ -140,7 +141,7 @@ Run the same command in PowerShell on Windows. It does this, in order (it prints
 **Windows (`win32`)**
 
 - No Menu Bar (setup prints `Native macOS Menu Bar skipped on win32`). Approve/Block popups come from a PowerShell WinForms dialog and need an interactive desktop session; from a headless shell, CI or SSH there is no popup (use the Console).
-- **Background Hub:** Scheduled Task `OpenTiaraHub` at logon (created with `schtasks`). Known v0.9.x reporting gap: `opentiara doctor` and `opentiara service status` print `Not installed` on Windows even after the task exists — verify with `schtasks /Query /TN OpenTiaraHub`.
+- **Background Hub:** Scheduled Task `OpenTiaraHub` at logon (created with `schtasks`). Some v0.9.x releases printed `Not installed` on Windows even after the task existed — if you see that, verify with `schtasks /Query /TN OpenTiaraHub`.
 - If `doctor` says `Running Hub : Stopped` right after setup, start it in the background: `npx -y opentiara start --persistent-pair --no-qr` (it also starts on the next MCP call).
 - Inside WSL, `process.platform` is `linux` and Windows-side agents are not visible — install for the side the agent actually runs on.
 - Run commands in PowerShell or `cmd`; hook paths are written by the CLI.
@@ -161,16 +162,16 @@ Run the same command in PowerShell on Windows. It does this, in order (it prints
 | Hooks | `npx -y opentiara shield status` | `ACTIVE` for each detected agent; `Wrapped 3rd-party MCP Servers: N` |
 | Menu Bar (macOS) | `npx -y opentiara menubar status` | `RUNNING (...)` and `Login item: installed` |
 | Service (macOS/Linux) | `npx -y opentiara service status` | `Installed at ...` (Windows: `schtasks /Query /TN OpenTiaraHub`) |
-| Safe demo | `npx -y opentiara demo onboarding` | `BLOCKED (...) · 0 B leaked` for a fake `.env` exfiltration, then a dummy approval going paused → approved with `0 real actions executed` |
+| Safe demo | `npx -y opentiara demo onboarding` | `BLOCKED (...)` for a fake `.env` exfiltration, then a dummy approval going paused → approved with `0 real actions executed` (synthetic, safe) |
 | Red-team (optional) | `npx -y opentiara demo redteam` | `20/20 attacks blocked · 0/5 false positives` |
 
-**Optional in `doctor` — do not report these as failures** for a desktop-only install: `Chrome CDP : Not connected`, `5G Tunnels : tailscale=no, cloudflared=no`, `Vaults : ... no`, `Extension Bridge : ... no`, `Keep-Awake : Unsupported on this OS` (Linux and Windows). They belong to optional browser automation and phone pairing. If `doctor` prints "Recommended next steps" about Chrome CDP, tailscale or cloudflared, say plainly that they are optional and not needed for the firewall.
+**Optional in `doctor` — do not report these as failures** for a desktop-only install: `Chrome CDP : Not connected`, `5G Tunnels : tailscale=no, cloudflared=no`, `Vaults : ... no`, `Extension Bridge : ... no`, `Keep-Awake : Unsupported on this OS` (Linux and Windows). They belong to optional browser automation and phone pairing. If `doctor` prints "Recommended next steps" about Chrome CDP, tailscale or cloudflared, say plainly that they are optional and not needed for the local tripwire or approval gate.
 
 **About the demo:** when an agent runs it, it completes non-interactively. If the user is at the desktop and wants to click the real Approve/Block popup or the Menu Bar badge themselves, have them run `npx -y opentiara demo onboarding` in their own terminal — it waits up to about 12 seconds for their click. You can stream live blocks with `npx -y opentiara watch`.
 
 Then tell the user, in plain language:
 
-- **What is now protected:** every tool call from the detected agents passes through OpenTiara before it runs. A prompt-injected skill that tries to read `.env`, `~/.ssh`, cloud keys or browser cookies is blocked instantly; piping files out to the internet is blocked; third-party MCP servers are wrapped so a poisoned tool list is cut before the model sees it; destructive or irreversible actions can pause for one click.
+- **What is now in place:** hooked tool calls from the detected agents go through OpenTiara's local tripwire before they run. Common attempts to read `.env`, `~/.ssh`, cloud keys or browser cookies, or pipe files out, are flagged; third-party MCP servers are wrapped so a poisoned tool list is caught before the model sees it; destructive or irreversible actions can pause for a human decision. Remember the hook layer is regex-based and can be bypassed by simple variants — it is a fast tripwire, not a security boundary. Use an OS sandbox for isolation.
 - **What they will see:** a Menu Bar shield with Pause/Resume and Smart/Strict/Audit (macOS), Approve/Block popups (macOS, Windows, and Linux with zenity or kdialog), and a live Console.
 - **Open the Console:** `npx -y opentiara open` (auto-signed-in, loopback only).
 - **Allow something trusted:** `npx -y opentiara allow path <path>`, `npx -y opentiara allow domain <domain>`, `npx -y opentiara allow tool <tool>`, or `npx -y opentiara allow --list`.
@@ -212,14 +213,14 @@ Then tell the user, in plain language:
 | No Approve/Block popup on Linux | Install `zenity` or `kdialog` (ask first); `notify-send` is notification-only. A graphical session is required; fallback is `npx -y opentiara open`. |
 | No popup on Windows or headless | The WinForms dialog needs an interactive desktop session; use the Console. |
 | `opentiara open` says the Hub is not running | Start it: `npx -y opentiara start --persistent-pair --no-qr` (or `npx -y opentiara service install`), then retry. |
-| `doctor` says `Background Service : Not installed` on Windows | Known v0.9.x reporting gap. Verify `schtasks /Query /TN OpenTiaraHub`; the logon task still works. |
+| `doctor` says `Background Service : Not installed` on Windows | Some v0.9.x releases had this reporting gap. Verify `schtasks /Query /TN OpenTiaraHub`; the logon task may still work. |
 | Setup prints `! Background service registration skipped` on Linux | No user systemd bus (SSH/container). Start manually with `npx -y opentiara start --persistent-pair --no-qr`, or enable lingering with `loginctl enable-linger $USER` (ask first). |
 | `opentiara scan` exits with code 1 | Expected when critical/high findings exist. Show the findings in plain language; it is not a crash. |
 | Setup refuses to overwrite malformed JSON at a config path | The user's agent config has a syntax error. Ask them to fix it or restore the `.bak` file, then re-run setup. |
 | A third-party MCP server stopped working after it was wrapped | Check the `.bak` file next to its config. Unwrap with `npx -y opentiara shield --unwrap-mcp`, report the server name, then re-verify with `shield status`. |
 | Hook command needs `npx` but the machine is offline | Install globally (`npm i -g opentiara`, ask first), then re-run `npx -y opentiara setup --yes` so hooks point at the permanent binary. |
-| `demo onboarding` prints `Guard frozen (null)` | Cosmetic label in v0.9.x; the approval step still ran (paused → approved). |
-| Want to pause the firewall for a minute | Menu Bar Pause/Resume (macOS), or switch to observation mode with `npx -y opentiara setup --yes --mode audit`; allowlist trusted items with `npx -y opentiara allow ...`. |
+| `demo onboarding` prints `Guard frozen (null)` | Cosmetic label in older v0.9.x builds; the approval step still ran (paused → approved). |
+| Want to pause the hooks for a minute | Menu Bar Pause/Resume (macOS), or switch to observation mode with `npx -y opentiara setup --yes --mode audit`; allowlist trusted items with `npx -y opentiara allow ...`. |
 | npx cache was cleared | Nothing to fix: setup writes `npx -y opentiara ...` or a permanent binary, never the `_npx` cache path. Re-run `setup --yes` any time. |
 
 ## Step 6 — Clean uninstall and rollback
@@ -246,7 +247,7 @@ Uninstalling touches only OpenTiara's own entries; the user's repositories and o
 | Path | What it is |
 | :--- | :--- |
 | `~/.opentiara/config.json` | CLI config (host/port, auto-connect, tunnel `none`) |
-| `~/.opentiara/policy.yaml` | Firewall policy (`firewall.mode`: smart, strict, or audit; allowlists) |
+| `~/.opentiara/policy.yaml` | Local policy (`firewall.mode`: smart, strict, or audit; allowlists) — the key name is kept for compatibility |
 | `~/.opentiara/runtime.json`, `~/.opentiara/hub-token` | Loopback Hub URL and local auth token (file mode 0600) |
 | `~/.opentiara/sessions.json`, `~/.opentiara/devices.json` | Optional pairing state |
 | `~/.opentiara/audit.jsonl`, `~/.opentiara/ledger.jsonl` | Local audit chain (verify: `npx -y opentiara audit verify`) and spending ledger |
@@ -264,6 +265,7 @@ Network: the Hub listens on `127.0.0.1:7742` only; OpenTiara sends no telemetry 
 
 - [README](../README.md) — overview, 15-second try, 9 platforms
 - [FAQ](FAQ.md)
+- [Compatibility & hook conformance](compatibility.md)
 - [Security Architecture](SECURITY_ARCHITECTURE.md)
 - [Universal hooks reference](../integrations/universal/README.md)
 - [HHP v1.0 spec](../spec/HHP-1.0.md)

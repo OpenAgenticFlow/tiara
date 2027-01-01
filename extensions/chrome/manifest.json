@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "OpenTiara Companion",
   "version": "1.0.5",
-  "description": "Zero-CDP-flag local Blind OTP & Blind Fill companion for OpenTiara Human Sidecar.",
+  "description": "Local blind OTP and blind fill companion for OpenTiara (Chrome MV3 native messaging, origin-pinned DOM injection).",
   "permissions": [
     "activeTab",
     "nativeMessaging",

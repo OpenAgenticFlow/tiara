@@ -1,10 +1,10 @@
 # AI Privacy Receipt & Monitoring (Phase 1)
 
-OpenTiara's firewall answers *"what did the AI try to leak?"*. The **Privacy Receipt** answers the other everyday question:
+OpenTiara's local tripwire answers *"what did the AI try to leak?"*. The **Privacy Receipt** answers the other everyday question:
 
 > *"Which personal data did my AI coding agent read, send to a tool or MCP server, or save into its memory?"*
 
-Phase 1 is **observe-only, local-only, and zero-telemetry**: nothing is blocked, nothing leaves your machine, and raw personal data is never stored.
+Phase 1 is **observe-only, local-only, and zero-telemetry**: nothing is blocked, nothing leaves your machine, and the receipt stores only masked previews and truncated hashes rather than raw personal data.
 
 ```bash
 npx -y opentiara receipt                 # last 24h, plain-language summary
@@ -27,7 +27,7 @@ The same summary is shown in the Desktop Console (`npx -y opentiara open` → **
 | Labeled date of birth | `PII-007` | `dob: 1990-05-04`, `생년월일 1990.05.04`, … |
 | Labeled passport number | `PII-008` | `passport no: AB1234567`, `여권번호 …` |
 
-All regexes are compiled through `assertLinearSafeRegex` (zero ReDoS), have **zero runtime dependencies**, and never include the raw match in logs. Each finding stores only:
+All regexes are compiled through `assertLinearSafeRegex` (linear-time safe), have **zero runtime dependencies**, and do not include the raw match in logs. Each finding stores only:
 
 - `ruleId` / `type` / `severity`
 - masked preview (e.g. `j***@a***.io`, `••••1111`)
@@ -67,7 +67,7 @@ All regexes are compiled through `assertLinearSafeRegex` (zero ReDoS), have **ze
 - A file read by an agent that has **no PostToolUse hook** installed is not visible (install with `opentiara setup --yes`).
 - Detection is pattern/validator based: unusual formats (e.g. unlabeled free-form addresses or passport numbers) may be missed, and some look-alike strings can be flagged. It is a receipt, not a compliance audit.
 
-## Phase 2 (Shipped in `v0.11`!)
+## Phase 2 (Shipped in `v0.11`)
 
 Phase 2 is now live as the **Zero-Cert Local LLM Cloak Proxy** — see [docs/CLOAK_AND_YOLO.md](CLOAK_AND_YOLO.md):
 

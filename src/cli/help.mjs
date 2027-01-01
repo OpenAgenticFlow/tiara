@@ -1,7 +1,7 @@
 /** `opentiara --help` usage text. */
 
 export function printHelp() {
-  console.log(`OpenTiara CLI — Little Snitch for Claude Code, OpenClaw & MCP
+  console.log(`OpenTiara CLI — Clear approvals for AI agents
 
 Usage:
   opentiara          (30-second interactive setup wizard in a terminal)

@@ -1,6 +1,8 @@
-# OpenTiara Universal Multi-Agent Firewall Hooks
+# OpenTiara Universal Multi-Agent Hooks
 
-One zero-dependency firewall engine protecting **9 major AI coding & agent ecosystems** in `<1ms` with exact `SKILL.md:line` forensic attribution and 0-byte Output DLP.
+One zero-dependency hook layer for **9 major AI coding & agent ecosystems**: a fast local regex tripwire with `SKILL.md:line` attribution and output DLP. The rule engine runs in microseconds; a real cold-start hook process measured ~170 ms pass / ~190 ms block on the v1.0.5 JS path. Regex/command-string rules can be bypassed and are **not a security boundary**.
+
+See [docs/compatibility.md](../../docs/compatibility.md) for the support/gap matrix and the current `Agent Hooks v0.8` alignment status.
 
 | Agent | Global Config Path | Project / Workspace Path | Hook Events | Wire Contract |
 | --- | --- | --- | --- | --- |

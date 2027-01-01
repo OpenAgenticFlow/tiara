@@ -1,4 +1,4 @@
-//! Native <2ms multi-agent lifecycle hook wire engine for all 9 AI coding ecosystems.
+//! Native multi-agent lifecycle hook wire engine for all 9 AI coding ecosystems.
 
 use crate::egress::inspect_tool_output;
 use crate::engine::{inspect_agent_action, Decision, FirewallPolicy};

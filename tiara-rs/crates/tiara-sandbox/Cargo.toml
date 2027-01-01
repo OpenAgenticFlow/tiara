@@ -8,7 +8,7 @@ documentation = "https://docs.rs/tiara-sandbox"
 readme = "README.md"
 keywords = ["security", "sandbox", "seatbelt", "zeroize", "ai-agent"]
 categories = ["os", "cryptography"]
-description = "Pure-Rust OS-kernel Safe YOLO sandbox (macOS Seatbelt / Linux Bubblewrap) and zeroize-backed RAM-only LLM Cloak Vault."
+description = "Rust OS-kernel Safe YOLO sandbox wrapper (macOS Seatbelt / Linux Bubblewrap) and zeroize-backed RAM-only LLM Cloak Vault."
 
 [dependencies]
 tiara-firewall = { version = "1.0.5", path = "../tiara-firewall" }

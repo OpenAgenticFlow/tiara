@@ -6,9 +6,9 @@ license = "Apache-2.0"
 repository = "https://github.com/OpenAgenticFlow/tiara"
 documentation = "https://docs.rs/tiara-firewall"
 readme = "README.md"
-keywords = ["security", "firewall", "ai-agent", "dlp", "pii"]
+keywords = ["security", "ai-agent", "tripwire", "dlp", "pii"]
 categories = ["authentication", "development-tools"]
-description = "Pure-Rust O(n) linear-time AI agent exfiltration firewall, Output DLP, Privacy Receipt, Session Threat Intel, 9-agent hook, scanner & scorecard."
+description = "Rust linear-time local tripwire rules, Output DLP, Privacy Receipt PII detection, session threat intel, 9-agent hook engine, scanner and scorecard for OpenTiara."
 
 [dependencies]
 tiara-guard = { version = "1.0.5", path = "../tiara-guard" }

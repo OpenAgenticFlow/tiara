@@ -1,6 +1,6 @@
-# OpenTiara Firewall for OpenClaw
+# OpenTiara for OpenClaw
 
-Protect your local **OpenClaw** agent against indirect prompt injection, rogue `SKILL.md` secret theft (`.env`, `~/.ssh`, AWS keys, Chrome cookies, macOS Keychain), and malicious MCP servers in `<0.1ms` with zero npm dependencies.
+OpenTiara adds a local approval layer and a fast regex tripwire to your **OpenClaw** agent: pause irreversible actions for a human, show the outcome and risk terms, bind the approval to the state shown, and flag common secret reads (`.env`, `~/.ssh`, AWS keys, Chrome cookies, macOS Keychain) or malicious MCP tool lists. The tripwire is best-effort — command-string rules can be bypassed and are not a security boundary. Zero npm dependencies.
 
 ## 1. Register OpenTiara MCP in OpenClaw
 
@@ -10,7 +10,7 @@ openclaw mcp add opentiara -- npx -y opentiara mcp --auto-connect
 npx -y opentiara connect openclaw
 ```
 
-## 2. Enable the Real-Time `tool:pre` Firewall Plugin
+## 2. Enable the `tool:pre` Tripwire + Approval Plugin
 
 Import `integrations/openclaw/opentiara-firewall-plugin.mjs` in your OpenClaw plugin config:
 
@@ -28,6 +28,6 @@ export default {
 # Scan ~/.openclaw/skills/**/SKILL.md and local MCP configs before running
 npx -y opentiara scan
 
-# Watch real-time firewall blocks in a Little Snitch terminal feed
+# Watch real-time tripwire blocks in a terminal feed
 npx -y opentiara watch
 ```

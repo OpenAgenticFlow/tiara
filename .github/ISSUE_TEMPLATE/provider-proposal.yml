@@ -23,7 +23,7 @@ body:
   - type: textarea
     id: design
     attributes:
-      label: How It Preserves Zero-Leak Security
+      label: How It Preserves Blind Secret Handling
       description: Explain how secrets are scoped to an active origin and kept 100% out of LLM prompts, SSE streams, and logs.
     validations:
       required: true

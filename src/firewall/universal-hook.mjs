@@ -289,7 +289,7 @@ export function normalizeHookEvent(agent, rawEvent, { eventHint = "pre" } = {}) 
  */
 export function formatBlockReason(result) {
   const latency =
-    typeof result?.latencyMs === "number" ? `${result.latencyMs.toFixed(2)}ms` : "<0.1ms";
+    typeof result?.latencyMs === "number" ? `${result.latencyMs.toFixed(2)}ms` : "n/a";
   const source = result?.attribution?.label || "unknown";
   return `🛡️ [OPENTIARA FIREWALL BLOCKED] ${result?.ruleId || "FW"} (${latency}) — ${result?.reason || "Blocked by firewall policy"} | Source: ${source}`;
 }
@@ -547,7 +547,7 @@ export async function evaluateUniversalHook({
     // observation must never break the hook
   }
 
-  // Pre-tool firewall inspection (<1ms)
+  // Pre-tool tripwire inspection (rule-engine time)
   let fw = inspectAgentAction({
     agent: norm.agent,
     toolName: norm.toolName,

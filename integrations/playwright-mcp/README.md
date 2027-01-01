@@ -61,10 +61,10 @@ Or add manually to `mcp.json` so destructive/critical browser tool calls (`brows
 }
 ```
 
-## 3. Run the Zero-Leak E2E Demo Script
+## 3. Run the Synthetic Canary E2E Demo Script
 
 ```bash
-# Instant zero-config self-test (mock CDP + OpenTiara Hub + Blind CDP Proxy + 0-byte OTP canary check)
+# Instant zero-config self-test (mock CDP + OpenTiara Hub + Blind CDP Proxy + synthetic OTP canary check)
 node integrations/playwright-mcp/demo-playwright-opentiara.mjs --self-test
 
 # Or run live against `npx -y opentiara harness --launch-chrome` + `opentiara start --cdp-proxy-port 9223`

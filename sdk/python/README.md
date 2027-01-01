@@ -1,8 +1,8 @@
 <!-- mcp-name: io.github.OpenAgenticFlow/tiara -->
 
-# `opentiara` — Zero-Dependency Python SDK (`HHP v1.0`)
+# `opentiara` — Zero-Dependency Python SDK (`HHP v1.0` protocol headers)
 
-Connect **browser-use**, **Playwright Python**, **LangGraph**, **CrewAI**, or **OpenAI Agents SDK** to your local **OpenTiara Human Sidecar** with **0 secret bytes exposed to LLMs** and **0 third-party dependencies**.
+Connect **browser-use**, **Playwright Python**, **LangGraph**, **CrewAI**, or **OpenAI Agents SDK** to your local **OpenTiara** approval layer and blind auth handoff, with **zero third-party dependencies**. On blind paths the secret is injected into the page instead of being returned to the model.
 
 ## Install
 
@@ -20,7 +20,7 @@ from opentiara import OpenTiaraClient
 # Auto-discovers ~/.opentiara/runtime.json from your running Hub
 tiara = OpenTiaraClient(agent="my-python-agent")
 
-# 1. Zero-wait Blind TOTP (RFC 6238 injected straight into Chrome DOM — 0 B to LLM)
+# 1. Blind TOTP (RFC 6238 injected straight into Chrome DOM; not returned to the model)
 tiara.request_blind_totp(
     origin="https://github.com",
     vault_ref="op://Personal/GitHub/totp",
