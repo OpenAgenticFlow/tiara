@@ -1,6 +1,6 @@
 {
   "name": "opentiara",
-  "version": "1.0.5",
+  "version": "1.1.0",
   "mcpName": "io.github.OpenAgenticFlow/tiara",
   "description": "Clear approvals for AI agents — outcome-first approval layer with state-bound re-checks (409 DOM_STATE_DRIFT), signed receipts, blind auth handoff, and a fast local tripwire for coding agents.",
   "type": "module",
@@ -8,7 +8,9 @@
     ".": "./src/client/index.mjs",
     "./client": "./src/client/index.mjs",
     "./guard": "./src/guard/index.mjs",
-    "./mcp": "./src/mcp/stdio.mjs"
+    "./mcp": "./src/mcp/stdio.mjs",
+    "./interop": "./src/interop/index.mjs",
+    "./protocols": "./src/protocols/index.mjs"
   },
   "license": "Apache-2.0",
   "homepage": "https://github.com/OpenAgenticFlow/tiara#readme",

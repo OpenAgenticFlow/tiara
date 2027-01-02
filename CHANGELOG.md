@@ -2,6 +2,26 @@
 
 All notable changes to **OpenTiara** are documented in this file.
 
+## [v1.1.0] — 2027-01-02 — Execution-Time TOCTOU State Binding, Agent Hooks v0.8, DSSE Receipts, Payment Protocol Adapters & Zero-Open Security Audit
+
+### Added
+- **Execution-Time Live TOCTOU State Binding (`TIARA-STATE-V1`, `src/interop/normalizer/live-state.mjs`)**: Extends browser `409 DOM_STATE_DRIFT` to shell, git, SQL, cloud, and local script actions (`409 ACTION_STATE_DRIFT`), hashing live disk file SHA-256/realpath, `git HEAD`/branch, and cloud/K8s env pins at approval time and re-verifying right before execution in both `verifyActionBinding` and `HandoffQueue.verifyApprovedExecution`. Replaces wildcard regexes with a deterministic `O(n*m)` `linearGlobMatch` DP matcher (zero RegExp).
+- **Agent Hooks v0.8 Interceptor & DSSE/in-toto Receipts (PR `#218`, `src/interop/`)**: Ships `opentiara hook agent-hooks` (`agent-hooks/0.8` stdin/stdout interceptor with `jcs-sha256` context identity), `opentiara audit export --format dsse` & `opentiara audit verify-dsse` (offline Ed25519 DSSE/in-toto Statement v1 receipts), `opentiara demo drift` & `opentiara demo stage`, `opentiara benchmark`, and public package exports `opentiara/interop` and `opentiara/protocols`.
+- **Experimental Payment Protocol Adapters (PR `#219`, `src/protocols/`)**: Adds `Ap2Adapter`, `AcpAdapter`, and `X402Adapter` with red-team verification coverage (`tests/payment-protocols-redteam.test.mjs`).
+- **Native `<10ms` Rust Hook Default & Loopback Hub Escalation (`tiara-rs/src/main.rs`, `src/core/onboarding.mjs`)**: `tiara-rs hook` now escalates `require_approval` verdicts to the local loopback OpenTiara Hub over HTTP/1.1 (fail-closed if Hub is offline or rejects), and `buildUniversalHookCommand` automatically prefers an installed native `tiara-rs` binary when available.
+
+### Changed
+- **0-False-Positive Outcome-Aware Tripwire Engine (`src/firewall/`, `tiara-rs/crates/tiara-firewall/`)**: Eliminates false positives on reversible dev work (`rm -rf node_modules dist`, benign prose echoes) while catching all 6 previously bypassed shell/git/SQL/cloud variants (`cat .en*`, `tar/cp .ssh`, `git push origin +main`, `git clean -fdx`, `TRUNCATE`, `aws s3 rb --force`).
+
+### Security
+- **Closed All 10 Open Security Audit Findings (`31/31` Resolved, `0 OPEN` in `security/SECURITY_AUDIT_LOG.md`)**:
+  - `OT-SEC-2026-030` [HIGH]: Blocked untrusted MCP/proxied callers from self-approving handoffs and redacted `approvalNonce`/`tabWsUrl` across Node & Rust Hub APIs; added `POST /auth/revoke-sessions` in Rust.
+  - `OT-SEC-2026-029` [HIGH]: Enforced strict loopback, `X-Tiara-Native-Bridge: 1`, body cap, and per-connection `bridgeSessionId` claim binding on extension bridge endpoints.
+  - `OT-SEC-2026-021` [HIGH]: Replaced substring path allowlisting in Rust `tiara-firewall` with canonicalized exact/prefix matching, added generic MCP tool inspection, and made malformed JSON fail closed.
+  - `OT-SEC-2026-022` [HIGH]: Removed hardcoded fallback TOTP seed in `tiara-rs/src/vault.rs`, defaulted `blind_totp` to `PAUSED_FOR_HUMAN`, and redacted `tiara_status` handoffs.
+  - `OT-SEC-2026-020` [HIGH]: Blocked `Runtime.compileScript`/`runScript` & `Page.addScriptToEvaluateOnLoad`, enforced origin/scheme checks on navigation, and added fail-closed per-session origin tracking in `src/nodes/cdp-proxy.mjs`.
+  - `OT-SEC-2026-023`, `024`, `026`, `028`, `031` [MEDIUM]: Fixed `approverId` spoofing, Seatbelt allowPath ordering & nested `.env*`/Linux browser DB masking, Windsurf/Cursor post-tool DLP & structured post-block responses, Telegram user allowlist wiring & callback replay cache, and `cloudflare-named` E2E enforcement + Tailscale rate-limit key hardening. Covered by `tests/v110-security-audit-closure.test.mjs`.
+
 ## [v1.0.5] — 2027-01-01 — v3 Pocket Inbox Approval Card, Cloak Proxy Hardening & Allowlist Safety
 
 ### Changed

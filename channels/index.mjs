@@ -192,10 +192,18 @@ export function createChannelsFromEnv({
   const tgToken = String(env.OPENTIARA_TELEGRAM_BOT_TOKEN || "").trim();
   const tgChatId = String(env.OPENTIARA_TELEGRAM_CHAT_ID || "").trim();
   if (tgToken && tgChatId) {
+    const rawAllowedUsers = String(env.OPENTIARA_TELEGRAM_ALLOWED_USER_IDS || "").trim();
+    const allowedUserIds = rawAllowedUsers
+      ? rawAllowedUsers
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : null;
     channels.push(
       createTelegramChannel({
         botToken: tgToken,
         allowedChatId: tgChatId,
+        ...(allowedUserIds && allowedUserIds.length > 0 ? { allowedUserIds } : {}),
         apiBaseUrl: env.OPENTIARA_TELEGRAM_API_URL || "https://api.telegram.org",
         publicUrl,
         callbackSecret: resolvedSecret,

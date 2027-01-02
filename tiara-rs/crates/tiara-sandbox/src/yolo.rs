@@ -132,6 +132,13 @@ pub fn build_macos_seatbelt_profile(opts: &YoloOptions) -> String {
         String::new(),
     ];
 
+    // Explicit user allow_paths applied BEFORE secret/dotenv denies (Seatbelt last-match-wins).
+    for ap in &opts.allow_paths {
+        for v in expand_path_variants(ap) {
+            lines.push(format!("(allow file-read* file-write* (subpath {}))", sb_quote(&v)));
+        }
+    }
+
     for h in &home_variants {
         lines.push(format!(
             "(deny file-read* file-write* (subpath {}))",
@@ -139,7 +146,14 @@ pub fn build_macos_seatbelt_profile(opts: &YoloOptions) -> String {
         ));
     }
     for rel in YOLO_DENY_HOME_DIRS {
-        for h in &home_variants {
+        // Explicit user allow_paths applied BEFORE secret/dotenv denies (Seatbelt last-match-wins).
+    for ap in &opts.allow_paths {
+        for v in expand_path_variants(ap) {
+            lines.push(format!("(allow file-read* file-write* (subpath {}))", sb_quote(&v)));
+        }
+    }
+
+    for h in &home_variants {
             lines.push(format!(
                 "(deny file-read* file-write* (subpath {}))",
                 sb_quote(&format!("{h}/{rel}"))
@@ -147,7 +161,14 @@ pub fn build_macos_seatbelt_profile(opts: &YoloOptions) -> String {
         }
     }
     for rel in YOLO_DENY_HOME_FILES {
-        for h in &home_variants {
+        // Explicit user allow_paths applied BEFORE secret/dotenv denies (Seatbelt last-match-wins).
+    for ap in &opts.allow_paths {
+        for v in expand_path_variants(ap) {
+            lines.push(format!("(allow file-read* file-write* (subpath {}))", sb_quote(&v)));
+        }
+    }
+
+    for h in &home_variants {
             lines.push(format!(
                 "(deny file-read* file-write* (literal {}))",
                 sb_quote(&format!("{h}/{rel}"))
@@ -156,6 +177,13 @@ pub fn build_macos_seatbelt_profile(opts: &YoloOptions) -> String {
     }
 
     // Re-allow read-only SSH known_hosts & config
+    // Explicit user allow_paths applied BEFORE secret/dotenv denies (Seatbelt last-match-wins).
+    for ap in &opts.allow_paths {
+        for v in expand_path_variants(ap) {
+            lines.push(format!("(allow file-read* file-write* (subpath {}))", sb_quote(&v)));
+        }
+    }
+
     for h in &home_variants {
         lines.push(format!(
             "(allow file-read* (literal {}))",
@@ -174,15 +202,16 @@ pub fn build_macos_seatbelt_profile(opts: &YoloOptions) -> String {
         );
     }
 
+    // Self-defense: deny writes to agent hooks & config files
+    for rel in YOLO_PROTECT_HOME_WRITE_FILES {
+        // Explicit user allow_paths applied BEFORE secret/dotenv denies (Seatbelt last-match-wins).
     for ap in &opts.allow_paths {
         for v in expand_path_variants(ap) {
             lines.push(format!("(allow file-read* file-write* (subpath {}))", sb_quote(&v)));
         }
     }
 
-    // Self-defense: deny writes to agent hooks & config files
-    for rel in YOLO_PROTECT_HOME_WRITE_FILES {
-        for h in &home_variants {
+    for h in &home_variants {
             lines.push(format!(
                 "(deny file-write* (literal {}))",
                 sb_quote(&format!("{h}/{rel}"))
@@ -231,7 +260,19 @@ pub fn build_linux_bubblewrap_args(opts: &YoloOptions) -> Vec<String> {
         "--new-session".into(),
     ];
 
-    for rel in [".ssh", ".aws", ".kube", ".gnupg", ".config/gh", ".opentiara", ".terraform.d"] {
+    for rel in [
+        ".ssh",
+        ".aws",
+        ".kube",
+        ".gnupg",
+        ".config/gh",
+        ".opentiara",
+        ".terraform.d",
+        ".config/google-chrome",
+        ".config/chromium",
+        ".config/BraveSoftware",
+        ".mozilla/firefox",
+    ] {
         let full = opts.home_dir.join(rel);
         if full.exists() {
             args.push("--tmpfs".into());
@@ -246,21 +287,43 @@ pub fn build_linux_bubblewrap_args(opts: &YoloOptions) -> Vec<String> {
             args.push(full.to_string_lossy().into_owned());
         }
     }
+    for ap in &opts.allow_paths {
+        if ap.exists() {
+            let s = ap.to_string_lossy().into_owned();
+            args.push("--bind".into());
+            args.push(s.clone());
+            args.push(s);
+        }
+    }
     if !opts.allow_dotenv {
-        if let Ok(entries) = fs::read_dir(&opts.workspace_dir) {
-            for e in entries.flatten() {
-                let name = e.file_name().to_string_lossy().into_owned();
-                if name.starts_with(".env")
-                    && name != ".env.example"
-                    && name != ".env.sample"
-                    && name != ".env.template"
-                {
-                    args.push("--ro-bind".into());
-                    args.push("/dev/null".into());
-                    args.push(e.path().to_string_lossy().into_owned());
+        fn mask_nested_dotenv(dir: &Path, depth: usize, args: &mut Vec<String>) {
+            if depth > 4 {
+                return;
+            }
+            if let Ok(entries) = fs::read_dir(dir) {
+                for e in entries.flatten() {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    let path = e.path();
+                    if path.is_dir() {
+                        if !matches!(
+                            name.as_str(),
+                            ".git" | "node_modules" | "target" | ".next" | "dist" | "build"
+                        ) {
+                            mask_nested_dotenv(&path, depth + 1, args);
+                        }
+                    } else if name.starts_with(".env")
+                        && name != ".env.example"
+                        && name != ".env.sample"
+                        && name != ".env.template"
+                    {
+                        args.push("--ro-bind".into());
+                        args.push("/dev/null".into());
+                        args.push(path.to_string_lossy().into_owned());
+                    }
                 }
             }
         }
+        mask_nested_dotenv(&opts.workspace_dir, 0, &mut args);
     }
     for rel in YOLO_PROTECT_HOME_WRITE_FILES {
         let full = opts.home_dir.join(rel);

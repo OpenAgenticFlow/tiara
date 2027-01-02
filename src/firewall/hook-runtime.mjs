@@ -163,10 +163,24 @@ export async function requestHubApproval({ hubUrl, token, agent, toolName, resul
       body: JSON.stringify({
         kind: "approval",
         agent: `${agent}-hook`,
-        action: result.category || toolName || "p0_irreversible_action",
-        summary: `${agent} (${toolName}) [${result.ruleId}]: ${result.targetSummary || result.reason}`,
+        action: result.outcome?.operation || result.category || toolName || "p0_irreversible_action",
+        summary: result.outcome?.summary
+          ? `${result.outcome.summary} [${result.ruleId}]`
+          : `${agent} (${toolName}) [${result.ruleId}]: ${result.targetSummary || result.reason}`,
         origin: `local://${agent}`,
         risk_level: result.severity === "critical" ? "critical" : "high",
+        ...(result.outcome
+          ? {
+              bound_params: {
+                actionKind: result.outcome.kind,
+                operation: result.outcome.operation,
+                target: result.outcome.target,
+                reversibility: result.outcome.reversibility,
+                stateHash: result.outcome.stateHash,
+                riskTerms: result.outcome.riskTerms || [],
+              },
+            }
+          : {}),
         wait: true,
         timeout_sec: Number(process.env.OPENTIARA_HOOK_TIMEOUT_SEC || 180),
       }),

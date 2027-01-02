@@ -282,10 +282,14 @@ export function createTiaraServer({
       const cfIp = String(req.headers["cf-connecting-ip"] || "").trim();
       if (cfIp) return `proxy:${cfIp}`;
     } else if (isLoopbackRemote && trustProxyHeaders === "tailscale") {
-      const xff = String(req.headers["x-forwarded-for"] || "")
-        .split(",")[0]
-        .trim();
-      if (xff) return `proxy:${xff}`;
+      const tsUser = String(req.headers["tailscale-user-login"] || "").trim();
+      if (tsUser) return `tailscale:${tsUser.toLowerCase()}`;
+      const xffParts = String(req.headers["x-forwarded-for"] || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const rightmostHop = xffParts.length > 0 ? xffParts[xffParts.length - 1] : "";
+      if (rightmostHop) return `proxy:${rightmostHop}`;
     }
     return remote;
   }
@@ -671,7 +675,7 @@ export function createTiaraServer({
 
         const { response, isNotification } = await handleMcpJsonRpc(msg, {
           executeTool: executeMcpTool,
-          serverVersion: "1.0.5",
+          serverVersion: "1.1.0",
         });
 
         const extraHeaders = sessionId ? { "Mcp-Session-Id": sessionId } : {};
@@ -818,19 +822,20 @@ export function createTiaraServer({
         }
 
         if (pathname.startsWith("/api/extension/bridge/")) {
-          const remoteAddr = String(req.socket?.remoteAddress || "").trim();
-          const isLoopbackSocket =
-            remoteAddr === "127.0.0.1" ||
-            remoteAddr === "::1" ||
-            remoteAddr === "::ffff:127.0.0.1";
-          if (!isLoopbackSocket) {
+          if (!isStrictlyLoopbackRequest(req) || isUntrustedMcpCaller(req)) {
             return sendJson(res, 403, {
-              error: "Extension native-host bridge endpoints are strictly loopback-only.",
+              error: "Extension native-host bridge endpoints require a direct loopback non-MCP connection.",
               code: "EXTENSION_BRIDGE_LOOPBACK_ONLY",
             });
           }
           if (!isBearerAuthorized(req)) {
             return sendJson(res, 401, { error: "Unauthorized" });
+          }
+          if (String(req.headers["x-tiara-native-bridge"] || "").trim() !== "1") {
+            return sendJson(res, 403, {
+              error: "Missing native-host bridge header (X-Tiara-Native-Bridge: 1).",
+              code: "EXTENSION_BRIDGE_HEADER_REQUIRED",
+            });
           }
           if (!activeExtensionBridge) {
             return sendJson(res, 503, {
@@ -849,20 +854,24 @@ export function createTiaraServer({
             });
             res.flushHeaders?.();
             const extId = String(req.headers["x-tiara-extension-id"] || "").trim() || null;
-            activeExtensionBridge.attachBridge(res, { extensionId: extId });
-            res.write(`retry: 1500\n\nevent: ready\ndata: ${JSON.stringify({ ok: true })}\n\n`);
+            const bridgeSessionId = activeExtensionBridge.attachBridge(res, { extensionId: extId });
+            res.write(
+              `retry: 1500\n\nevent: ready\ndata: ${JSON.stringify({ ok: true, bridgeSessionId })}\n\n`,
+            );
             req.on("close", () => activeExtensionBridge.detachBridge(res));
             return;
           }
 
           if (req.method === "POST" && pathname === "/api/extension/bridge/reply") {
-            const body = await readJsonBody(req);
+            const body = await readJsonBody(req, apiBodyOpts);
             return sendJson(res, 200, activeExtensionBridge.handleReply(body));
           }
 
           if (req.method === "POST" && pathname === "/api/extension/bridge/claim") {
-            const body = await readJsonBody(req);
-            const claimed = activeExtensionBridge.claimSecret(body.claimId);
+            const body = await readJsonBody(req, apiBodyOpts);
+            const bridgeSessionId =
+              String(req.headers["x-tiara-bridge-session"] || body.bridgeSessionId || "").trim() || null;
+            const claimed = activeExtensionBridge.claimSecret(body.claimId, { bridgeSessionId });
             return sendJson(res, 200, claimed);
           }
 
@@ -877,12 +886,21 @@ export function createTiaraServer({
           });
         }
 
+        const sanitizeTicketForCaller = (t) => {
+          if (!t || typeof t !== "object") return t;
+          const isHumanCaller = !isUntrustedMcpCaller(req) && (cookieOk || isStrictlyLoopbackRequest(req));
+          if (isHumanCaller) return t;
+          const { approvalNonce: _nonce, tabWsUrl: _ws, ...safe } = t;
+          return safe;
+        };
+
         if (req.method === "GET" && pathname === "/api/status") {
+          const tickets = activeHandoffQueue.listTickets().map(sanitizeTicketForCaller);
           if (url.searchParams.get("light") === "1") {
             return sendJson(res, 200, {
               ok: true,
               runs: orchestrator.listRuns(),
-              handoffs: activeHandoffQueue.listTickets(),
+              handoffs: tickets,
               firewall: buildFirewallSummary(),
             });
           }
@@ -907,7 +925,7 @@ export function createTiaraServer({
             persistentSessions: sessionStore.size(),
             workflows: orchestrator.listWorkflows(),
             runs: orchestrator.listRuns(),
-            handoffs: activeHandoffQueue.listTickets(),
+            handoffs: tickets,
             firewall: buildFirewallSummary(),
           });
         }
@@ -1172,7 +1190,9 @@ export function createTiaraServer({
 
         // HHP v1.0 Multi-Agent Handoff routes
         if (req.method === "GET" && pathname === "/api/handoffs") {
-          return sendJson(res, 200, { handoffs: activeHandoffQueue.listTickets() });
+          return sendJson(res, 200, {
+            handoffs: activeHandoffQueue.listTickets().map(sanitizeTicketForCaller),
+          });
         }
 
         if (req.method === "POST" && pathname === "/api/handoffs") {
@@ -1437,9 +1457,15 @@ export function createTiaraServer({
           if (!action && req.method === "GET") {
             const ticket = activeHandoffQueue.getTicket(ticketId);
             if (!ticket) return sendJson(res, 404, { error: "Handoff ticket not found" });
-            return sendJson(res, 200, { ticket });
+            return sendJson(res, 200, { ticket: sanitizeTicketForCaller(ticket) });
           }
           if (action === "approve" && req.method === "POST") {
+            if (isUntrustedMcpCaller(req)) {
+              return sendJson(res, 403, {
+                error: "MCP agent callers cannot self-approve PAUSED_FOR_HUMAN tickets.",
+                code: "HUMAN_SESSION_REQUIRED",
+              });
+            }
             const body = await readJsonBody(req, apiBodyOpts);
             const existingTicket = activeHandoffQueue.getTicket(ticketId);
             if (!existingTicket) {
@@ -1470,11 +1496,28 @@ export function createTiaraServer({
               );
             }
 
+            if (!cookieOk && !isStrictlyLoopbackRequest(req) && !attestation?.verified) {
+              return sendJson(res, 403, {
+                error: "Remote approval requires an authenticated human session or hardware device signature.",
+                code: "HUMAN_SESSION_REQUIRED",
+              });
+            }
+
+            const sessionHashPrefix = cookieOk
+              ? crypto
+                  .createHash("sha256")
+                  .update(String(extractSessionCookie(req) || ""), "utf8")
+                  .digest("hex")
+                  .slice(0, 12)
+              : null;
+            const trustedTsLogin =
+              trustProxyHeaders === "tailscale"
+                ? String(req.headers["tailscale-user-login"] || "").trim()
+                : "";
             const approverId =
-              (typeof body.approverId === "string" && body.approverId.trim()) ||
-              String(req.headers["x-tiara-approver"] || "").trim() ||
-              String(req.headers["tailscale-user-login"] || "").trim() ||
-              (cookieOk ? `session:${String(extractSessionCookie(req) || "").slice(0, 12)}` : "bearer-operator");
+              (attestation?.verified && attestation.keyId ? `device:${attestation.keyId}` : null) ||
+              (trustedTsLogin ? `tailscale:${trustedTsLogin}` : null) ||
+              (sessionHashPrefix ? `session:${sessionHashPrefix}` : "bearer-operator");
 
             const ticket = await activeHandoffQueue.approve(ticketId, {
               note: body.note,
@@ -1490,16 +1533,34 @@ export function createTiaraServer({
             return sendJson(res, 200, { ticket });
           }
           if (action === "reject" && req.method === "POST") {
+            if (isUntrustedMcpCaller(req) || (!cookieOk && !isStrictlyLoopbackRequest(req))) {
+              return sendJson(res, 403, {
+                error: "Human session or direct loopback operator is required to reject tickets.",
+                code: "HUMAN_SESSION_REQUIRED",
+              });
+            }
             const body = await readJsonBody(req, apiBodyOpts);
             const ticket = activeHandoffQueue.reject(ticketId, { note: body.note });
             return sendJson(res, 200, { ticket });
           }
           if (action === "takeover/action" && req.method === "POST") {
+            if (isUntrustedMcpCaller(req) || (!cookieOk && !isStrictlyLoopbackRequest(req))) {
+              return sendJson(res, 403, {
+                error: "Human session or direct loopback operator is required for live takeover actions.",
+                code: "HUMAN_SESSION_REQUIRED",
+              });
+            }
             const body = await readJsonBody(req, apiBodyOpts);
             const ticket = await activeHandoffQueue.handleTakeoverAction(ticketId, body);
             return sendJson(res, 200, { ticket });
           }
           if (action === "takeover/handback" && req.method === "POST") {
+            if (isUntrustedMcpCaller(req) || (!cookieOk && !isStrictlyLoopbackRequest(req))) {
+              return sendJson(res, 403, {
+                error: "Human session or direct loopback operator is required for takeover handback.",
+                code: "HUMAN_SESSION_REQUIRED",
+              });
+            }
             const body = await readJsonBody(req, apiBodyOpts);
             const ticket = await activeHandoffQueue.handBack(ticketId, { note: body.note });
             return sendJson(res, 200, { ticket });
@@ -1573,14 +1634,32 @@ export function createTiaraServer({
             return sendJson(res, 200, { run });
           }
           if (action === "approve" && req.method === "POST") {
+            if (isUntrustedMcpCaller(req) || (!cookieOk && !isStrictlyLoopbackRequest(req))) {
+              return sendJson(res, 403, {
+                error: "Human session or direct loopback operator is required to approve runs.",
+                code: "HUMAN_SESSION_REQUIRED",
+              });
+            }
             const run = orchestrator.approveHitl(runId);
             return sendJson(res, 200, { run });
           }
           if (action === "reject" && req.method === "POST") {
+            if (isUntrustedMcpCaller(req) || (!cookieOk && !isStrictlyLoopbackRequest(req))) {
+              return sendJson(res, 403, {
+                error: "Human session or direct loopback operator is required to reject runs.",
+                code: "HUMAN_SESSION_REQUIRED",
+              });
+            }
             const run = orchestrator.rejectHitl(runId);
             return sendJson(res, 200, { run });
           }
           if (action === "takeover/click" && req.method === "POST") {
+            if (isUntrustedMcpCaller(req) || (!cookieOk && !isStrictlyLoopbackRequest(req))) {
+              return sendJson(res, 403, {
+                error: "Human session or direct loopback operator is required for takeover clicks.",
+                code: "HUMAN_SESSION_REQUIRED",
+              });
+            }
             const body = await readJsonBody(req, apiBodyOpts);
             const run = await orchestrator.handleTakeoverClick(runId, {
               x: body.x,

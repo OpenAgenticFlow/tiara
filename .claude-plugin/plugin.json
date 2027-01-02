@@ -1,6 +1,6 @@
 {
   "name": "opentiara",
-  "version": "1.0.5",
+  "version": "1.1.0",
   "description": "Clear approvals for AI agents — outcome-first approval, state-bound re-checks (409 DOM_STATE_DRIFT), signed receipts, blind auth handoff, and a fast local tripwire for Claude Code (PreToolUse/PostToolUse hooks + MCP).",
   "author": {
     "name": "OpenAgenticFlow Contributors",

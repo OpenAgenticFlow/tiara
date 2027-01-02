@@ -253,6 +253,41 @@ fn parse_api_body(
     parse_json_object(body_bytes)
 }
 
+fn is_untrusted_mcp_caller(headers: &HashMap<String, String>) -> bool {
+    let opentiara_caller = headers
+        .get("x-opentiara-caller")
+        .map(|v| v.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    if opentiara_caller == "mcp-bridge" || opentiara_caller == "mcp-agent" {
+        return true;
+    }
+    headers
+        .get("x-tiara-mcp-caller")
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false)
+}
+
+fn is_strictly_loopback_request(peer_key: &str, headers: &HashMap<String, String>) -> bool {
+    let is_loopback_ip = matches!(peer_key, "127.0.0.1" | "::1" | "::ffff:127.0.0.1");
+    if !is_loopback_ip {
+        return false;
+    }
+    !headers.contains_key("cf-connecting-ip")
+        && !headers.contains_key("x-forwarded-for")
+        && !headers.contains_key("tailscale-user-login")
+}
+
+fn redact_ticket_for_caller(ticket: &HandoffTicket, is_human_caller: bool) -> Value {
+    let mut val = serde_json::to_value(ticket).unwrap_or_else(|_| json!({}));
+    if !is_human_caller {
+        if let Some(obj) = val.as_object_mut() {
+            obj.remove("approvalNonce");
+            obj.remove("tabWsUrl");
+        }
+    }
+    val
+}
+
 fn handle_connection(mut stream: TcpStream, ctx: &ServerContext) -> std::io::Result<()> {
     let expected_token = ctx.expected_token.as_str();
     let safe_host = ctx.safe_host.as_str();
@@ -417,6 +452,40 @@ fn handle_connection(mut stream: TcpStream, ctx: &ServerContext) -> std::io::Res
         return send_json(&mut stream, 200, &json!({ "ok": true }), Some(&clear));
     }
 
+    // Route: POST /auth/revoke-sessions
+    if method == "POST" && pathname == "/auth/revoke-sessions" {
+        let bearer = extract_bearer_token(&headers);
+        let bearer_ok = !bearer.is_empty() && constant_time_eq(&bearer, expected_token);
+        let cookie_val = extract_cookie_token(&headers);
+        let cookie_ok = !bearer_ok && !cookie_val.is_empty() && {
+            let sessions = lock_unpoisoned(session_tokens);
+            sessions.iter().any(|s| constant_time_eq(&cookie_val, s.as_str()))
+        };
+        if !bearer_ok && !cookie_ok {
+            return send_json(&mut stream, 401, &json!({ "error": "Unauthorized" }), None);
+        }
+        if is_untrusted_mcp_caller(&headers)
+            || (!cookie_ok && !is_strictly_loopback_request(&peer_key, &headers))
+        {
+            return send_json(
+                &mut stream,
+                403,
+                &json!({ "error": "Human session or direct loopback operator required.", "code": "HUMAN_SESSION_REQUIRED" }),
+                None,
+            );
+        }
+        let mut sessions = lock_unpoisoned(session_tokens);
+        let revoked = sessions.len();
+        sessions.clear();
+        let clear = build_clear_cookie(&headers);
+        return send_json(
+            &mut stream,
+            200,
+            &json!({ "ok": true, "revoked": revoked }),
+            Some(&clear),
+        );
+    }
+
     // Authenticated Streamable HTTP MCP transport (/mcp) for Docker, VMs & remote agents
     if pathname == "/mcp" {
         let bearer = extract_bearer_token(&headers);
@@ -515,7 +584,22 @@ fn handle_connection(mut stream: TcpStream, ctx: &ServerContext) -> std::io::Res
             return send_json(&mut stream, 200, &info, None);
         }
 
+        let untrusted_mcp = is_untrusted_mcp_caller(&headers);
+        let strictly_loopback = is_strictly_loopback_request(&peer_key, &headers);
+        let is_human_caller = !untrusted_mcp && (cookie_ok || strictly_loopback);
+
         if method == "POST" && pathname == "/api/devices/register" {
+            if !is_human_caller {
+                return send_json(
+                    &mut stream,
+                    403,
+                    &json!({
+                        "error": "Device key registration requires an authenticated human session or direct loopback operator.",
+                        "code": "HUMAN_SESSION_REQUIRED"
+                    }),
+                    None,
+                );
+            }
             let body = match parse_api_body(&method, pathname, &headers, &body_bytes, e2e_hub) {
                 Ok(v) => v,
                 Err(err) => return send_vault_error(&mut stream, &err),
@@ -559,6 +643,11 @@ fn handle_connection(mut stream: TcpStream, ctx: &ServerContext) -> std::io::Res
         }
 
         if method == "GET" && pathname == "/api/status" {
+            let safe_tickets: Vec<Value> = store
+                .list_tickets()
+                .iter()
+                .map(|t| redact_ticket_for_caller(t, is_human_caller))
+                .collect();
             return send_json(
                 &mut stream,
                 200,
@@ -568,7 +657,7 @@ fn handle_connection(mut stream: TcpStream, ctx: &ServerContext) -> std::io::Res
                     "cdpUrl": store.cdp_url,
                     "capture": crate::capture::detect_capture_capabilities(),
                     "e2e": e2e_hub.public_json(),
-                    "handoffs": store.list_tickets(),
+                    "handoffs": safe_tickets,
                 }),
                 None,
             );
@@ -749,7 +838,7 @@ fn handle_connection(mut stream: TcpStream, ctx: &ServerContext) -> std::io::Res
                         .get("requireApproval")
                         .or_else(|| body.get("require_approval"))
                         .and_then(|v| v.as_bool())
-                        .unwrap_or(false);
+                        .unwrap_or(true);
                     let timeout = u64_field(&body, "timeoutSec", "timeout_sec");
                     store.request_blind_totp(agent, origin, vault_ref, selector, require_approval, timeout)
                 }
@@ -907,11 +996,27 @@ fn handle_connection(mut stream: TcpStream, ctx: &ServerContext) -> std::io::Res
                 }
                 ("GET", None) => {
                     return match store.get_ticket(ticket_id) {
-                        Some(t) => send_json(&mut stream, 200, &json!({ "ticket": t }), None),
+                        Some(t) => send_json(
+                            &mut stream,
+                            200,
+                            &json!({ "ticket": redact_ticket_for_caller(&t, is_human_caller) }),
+                            None,
+                        ),
                         None => send_json(&mut stream, 404, &json!({ "error": "Handoff ticket not found" }), None),
                     };
                 }
                 ("POST", Some("approve")) => {
+                    if untrusted_mcp {
+                        return send_json(
+                            &mut stream,
+                            403,
+                            &json!({
+                                "error": "MCP agent callers cannot self-approve PAUSED_FOR_HUMAN tickets.",
+                                "code": "HUMAN_SESSION_REQUIRED"
+                            }),
+                            None,
+                        );
+                    }
                     let body = match parse_api_body(&method, pathname, &headers, &body_bytes, e2e_hub) {
                         Ok(v) => v,
                         Err(err) => return send_vault_error(&mut stream, &err),
@@ -953,12 +1058,35 @@ fn handle_connection(mut stream: TcpStream, ctx: &ServerContext) -> std::io::Res
                         None
                     };
 
+                    if !is_human_caller && attestation.is_none() {
+                        return send_json(
+                            &mut stream,
+                            403,
+                            &json!({
+                                "error": "Remote approval requires an authenticated human session or hardware device signature.",
+                                "code": "HUMAN_SESSION_REQUIRED"
+                            }),
+                            None,
+                        );
+                    }
+
                     return match store.approve_with_attestation(ticket_id, note, attestation) {
                         Ok(t) => send_json(&mut stream, 200, &json!({ "ticket": t }), None),
                         Err(err) => send_vault_error(&mut stream, &err),
                     };
                 }
                 ("POST", Some("reject")) => {
+                    if !is_human_caller {
+                        return send_json(
+                            &mut stream,
+                            403,
+                            &json!({
+                                "error": "Human session or direct loopback operator required to reject tickets.",
+                                "code": "HUMAN_SESSION_REQUIRED"
+                            }),
+                            None,
+                        );
+                    }
                     let body = match parse_api_body(&method, pathname, &headers, &body_bytes, e2e_hub) {
                         Ok(v) => v,
                         Err(err) => return send_vault_error(&mut stream, &err),
@@ -976,6 +1104,17 @@ fn handle_connection(mut stream: TcpStream, ctx: &ServerContext) -> std::io::Res
                     };
                 }
                 ("POST", Some("takeover/action")) => {
+                    if !is_human_caller {
+                        return send_json(
+                            &mut stream,
+                            403,
+                            &json!({
+                                "error": "Human session or direct loopback operator required for takeover actions.",
+                                "code": "HUMAN_SESSION_REQUIRED"
+                            }),
+                            None,
+                        );
+                    }
                     let body = match parse_api_body(&method, pathname, &headers, &body_bytes, e2e_hub) {
                         Ok(v) => v,
                         Err(err) => return send_vault_error(&mut stream, &err),
@@ -1031,6 +1170,17 @@ fn handle_connection(mut stream: TcpStream, ctx: &ServerContext) -> std::io::Res
                     };
                 }
                 ("POST", Some("takeover/handback")) => {
+                    if !is_human_caller {
+                        return send_json(
+                            &mut stream,
+                            403,
+                            &json!({
+                                "error": "Human session or direct loopback operator required for takeover handback.",
+                                "code": "HUMAN_SESSION_REQUIRED"
+                            }),
+                            None,
+                        );
+                    }
                     let body = match parse_api_body(&method, pathname, &headers, &body_bytes, e2e_hub) {
                         Ok(v) => v,
                         Err(err) => return send_vault_error(&mut stream, &err),

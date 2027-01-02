@@ -20,6 +20,7 @@ import { SpendingLedger } from "./spending-ledger.mjs";
 import { generateApprovalNonce } from "../crypto/device-signing.mjs";
 import { resolveTotpCode } from "../crypto/totp.mjs";
 import { validateElicitationFormContent } from "../mcp/elicitation.mjs";
+import { verifyLiveActionState } from "../interop/normalizer/live-state.mjs";
 import {
   PAUSE_STATE,
   SecurityInvariantError,
@@ -1837,6 +1838,16 @@ export class HandoffQueue extends EventTarget {
         params,
         idempotencyKey: normIdemKey,
       });
+
+      // Live local disk/git/env TOCTOU re-check (TIARA-STATE-V1 -> 409 ACTION_STATE_DRIFT)
+      const boundLiveState = ticket.boundParams?.liveActionState ?? null;
+      if (boundLiveState && typeof boundLiveState === "object") {
+        verifyLiveActionState(boundLiveState, {
+          kind: ticket.boundParams?.actionKind || "shell",
+          target: ticket.boundParams?.target || "",
+          cwd: boundLiveState.cwd,
+        });
+      }
 
       // Live Chrome DOM checkout total re-check (#73)
       let liveDomAmount = null;

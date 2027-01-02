@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "opentiara"
-version = "1.0.5"
+version = "1.1.0"
 description = "Zero-dependency Python SDK for OpenTiara (HHP v1.0 / MCP): outcome-first approvals bound to state, blind OTP/TOTP handoff, and live takeover for AI agents."
 readme = "README.md"
 license = { text = "Apache-2.0" }

@@ -70,7 +70,9 @@ export async function bootHub({
   const resolvedRequireE2e =
     requireE2e !== undefined
       ? Boolean(requireE2e)
-      : process.env.OPENTIARA_REQUIRE_E2E === "1" || tunnel === "cloudflare";
+      : process.env.OPENTIARA_REQUIRE_E2E === "1" ||
+        tunnel === "cloudflare" ||
+        tunnel === "cloudflare-named";
   const resolvedToken =
     token !== undefined
       ? token

@@ -25,9 +25,9 @@ Those layers are already well served; OpenTiara is built to sit beside them.
 | **Secret vaults / secret proxies** | OneCLI (3.8k), Infisical agent-vault (2.7k), 1Password | Work alongside. OpenTiara's blind handoff uses a local vault and never returns the secret to the model; it is not a vault replacement. |
 | **MCP scanning / gateways** | `agentgateway` (7.2k), `snyk/agent-scan` (3.4k), toolhive (2.4k), cisco mcp-scanner (1.2k) | Work alongside. `opentiara proxy` adds action policy and approval on top of MCP transports. |
 | **Phone approval** | Claude Code Remote Control (built in, Claude only), HumanLayer (13.1k, coding workspace) | Agent-agnostic approval surface with binding and receipts; Claude-only or workspace-only tools leave other agents open. |
-| **Approval binding + evidence** | Early projects only, e.g. `asqav-sdk` (618), `obsigna` (23) | The least crowded spot. OpenTiara already has `HHP-PAGE-V1` state binding, `409 DOM_STATE_DRIFT`, signed approval, and receipts in code. |
-| **Cross-agent policy / hooks** | No established project found | 9 agent adapters; `Agent Hooks v0.8` alignment and conformance matrix in progress ([docs/compatibility.md](compatibility.md)). |
-| **Open guard-bypass benchmark** | No public corpus found; gauntlet only tests OpenTiara's own rules | Publishing the bypass corpus and benchmark is a 2027 pillar. |
+| **Approval binding + evidence** | Early projects only, e.g. `asqav-sdk` (618), `obsigna` (23) | The least crowded spot. OpenTiara ships `HHP-PAGE-V1` (`409 DOM_STATE_DRIFT`), `TIARA-STATE-V1` (`409 ACTION_STATE_DRIFT`), signed approvals, and offline-verifiable DSSE/in-toto receipts. |
+| **Cross-agent policy / hooks** | No established project found | 9 agent adapters + `Agent Hooks v0.8` interceptor (`opentiara hook agent-hooks`, [docs/compatibility.md](compatibility.md)). |
+| **Open guard-bypass benchmark** | No public corpus found | Public honest probe (`opentiara benchmark`, `examples/bypass-probe/probe.mjs`) reports 0 false positives, caught variants, kernel-only bypasses, and Node vs native Rust cold-start latency. |
 
 ---
 
@@ -56,12 +56,12 @@ Those layers are already well served; OpenTiara is built to sit beside them.
 
 | Area | Status |
 | :--- | :--- |
-| Approval gate, `HHP-PAGE-V1` binding, `409 DOM_STATE_DRIFT`, `HHP-APPROVE-V1`, `HHP-RECEIPT-V1`, local audit chain | **Core** |
-| Desktop surface (Console, native dialogs, macOS menu bar), optional phone Pocket Inbox | **Core** |
-| MCP proxy, `opentiara lock`, MCP elicitation bridging | **Core** |
+| Approval gate, `HHP-PAGE-V1` (`409 DOM_STATE_DRIFT`), `TIARA-STATE-V1` (`409 ACTION_STATE_DRIFT`), `HHP-APPROVE-V1`, DSSE/in-toto `HHP-RECEIPT-V1`, local audit chain | **Core** |
+| Desktop surface (Console, Pocket Inbox v3, native dialogs, macOS menu bar), optional phone Pocket Inbox | **Core** |
+| MCP proxy, `opentiara lock`, MCP elicitation bridging, `Agent Hooks v0.8` interceptor (`opentiara/interop`) | **Core** |
 | Blind OTP / TOTP / fill, live takeover, local Keychain path | **Core** |
-| Local tripwire hooks, output DLP, Privacy Receipt, `opentiara scan`/`score` | **Core, best-effort** |
-| Telegram, Slack, Discord, ntfy channels; 1Password / Bitwarden / KeePassXC / pass / Secret Service / WinCred vault adapters; PWA tunnel | **Experimental** |
+| Local tripwire hooks (native `tiara-rs` + Node fallback), output DLP, Privacy Receipt, `opentiara scan`/`score`/`benchmark` | **Core, best-effort** |
+| Payment protocol adapters (`opentiara/protocols`: AP2, ACP, x402); Telegram, Slack, Discord, ntfy channels; extra vault adapters; PWA tunnel | **Experimental** |
 | M-of-N quorum, SIEM export, signed org policy | **contrib-candidate (frozen until design partner demand)** |
 
 ---

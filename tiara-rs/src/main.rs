@@ -1,6 +1,8 @@
 use serde_json::json;
 use std::env;
-use std::io::{self, BufReader, Read};
+use std::fs;
+use std::io::{self, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
 use std::process::{self, Command};
 use std::time::Duration;
@@ -38,6 +40,111 @@ fn usage() -> &'static str {
        tiara-rs cdp-tabs [--cdp-url http://127.0.0.1:9222] [--auto-connect]\n\
        tiara-rs capture-info\n\
        tiara-rs guard-check [--host 127.0.0.1] [--cdp-url http://127.0.0.1:9222] [--action <TEXT>]\n"
+}
+
+fn load_hub_connection() -> Option<(String, String)> {
+    let env_url = env::var("OPENTIARA_HUB_URL").ok().filter(|s| !s.trim().is_empty());
+    let env_token = env::var("OPENTIARA_HUB_TOKEN")
+        .or_else(|_| env::var("OPENTIARA_TOKEN"))
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    if let (Some(u), Some(t)) = (env_url, env_token) {
+        return Some((u, t));
+    }
+
+    let runtime_path = env::var("OPENTIARA_RUNTIME_PATH")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            env::var("OPENTIARA_HOME")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .map(|h| PathBuf::from(h).join("runtime.json"))
+        })
+        .or_else(|| {
+            env::var("HOME")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .map(|h| PathBuf::from(h).join(".opentiara").join("runtime.json"))
+        })?;
+
+    let raw = fs::read_to_string(runtime_path).ok()?;
+    let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let url = val.get("url").and_then(|v| v.as_str())?.trim().to_string();
+    let token = val.get("token").and_then(|v| v.as_str())?.trim().to_string();
+    if url.is_empty() || token.is_empty() {
+        return None;
+    }
+    Some((url, token))
+}
+
+fn parse_loopback_host_port(url: &str) -> Option<(String, u16)> {
+    let rest = url.strip_prefix("http://")?;
+    let authority = rest.split('/').next()?;
+    let (host, port_str) = authority.split_once(':')?;
+    let host_lower = host.to_ascii_lowercase();
+    if host_lower != "127.0.0.1" && host_lower != "localhost" {
+        return None;
+    }
+    let port: u16 = port_str.parse().ok()?;
+    Some((host_lower, port))
+}
+
+fn try_escalate_hook_to_hub(rule_id: &str, summary: &str) -> bool {
+    let Some((url, token)) = load_hub_connection() else {
+        return false;
+    };
+    let Some((host, port)) = parse_loopback_host_port(&url) else {
+        return false;
+    };
+    let addr: SocketAddr = match format!("{host}:{port}").to_socket_addrs().ok().and_then(|mut it| it.next()) {
+        Some(a) => a,
+        None => return false,
+    };
+    let mut stream = match TcpStream::connect_timeout(&addr, Duration::from_secs(2)) {
+        Ok(s) => s,
+        Err(_) => return false,
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(185)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+
+    let body = json!({
+        "kind": "approval",
+        "action": format!("[{rule_id}] {summary}"),
+        "riskLevel": "high",
+        "reason": summary,
+        "wait": true,
+        "timeoutMs": 180000
+    })
+    .to_string();
+
+    let req = format!(
+        "POST /api/handoffs HTTP/1.1\r\nHost: {host}:{port}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    if stream.write_all(req.as_bytes()).is_err() {
+        return false;
+    }
+
+    let mut resp = Vec::new();
+    if stream.take(128 * 1024).read_to_end(&mut resp).is_err() {
+        return false;
+    }
+    let resp_str = String::from_utf8_lossy(&resp);
+    let Some((head, resp_body)) = resp_str.split_once("\r\n\r\n") else {
+        return false;
+    };
+    let status_line = head.lines().next().unwrap_or("");
+    if !status_line.contains(" 200") && !status_line.contains(" 201") {
+        return false;
+    }
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(resp_body) else {
+        return false;
+    };
+    let decision = val.get("decision").and_then(|v| v.as_str()).unwrap_or("");
+    let status = val.get("status").and_then(|v| v.as_str()).unwrap_or("");
+    decision.eq_ignore_ascii_case("approved") || status.eq_ignore_ascii_case("approved")
 }
 
 fn next_arg(args: &[String], i: &mut usize, flag: &str) -> String {
@@ -108,6 +215,23 @@ fn main() {
             let stdin_buf = String::from_utf8_lossy(&raw_bytes);
             let policy = load_firewall_policy(None);
             let outcome = evaluate_hook_json(&agent, &event_hint, &stdin_buf, &policy);
+            if outcome.decision == "require_approval" {
+                let rule = outcome.rule_id.as_deref().unwrap_or("FW");
+                let summary = outcome
+                    .stderr_banner
+                    .as_deref()
+                    .unwrap_or("Action requires human approval");
+                if try_escalate_hook_to_hub(rule, summary) {
+                    let canonical = tiara_firewall::hook::canonicalize_hook_agent(&agent);
+                    match canonical {
+                        "antigravity" => println!("{}", json!({ "decision": "allow" })),
+                        "cursor" => println!("{}", json!({ "permission": "allow" })),
+                        "cline" => println!("{}", json!({ "cancel": false })),
+                        _ => {}
+                    }
+                    process::exit(0);
+                }
+            }
             if let Some(banner) = outcome.stderr_banner {
                 eprintln!("{banner}");
             }

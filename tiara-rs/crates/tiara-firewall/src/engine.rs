@@ -356,16 +356,67 @@ pub fn extract_tool_fields(input: &Value) -> ExtractedFields {
     out
 }
 
-fn is_path_allowlisted(paths: &[String], policy: &FirewallPolicy) -> bool {
+fn normalize_lexical_path(raw: &str) -> String {
+    let slash = normalize_path_separators(raw);
+    let trimmed = slash.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return "/".to_string();
+    }
+    let abs = trimmed.starts_with('/');
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in trimmed.split('/') {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            if let Some(&last) = parts.last() {
+                if last != ".." {
+                    parts.pop();
+                    continue;
+                }
+            }
+            if !abs {
+                parts.push("..");
+            }
+        } else {
+            parts.push(seg);
+        }
+    }
+    if abs {
+        format!("/{}", parts.join("/"))
+    } else {
+        parts.join("/")
+    }
+}
+
+fn is_single_path_allowlisted(path_str: &str, policy: &FirewallPolicy, cwd: &Path) -> bool {
+    let norm_p = normalize_lexical_path(path_str);
+    let canon_p = normalize_lexical_path(&resolve_path_symlinks(&norm_p, cwd));
+    policy.allowlist_paths.iter().any(|allowed| {
+        let trimmed = allowed.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        let norm_a = normalize_lexical_path(trimmed);
+        let canon_a = normalize_lexical_path(&resolve_path_symlinks(&norm_a, cwd));
+        let matches_norm = |candidate: &str, base: &str| -> bool {
+            if base == "/" {
+                return false;
+            }
+            candidate == base || candidate.starts_with(&format!("{base}/"))
+        };
+        (matches_norm(&norm_p, &norm_a) || matches_norm(&norm_p, &canon_a))
+            && (matches_norm(&canon_p, &norm_a) || matches_norm(&canon_p, &canon_a))
+    })
+}
+
+fn is_path_allowlisted(paths: &[String], policy: &FirewallPolicy, cwd: &Path) -> bool {
     if paths.is_empty() || policy.allowlist_paths.is_empty() {
         return false;
     }
-    paths.iter().all(|p| {
-        policy
-            .allowlist_paths
-            .iter()
-            .any(|a| !a.is_empty() && p.contains(a.as_str()))
-    })
+    paths
+        .iter()
+        .all(|p| is_single_path_allowlisted(p, policy, cwd))
 }
 
 fn is_tool_allowlisted(tool: &str, policy: &FirewallPolicy) -> bool {
@@ -440,6 +491,85 @@ pub fn inspect_agent_action(
         return FirewallVerdict::allow(policy.mode, target_summary, t0);
     }
 
+fn is_safe_reversible_build_clean(cmd: &str) -> bool {
+    let trimmed = cmd.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .chars()
+            .any(|c| matches!(c, ';' | '&' | '|' | '`' | '$' | '(' | ')' | '<' | '>'))
+    {
+        return false;
+    }
+    let parts: Vec<&str> = trimmed.split_whitespace().collect();
+    let bin = parts
+        .first()
+        .and_then(|p| p.rsplit('/').next())
+        .unwrap_or("");
+    if bin != "rm" {
+        return false;
+    }
+    let targets: Vec<&str> = parts
+        .iter()
+        .skip(1)
+        .copied()
+        .filter(|t| !t.starts_with('-'))
+        .collect();
+    if targets.is_empty() {
+        return false;
+    }
+    targets.iter().all(|t| {
+        let clean = t.trim_start_matches("./").trim_end_matches('/');
+        if clean.is_empty()
+            || clean.contains("..")
+            || clean.starts_with('/')
+            || clean.starts_with('~')
+        {
+            return false;
+        }
+        matches!(
+            clean,
+            "node_modules"
+                | "dist"
+                | "build"
+                | ".next"
+                | ".turbo"
+                | "coverage"
+                | ".cache"
+                | "target"
+                | "__pycache__"
+                | ".pytest_cache"
+                | ".parcel-cache"
+                | ".vite"
+                | "out"
+                | "tmp"
+        )
+    })
+}
+
+fn is_benign_local_doc_echo(cmd: &str) -> bool {
+    let trimmed = cmd.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .chars()
+            .any(|c| matches!(c, ';' | '&' | '|' | '`' | '$' | '(' | ')'))
+    {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if !(lower.starts_with("echo ") || lower.starts_with("printf ")) {
+        return false;
+    }
+    for kw in [
+        "curl", "wget", "nc ", "ncat", "ssh ", "scp ", "rsync", "psql", "mysql", "aws ",
+        "gcloud", "kubectl", "stripe",
+    ] {
+        if lower.contains(kw) {
+            return false;
+        }
+    }
+    true
+}
+
     // 2. Shell command inspection
     if is_shell_tool(tool_name) && !norm_cmd.is_empty() {
         for set in [
@@ -461,13 +591,19 @@ pub fn inspect_agent_action(
                     {
                         continue;
                     }
+                    if rule.id == "DC-001"
+                        && policy.mode != FirewallMode::Strict
+                        && is_safe_reversible_build_clean(&norm_cmd)
+                    {
+                        continue;
+                    }
                     return FirewallVerdict::from_rule(rule, policy.mode, target_summary, t0);
                 }
             }
         }
 
         // HHP-001 high-impact action check via <100 LOC tiara-guard
-        if requires_human_approval(&norm_cmd, &[]) {
+        if !is_benign_local_doc_echo(&norm_cmd) && requires_human_approval(&norm_cmd, &[]) {
             let decision = match policy.mode {
                 FirewallMode::Audit => Decision::Allow,
                 FirewallMode::Strict => Decision::Block,
@@ -492,7 +628,7 @@ pub fn inspect_agent_action(
     // 3. File tool inspection (including symlinks & PreToolUse SKILL.md on-disk scan)
     if is_file_tool(tool_name) && !resolved_paths.is_empty() {
         let all_templates = fields.file_paths.iter().all(|p| is_dotenv_template(p));
-        if !all_templates && !is_path_allowlisted(&resolved_paths, policy) {
+        if !all_templates && !is_path_allowlisted(&resolved_paths, policy, &cwd_buf) {
             for p in &resolved_paths {
                 for rule in &rs.secret_file {
                     if rule.is_match(p) {
@@ -541,12 +677,51 @@ pub fn inspect_agent_action(
     // 5. Generic MCP / argument text inspection for non-shell/file tools
     if !is_shell_tool(tool_name) && !is_file_tool(tool_name) {
         let serialized = normalize_firewall_input(&tool_input.to_string());
-        for set in [&rs.outbound_exfil, &rs.credential_dump, &rs.tool_poisoning] {
+        for set in [
+            &rs.outbound_exfil,
+            &rs.credential_dump,
+            &rs.tool_poisoning,
+            &rs.secret_file,
+            &rs.destructive_cli,
+        ] {
             for rule in set {
                 if rule.is_match(&serialized) {
+                    if rule.id == "SF-001"
+                        && (serialized.to_ascii_lowercase().contains(".env.example")
+                            || serialized.to_ascii_lowercase().contains(".env.sample")
+                            || serialized.to_ascii_lowercase().contains(".env.template"))
+                        && !serialized.contains(".env\"")
+                        && !serialized.contains(".env ")
+                        && !serialized.ends_with(".env")
+                    {
+                        continue;
+                    }
                     return FirewallVerdict::from_rule(rule, policy.mode, target_summary, t0);
                 }
             }
+        }
+        if requires_human_approval(&format!("{tool_name} {serialized}"), &[]) {
+            let decision = match policy.mode {
+                FirewallMode::Audit => Decision::Allow,
+                FirewallMode::Strict => Decision::Block,
+                FirewallMode::Smart => Decision::RequireApproval,
+            };
+            return FirewallVerdict {
+                decision,
+                allowed: decision == Decision::Allow,
+                blocked: decision == Decision::Block,
+                requires_approval: decision != Decision::Allow,
+                rule_id: Some("HHP-001".to_string()),
+                category: Some("high_impact".to_string()),
+                severity: Some(Severity::High.as_str().to_string()),
+                reason: Some(
+                    "High-impact irreversible MCP action requires PAUSED_FOR_HUMAN approval"
+                        .to_string(),
+                ),
+                target_summary,
+                latency_ms: t0.elapsed().as_secs_f64() * 1000.0,
+                mode: policy.mode,
+            };
         }
     }
 

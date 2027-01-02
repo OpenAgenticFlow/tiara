@@ -840,7 +840,11 @@ impl HandoffStore {
                 return generate_totp_at(&env_seed, unix_secs);
             }
         }
-        generate_totp_at("JBSWY3DPEHPK3PXP", unix_secs)
+        Err(VaultError::new(
+            "VAULT_SECRET_NOT_FOUND",
+            404,
+            format!("No TOTP secret configured for vault_ref \"{vault_ref}\"."),
+        ))
     }
 
     pub fn request_blind_totp(

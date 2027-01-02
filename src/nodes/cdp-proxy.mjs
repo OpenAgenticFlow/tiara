@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import http from "node:http";
 import { SecurityInvariantError } from "../guard/index.mjs";
-import { isOriginCritical } from "../core/policy.mjs";
+import { assertOriginNotBlocked, isOriginCritical } from "../core/policy.mjs";
 import { assertLoopbackCdpUrl } from "./chrome-cdp.mjs";
 
 const WS_MAGIC_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -33,7 +33,10 @@ const ALWAYS_BLOCKED_METHODS = new Set([
   "Accessibility.getFullAXTree",
   "DOMSnapshot.captureSnapshot",
   "Page.captureSnapshot",
+  "Page.addScriptToEvaluateOnLoad",
   "Runtime.getProperties",
+  "Runtime.compileScript",
+  "Runtime.runScript",
 ]);
 
 const SHIELDED_BLOCKED_METHODS = new Set([
@@ -316,6 +319,39 @@ export class BlindCdpFirewall {
       };
     }
 
+    if (method === "Page.navigate" || method === "Target.createTarget") {
+      const rawUrl = String(params.url || "").trim();
+      if (rawUrl) {
+        let parsedUrl = null;
+        try {
+          parsedUrl = new URL(rawUrl);
+        } catch {
+          parsedUrl = null;
+        }
+        const scheme = parsedUrl ? parsedUrl.protocol.toLowerCase() : "";
+        const allowedScheme =
+          scheme === "http:" || scheme === "https:" || rawUrl.toLowerCase() === "about:blank";
+        if (!allowedScheme) {
+          this.#blockedCount += 1;
+          return {
+            allow: false,
+            reason: `Navigation to disallowed URL scheme "${scheme || rawUrl}" is blocked by OpenTiara Blind CDP Firewall.`,
+          };
+        }
+        if (parsedUrl && this.#policy) {
+          try {
+            assertOriginNotBlocked(this.#policy, parsedUrl.origin, "CDP navigation");
+          } catch {
+            this.#blockedCount += 1;
+            return {
+              allow: false,
+              reason: `Navigation to blocked origin "${parsedUrl.origin}" is denied by policy.`,
+            };
+          }
+        }
+      }
+    }
+
     if (
       method === "Runtime.evaluate" ||
       method === "Runtime.callFunctionOn" ||
@@ -347,24 +383,36 @@ export class BlindCdpFirewall {
     }
 
     // Hard browser freeze for critical origins without an active approved execution pass (#97)
-    if (targetOrigin && this.isOriginFrozen(targetOrigin) && !this.hasActiveExecutionPass(targetOrigin)) {
+    const hasAnyFrozenConstraint =
+      this.#frozenOrigins.size > 0 ||
+      Boolean(
+        this.#policy &&
+          this.#policy.hard_freeze_critical_origins !== false &&
+          Array.isArray(this.#policy.critical_origins) &&
+          this.#policy.critical_origins.length > 0,
+      );
+    const effectiveFrozen = targetOrigin
+      ? this.isOriginFrozen(targetOrigin) && !this.hasActiveExecutionPass(targetOrigin)
+      : hasAnyFrozenConstraint && Boolean(cmd.sessionId);
+    if (effectiveFrozen) {
+      const originLabel = targetOrigin || "unverified-session-origin";
       let frozenReason = null;
       if (
         method === "Input.dispatchMouseEvent" &&
         (params.type === "mousePressed" || params.type === "mouseReleased")
       ) {
-        frozenReason = `Mouse click (${params.type}) blocked on frozen critical origin "${targetOrigin}". Obtain OpenTiara human approval first.`;
+        frozenReason = `Mouse click (${params.type}) blocked on frozen critical origin "${originLabel}". Obtain OpenTiara human approval first.`;
       } else if (
         method === "Input.dispatchTouchEvent" &&
         (params.type === "touchStart" || params.type === "touchEnd")
       ) {
-        frozenReason = `Touch input (${params.type}) blocked on frozen critical origin "${targetOrigin}". Obtain OpenTiara human approval first.`;
+        frozenReason = `Touch input (${params.type}) blocked on frozen critical origin "${originLabel}". Obtain OpenTiara human approval first.`;
       } else if (method === "Input.dispatchKeyEvent" && isFrozenSubmitKeyEvent(params)) {
-        frozenReason = `Submit key event (${params.key || params.code || params.windowsVirtualKeyCode}) blocked on frozen critical origin "${targetOrigin}". Obtain OpenTiara human approval first.`;
+        frozenReason = `Submit key event (${params.key || params.code || params.windowsVirtualKeyCode}) blocked on frozen critical origin "${originLabel}". Obtain OpenTiara human approval first.`;
       } else if (method === "Runtime.evaluate" || method === "Runtime.callFunctionOn") {
         const code = String(params.expression || params.functionDeclaration || "");
         if (FROZEN_JS_MUTATION_PATTERN.test(code)) {
-          frozenReason = `Programmatic click/submit/dispatchEvent blocked on frozen critical origin "${targetOrigin}". Obtain OpenTiara human approval first.`;
+          frozenReason = `Programmatic click/submit/dispatchEvent blocked on frozen critical origin "${originLabel}". Obtain OpenTiara human approval first.`;
         }
       }
 
@@ -605,6 +653,7 @@ export class BlindCdpProxy {
     const targetMatch = reqPath.match(/^\/devtools\/page\/([^/?#]+)/);
     const targetId = targetMatch ? targetMatch[1] : null;
     let currentOrigin = targetId ? this.#targetOrigins.get(targetId) || "" : "";
+    const sessionOrigins = new Map();
     const accept = crypto
       .createHash("sha1")
       .update(key + WS_MAGIC_GUID)
@@ -653,16 +702,19 @@ export class BlindCdpProxy {
       }
 
       if (cmd && typeof cmd === "object" && typeof cmd.method === "string") {
+        const sid = typeof cmd.sessionId === "string" ? cmd.sessionId : "";
         if (cmd.method === "Page.navigate" && typeof cmd.params?.url === "string") {
           const nextOrig = normalizeOriginKey(cmd.params.url);
           if (nextOrig) {
-            currentOrigin = nextOrig;
+            if (sid) sessionOrigins.set(sid, nextOrig);
+            else currentOrigin = nextOrig;
             if (targetId) this.#targetOrigins.set(targetId, nextOrig);
           }
         }
+        const effectiveOrigin = sid ? (sessionOrigins.get(sid) || "") : currentOrigin;
         const verdict = this.#firewall.evaluateCommand(cmd, {
-          targetOrigin: currentOrigin,
-          targetShielded: currentOrigin ? this.#firewall.isOriginShielded(currentOrigin) : false,
+          targetOrigin: effectiveOrigin,
+          targetShielded: effectiveOrigin ? this.#firewall.isOriginShielded(effectiveOrigin) : false,
         });
         if (!verdict.allow) {
           if (cmd.id !== undefined) {

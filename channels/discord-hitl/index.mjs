@@ -219,9 +219,13 @@ export function createDiscordChannel({
       const actor =
         interaction.member?.user?.username || interaction.user?.username || "discord-user";
 
+      const actorId = interaction.member?.user?.id || interaction.user?.id || actor;
       try {
         if (decision === "approve") {
-          await handoffQueue.approve(ticketId, { note: `Approved via Discord (@${actor})` });
+          await handoffQueue.approve(ticketId, {
+            note: `Approved via Discord (@${actor})`,
+            approverId: `discord:${actorId}`,
+          });
           return {
             statusCode: 200,
             body: {

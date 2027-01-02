@@ -22,6 +22,14 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { SecurityInvariantError } from "../guard/index.mjs";
 import { sha256Digest } from "./jcs.mjs";
+import {
+  ACTION_LIVE_STATE_PROTOCOL,
+  captureLiveActionState,
+  linearGlobMatch,
+  verifyLiveActionState,
+} from "./normalizer/live-state.mjs";
+
+export { ACTION_LIVE_STATE_PROTOCOL, captureLiveActionState, verifyLiveActionState };
 
 export const ACTION_SCHEMA_VERSION = "TIARA-ACTION-V1";
 export const ACTION_APPROVAL_PROTOCOL = "TIARA-ACTION-APPROVAL-V1";
@@ -294,45 +302,16 @@ function stripTrailingSlash(token) {
 
 const HAS_GLOB_META = /[*?[]/;
 
-function globPatternToRegexSource(pattern) {
-  let out = "";
-  for (let i = 0; i < pattern.length; i += 1) {
-    const ch = pattern[i];
-    if (ch === "*") {
-      out += ".*";
-    } else if (ch === "?") {
-      out += ".";
-    } else if (ch === "[") {
-      const close = pattern.indexOf("]", i + 1);
-      if (close > i + 1) {
-        let content = pattern.slice(i + 1, close);
-        if (content.startsWith("!") || content.startsWith("^")) content = `^${content.slice(1)}`;
-        out += `[${content}]`;
-        i = close;
-      } else {
-        out += "\\[";
-      }
-    } else {
-      out += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    }
-  }
-  return out;
-}
-
 /**
- * Glob-aware segment match: a literal segment must equal the target exactly, while a
- * segment carrying shell glob syntax (`*`, `?`, `[..]`) is matched as a pattern.
+ * Glob-aware segment match using deterministic O(n*m) linear wildcard matching
+ * (zero dynamic RegExp compilation, zero ReDoS).
  */
 function segmentGlobMatches(segment, target) {
   if (!HAS_GLOB_META.test(segment)) return segment === target;
   // A bare wildcard (`*`, `?`) matches every sensitive name and would turn every
   // glob into a credential hit; require at least one literal character.
   if (!/[A-Za-z0-9._-]/.test(segment.replace(/\[[^\]]*\]/g, ""))) return false;
-  try {
-    return new RegExp(`^${globPatternToRegexSource(segment)}$`, "i").test(target);
-  } catch {
-    return false;
-  }
+  return linearGlobMatch(segment, target);
 }
 
 function segmentCouldMatch(segment, literalCandidates) {
@@ -2292,6 +2271,14 @@ export function createActionApproval(action, meta = {}) {
     stateHash: action.stateHash,
   };
   if (action.cwd) approval.cwd = String(action.cwd);
+  if (meta.captureLiveState === true) {
+    approval.liveState = captureLiveActionState(action, {
+      cwd: meta.cwd || action.cwd || process.cwd(),
+      env: meta.env || process.env,
+    });
+  } else if (meta.liveState && typeof meta.liveState === "object") {
+    approval.liveState = meta.liveState;
+  }
   if (meta.expiresAt !== undefined && meta.expiresAt !== null) {
     const parsed = typeof meta.expiresAt === "number" ? meta.expiresAt : Date.parse(String(meta.expiresAt));
     if (!Number.isFinite(parsed)) {
@@ -2321,7 +2308,7 @@ function timingSafeStringEqual(a, b) {
  * @param {NormalizedAction | string} attempted
  * @returns {{ verified: true, stateHash: string, action: NormalizedAction }}
  */
-export function verifyActionBinding(approved, attempted) {
+export function verifyActionBinding(approved, attempted, options = {}) {
   if (
     !approved ||
     typeof approved !== "object" ||
@@ -2401,5 +2388,16 @@ export function verifyActionBinding(approved, attempted) {
       },
     );
   }
-  return { verified: true, stateHash: action.stateHash, action };
+  if (approved.liveState && options.verifyLiveState !== false) {
+    verifyLiveActionState(approved.liveState, action, {
+      cwd: options.cwd || approved.cwd || action.cwd || process.cwd(),
+      env: options.env || process.env,
+    });
+  }
+  return {
+    verified: true,
+    stateHash: action.stateHash,
+    ...(approved.liveState ? { liveStateDigest: approved.liveState.digest } : {}),
+    action,
+  };
 }

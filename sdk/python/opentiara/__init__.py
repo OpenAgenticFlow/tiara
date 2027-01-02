@@ -7,7 +7,7 @@ from .client import (
     register_browser_use_tools,
 )
 
-__version__ = "1.0.5"
+__version__ = "1.1.0"
 __all__ = [
     "OpenTiaraClient",
     "OpenTiaraError",

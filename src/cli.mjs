@@ -20,7 +20,8 @@ import { cmdExtension, cmdNativeHost } from "./cli/commands/extension.mjs";
 import { cmdPolicy } from "./cli/commands/policy.mjs";
 import { cmdConnect, cmdService } from "./cli/commands/connect.mjs";
 import { cmdOpen, cmdMenubar } from "./cli/commands/open.mjs";
-import { cmdWatch, cmdDemo } from "./cli/commands/demo.mjs";
+import { cmdWatch, cmdDemo, cmdBenchmark } from "./cli/commands/demo.mjs";
+import { createHooksHandler } from "./interop/agent-hooks-adapter.mjs";
 import { cmdLock } from "./cli/commands/lock.mjs";
 import { cmdYolo } from "./cli/commands/yolo.mjs";
 import { cmdCloak } from "./cli/commands/cloak.mjs";
@@ -73,10 +74,28 @@ async function main() {
   } else if (command === "shield") {
     cmdShield(args);
   } else if (command === "hook") {
+    const hookAgent = String(args._[1] || args.agent || "antigravity");
+    if (hookAgent === "agent-hooks") {
+      const chunks = [];
+      for await (const chunk of process.stdin) chunks.push(chunk);
+      const raw = Buffer.concat(chunks).toString("utf8").trim();
+      const handler = createHooksHandler();
+      let request = null;
+      try {
+        request = raw ? JSON.parse(raw) : null;
+      } catch {
+        request = null;
+      }
+      const response = await handler(request);
+      process.stdout.write(`${JSON.stringify(response)}\n`);
+      return;
+    }
     await runUniversalHookCli({
-      agent: String(args._[1] || args.agent || "antigravity"),
+      agent: hookAgent,
       eventHint: String(args.event || "pre"),
     });
+  } else if (command === "benchmark") {
+    await cmdBenchmark(args);
   } else if (command === "allow") {
     cmdAllow(args);
   } else if (command === "scan") {

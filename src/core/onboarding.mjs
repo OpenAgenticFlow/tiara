@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { SecurityInvariantError } from "../guard/index.mjs";
+import { resolveNativeRustBinary } from "./native-rust.mjs";
 import {
   DEFAULT_MCP_ENTRY,
   PROXY_PRESETS,
@@ -318,7 +319,11 @@ function isOpenTiaraHookEntry(entry) {
       typeof h?.command === "string" &&
       (h.command.includes("pre-tool-use-hook.mjs") ||
         h.command.includes("post-tool-use-hook.mjs") ||
-        h.command.includes("opentiara hook claude-code")),
+        h.command.includes("opentiara hook claude-code") ||
+        h.command.includes("tiara-rs hook claude-code") ||
+        h.command.includes("tiara-rs.exe hook claude-code") ||
+        h.command.includes('tiara-rs" hook claude-code') ||
+        h.command.includes('tiara-rs.exe" hook claude-code')),
   );
 }
 
@@ -329,7 +334,10 @@ function isOpenTiaraPostHookEntry(entry) {
     (h) =>
       typeof h?.command === "string" &&
       (h.command.includes("post-tool-use-hook.mjs") ||
-        (h.command.includes("opentiara hook claude-code") && h.command.includes("--event post"))),
+        ((h.command.includes("opentiara hook claude-code") ||
+          h.command.includes("tiara-rs hook claude-code") ||
+          h.command.includes('tiara-rs" hook claude-code')) &&
+          h.command.includes("--event post"))),
   );
 }
 
@@ -840,7 +848,11 @@ function isOpenTiaraUniversalCommand(cmd) {
     typeof cmd === "string" &&
     (cmd.includes("integrations/universal/hook.mjs") ||
       cmd.includes("integrations\\universal\\hook.mjs") ||
-      cmd.includes("opentiara hook "))
+      cmd.includes("opentiara hook ") ||
+      cmd.includes("tiara-rs hook ") ||
+      cmd.includes("tiara-rs.exe hook ") ||
+      cmd.includes('tiara-rs" hook ') ||
+      cmd.includes('tiara-rs.exe" hook '))
   );
 }
 
@@ -858,8 +870,14 @@ export function buildUniversalHookCommand(
   hookScriptPath,
   agent,
   event = "pre",
-  { permanentBin = undefined } = {},
+  { permanentBin = undefined, nativeRustBin = undefined } = {},
 ) {
+  if (permanentBin === undefined) {
+    const rustBin = nativeRustBin !== undefined ? nativeRustBin : resolveNativeRustBinary();
+    if (rustBin && !isEphemeralNpxPath(rustBin)) {
+      return `${JSON.stringify(rustBin)} hook ${agent} --event ${event}`;
+    }
+  }
   if (!isEphemeralNpxPath(hookScriptPath)) {
     return `node ${JSON.stringify(hookScriptPath)} --agent ${agent} --event ${event}`;
   }

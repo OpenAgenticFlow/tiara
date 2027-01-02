@@ -224,9 +224,13 @@ export function createSlackChannel({
       return { statusCode: 503, body: { ok: false, error: "HandoffQueue unavailable." } };
     }
 
+    const actorId = parsed.user?.id || actor;
     try {
       if (decision === "approve") {
-        await handoffQueue.approve(ticketId, { note: `Approved via Slack (@${actor})` });
+        await handoffQueue.approve(ticketId, {
+          note: `Approved via Slack (@${actor})`,
+          approverId: `slack:${actorId}`,
+        });
         return {
           statusCode: 200,
           body: { ok: true, replace_original: true, text: `✓ Approved via Slack by @${actor} (0 B secret)` },

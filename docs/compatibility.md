@@ -47,16 +47,17 @@ the current native-hook implementation, not a certified conformance result.
 
 ## Hook command and runtime status
 
-- `setup` writes hook commands such as `npx -y opentiara hook <agent> --event pre`
-  when no global CLI is installed. **`npx -y opentiara hook` is not version-pinned
-  yet.** Pinning the hook to a native binary is planned.
-- The npm default path runs the **JS engine** (`src/`). The Rust workspace
-  (`tiara-rs/`, crates `tiara-*`) is optional and is not the default hook path
-  today. Unifying the judgment path behind a Rust core with a thin launcher is
-  planned.
-- Cold-start hook invocation measured ~170 ms (pass) and ~190 ms (block) with
-  `node src/cli.mjs hook` on v1.0.5. The in-process rule engine itself is
-  microseconds; do not read that as end-to-end hook latency.
+- **Native Rust default when installed (`v1.1.0+`):** When `tiara-rs` is present
+  (e.g. `~/.opentiara/bin/tiara-rs` or Homebrew `tiara-rs`), `setup` and `shield`
+  automatically wire the native binary (`tiara-rs hook <agent> --event pre|post`)
+  with loopback Hub escalation for `require_approval` decisions (`~5–9 ms` cold
+  start). When `tiara-rs` is not installed, OpenTiara transparently falls back to
+  the zero-dependency Node.js hook (`~44–170 ms` cold start).
+- **Agent Hooks v0.8 interceptor (`v1.1.0+`):** `opentiara hook agent-hooks`
+  (and `import { createHooksHandler } from "opentiara/interop"`) evaluates
+  `agent-hooks/0.8` JSON envelopes over stdin/stdout with `jcs-sha256` context
+  identity and approval-seam resolution. Formal host CTK certification remains
+  roadmap.
 
 ## Install and verify
 

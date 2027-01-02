@@ -71,7 +71,57 @@ pub fn evaluate_hook_json(
     policy: &FirewallPolicy,
 ) -> HookOutcome {
     let canonical = canonicalize_hook_agent(agent);
-    let payload: Value = serde_json::from_str(stdin_json).unwrap_or_else(|_| json!({}));
+    let trimmed = stdin_json.trim();
+    if trimmed.is_empty() {
+        let stdout_json = match canonical {
+            "antigravity" if !event_hint.eq_ignore_ascii_case("post") => {
+                Some(json!({ "decision": "allow" }).to_string())
+            }
+            "cursor" => Some(json!({ "permission": "allow" }).to_string()),
+            "cline" => Some(json!({ "cancel": false }).to_string()),
+            _ => None,
+        };
+        return HookOutcome {
+            exit_code: 0,
+            stdout_json,
+            stderr_banner: None,
+            decision: "allow".to_string(),
+            rule_id: None,
+        };
+    }
+
+    let payload: Value = match serde_json::from_str(trimmed) {
+        Ok(v) => v,
+        Err(_) => {
+            let reason =
+                "[opentiara-hook] BLOCKED (fail-closed): Malformed JSON tool payload on stdin.";
+            let (exit_code, stdout_json) = match canonical {
+                "antigravity" => (0, Some(json!({ "decision": "deny", "reason": reason }).to_string())),
+                "gemini-cli" => (
+                    0,
+                    Some(json!({ "decision": "deny", "reason": reason, "systemMessage": reason }).to_string()),
+                ),
+                "codex" => (0, Some(json!({ "decision": "block", "reason": reason }).to_string())),
+                "cursor" => (
+                    0,
+                    Some(json!({ "permission": "deny", "user_message": reason, "agent_message": reason }).to_string()),
+                ),
+                "vscode" => (
+                    0,
+                    Some(json!({ "permissionDecision": "deny", "permissionDecisionReason": reason }).to_string()),
+                ),
+                "cline" => (0, Some(json!({ "cancel": true, "errorMessage": reason }).to_string())),
+                _ => (2, None),
+            };
+            return HookOutcome {
+                exit_code,
+                stdout_json,
+                stderr_banner: Some(reason.to_string()),
+                decision: "block".to_string(),
+                rule_id: Some("PARSE-FAIL-CLOSED".to_string()),
+            };
+        }
+    };
 
     if event_hint.eq_ignore_ascii_case("post") {
         let output = payload

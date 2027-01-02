@@ -5,6 +5,11 @@ import { AUDIT_ANCHOR_PROTOCOL } from "../../core/audit-anchor.mjs";
 import { DEFAULT_AUDIT_LOG_PATH, verifyAuditAgainstAnchor, verifyAuditChain } from "../../core/audit-log.mjs";
 import { exportAuditToCef, exportAuditToOtlpJson } from "../../core/siem-export.mjs";
 import { tryDelegateToRust } from "../../core/native-rust.mjs";
+import {
+  generateReceiptSigningKeypair,
+  signReceiptDsse,
+  verifyDsseReceipt,
+} from "../../interop/receipt-dsse.mjs";
 import { formatGauntletReport, runSecurityGauntlet } from "../../firewall/gauntlet.mjs";
 import {
   buildPrivacyReceipt,
@@ -113,6 +118,56 @@ export async function cmdAudit(opts) {
       .filter((l) => l.trim().length > 0)
       .map((l) => JSON.parse(l));
     let output;
+    if (format === "dsse") {
+      let privateKeyPem = null;
+      let publicKeyPem = null;
+      if (opts.key && fs.existsSync(String(opts.key))) {
+        privateKeyPem = fs.readFileSync(String(opts.key), "utf8");
+        if (opts.pubkey && fs.existsSync(String(opts.pubkey))) {
+          publicKeyPem = fs.readFileSync(String(opts.pubkey), "utf8");
+        }
+      } else {
+        const kp = generateReceiptSigningKeypair();
+        privateKeyPem = kp.privateKeyPem;
+        publicKeyPem = kp.publicKeyPem;
+      }
+      const receipt = {
+        protocol: "HHP-RECEIPT-V1",
+        receiptId: `audit-export-${Date.now()}`,
+        ticketId: entries[entries.length - 1]?.ticketId || "audit-log",
+        action: "audit.export",
+        status: "APPROVED",
+        issuedAt: new Date().toISOString(),
+        auditCount: entries.length,
+        headHash: entries[entries.length - 1]?.hash || null,
+        entries,
+      };
+      const envelope = signReceiptDsse(receipt, { privateKeyPem, publicKeyPem });
+      output = `${JSON.stringify(envelope, null, 2)}\n`;
+      if (opts["pubkey-out"] && publicKeyPem) {
+        fs.mkdirSync(path.dirname(String(opts["pubkey-out"])), { recursive: true, mode: 0o700 });
+        fs.writeFileSync(String(opts["pubkey-out"]), publicKeyPem, { mode: 0o600 });
+      }
+      if (opts.out) {
+        fs.mkdirSync(path.dirname(String(opts.out)), { recursive: true, mode: 0o700 });
+        fs.writeFileSync(String(opts.out), output, { mode: 0o600 });
+        if (opts.json) {
+          console.log(
+            JSON.stringify(
+              { ok: true, format: "dsse", count: entries.length, out: String(opts.out), publicKeyPem },
+              null,
+              2,
+            ),
+          );
+        } else {
+          console.log(`✓ Exported ${entries.length} audit entry(s) as DSSE/in-toto → ${opts.out}`);
+        }
+      } else {
+        process.stdout.write(output);
+      }
+      return;
+    }
+
     if (format === "json") {
       output = `${JSON.stringify(entries, null, 2)}\n`;
     } else if (format === "otlp") {
@@ -136,7 +191,30 @@ export async function cmdAudit(opts) {
     return;
   }
 
-  throw new Error(`Unknown audit action "${action}". Use: verify | anchor | export | security`);
+  if (action === "verify-dsse") {
+    const targetPath = opts._[2] ? String(opts._[2]) : String(opts.in || "");
+    if (!targetPath || !fs.existsSync(targetPath)) {
+      throw new Error("Usage: opentiara audit verify-dsse <envelope.json> --pubkey <pubkey.pem>");
+    }
+    const pubkeyArg = String(opts.pubkey || "");
+    if (!pubkeyArg) {
+      throw new Error("--pubkey <path-or-pem> is required for verify-dsse.");
+    }
+    const publicKeyPem = fs.existsSync(pubkeyArg) ? fs.readFileSync(pubkeyArg, "utf8") : pubkeyArg;
+    const envelope = JSON.parse(fs.readFileSync(targetPath, "utf8"));
+    const result = verifyDsseReceipt(envelope, { publicKeyPem });
+    if (opts.json) {
+      console.log(JSON.stringify({ path: targetPath, ...result }, null, 2));
+    } else if (result.valid) {
+      console.log(`DSSE receipt VERIFIED (keyId=${result.keyId}) — ${targetPath}`);
+    } else {
+      console.error(`DSSE receipt INVALID: ${result.reason}`);
+    }
+    if (!result.valid) process.exit(1);
+    return;
+  }
+
+  throw new Error(`Unknown audit action "${action}". Use: verify | verify-dsse | anchor | export | security`);
 }
 
 

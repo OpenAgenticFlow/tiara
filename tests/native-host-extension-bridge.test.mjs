@@ -201,7 +201,7 @@ test("#74: Live opentiara native-host bridge drives Zero-CDP Blind Fill, Takeove
     // Re-claiming a bogus/consumed claim fails with 404
     const badClaim = await fetch(`${baseUrl}/api/extension/bridge/claim`, {
       method: "POST",
-      headers: { ...auth, "Content-Type": "application/json" },
+      headers: { ...auth, "Content-Type": "application/json", "X-Tiara-Native-Bridge": "1" },
       body: JSON.stringify({ claimId: "already-consumed" }),
     });
     assert.equal(badClaim.status, 404);

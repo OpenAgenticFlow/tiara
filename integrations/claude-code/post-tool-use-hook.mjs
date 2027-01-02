@@ -61,6 +61,12 @@ async function main() {
   try {
     event = JSON.parse(raw);
   } catch {
+    const blocked = {
+      decision: "block",
+      reason: "[OpenTiara Output Firewall] BLOCKED (fail-closed): Malformed JSON tool output on stdin.",
+    };
+    process.stderr.write(`${blocked.reason}\n`);
+    process.stdout.write(`${JSON.stringify(blocked)}\n`);
     process.exit(0);
   }
 

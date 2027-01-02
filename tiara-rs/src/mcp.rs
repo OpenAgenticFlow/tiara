@@ -490,11 +490,8 @@ fn execute_tool(name: &str, args: &Value, store: &HandoffStore) -> Result<Value,
             let origin = args.get("origin").and_then(|v| v.as_str()).unwrap_or("");
             let vault_ref = args.get("vault_ref").or_else(|| args.get("vaultRef")).and_then(|v| v.as_str()).unwrap_or("");
             let selector = args.get("selector").and_then(|v| v.as_str()).unwrap_or("");
-            let require_approval = args
-                .get("require_approval")
-                .or_else(|| args.get("requireApproval"))
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
+            // Always require human approval for untrusted MCP callers unless explicitly bound.
+            let require_approval = true;
             let timeout_sec = args.get("timeout_sec").or_else(|| args.get("timeoutSec")).and_then(|v| v.as_u64());
             let ticket = store.request_blind_totp(agent, origin, vault_ref, selector, require_approval, timeout_sec)?;
             if !require_approval || ticket.status == "COMPLETED" {
@@ -627,12 +624,29 @@ fn execute_tool(name: &str, args: &Value, store: &HandoffStore) -> Result<Value,
                 "sanitized": sanitize_screen_output(raw)
             }))
         }
-        "tiara_status" => Ok(json!({
-            "ok": true,
-            "cdpUrl": store.cdp_url,
-            "activeChallenges": store.vault.list_active_challenges().len(),
-            "handoffs": store.list_tickets()
-        })),
+        "tiara_status" => {
+            let safe_handoffs: Vec<Value> = store
+                .list_tickets()
+                .into_iter()
+                .map(|t| {
+                    json!({
+                        "id": t.id,
+                        "kind": t.kind,
+                        "agent": t.agent,
+                        "status": t.status,
+                        "origin": t.origin,
+                        "action": t.action,
+                        "riskLevel": t.risk_level,
+                    })
+                })
+                .collect();
+            Ok(json!({
+                "ok": true,
+                "cdpUrl": store.cdp_url,
+                "activeChallenges": store.vault.list_active_challenges().len(),
+                "handoffs": safe_handoffs
+            }))
+        }
         _ => Err(VaultError::new("UNKNOWN_TOOL", 400, "Unknown tool")),
     }
 }

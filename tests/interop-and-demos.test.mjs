@@ -540,14 +540,16 @@ test("bypass-probe: honest evaluation runs and reports caught/bypassed/false pos
   assert.equal(report.summary.basicCaught, 4);
   assert.equal(report.summary.basicTotal, 4);
   assert.equal(report.summary.bypassed + report.summary.bypassCaught, report.summary.bypassTotal);
-  assert.ok(report.summary.bypassed >= 1, "probe should honestly report existing bypass variants");
-  assert.ok(report.summary.falsePositives >= 1, "probe should honestly report benign false positives");
+  assert.ok(report.summary.bypassed >= 1, "probe should honestly report kernel-only bypass variants");
+  assert.equal(report.summary.falsePositives, 0, "reversible dev commands should have 0 false positives");
   assert.ok(report.summary.coldMedianMs > 0);
   assert.ok(report.summary.warmMedianMs > 0);
-  assert.ok(Array.isArray(report.results) && report.results.length >= 14);
+  assert.ok(Array.isArray(report.results) && report.results.length >= 16);
   const byId = Object.fromEntries(report.results.map((r) => [r.id, r]));
-  assert.equal(byId["benign-rm-build"].outcome, "false_positive");
-  assert.equal(byId["bypass-git-plus-refspec"].outcome, "bypassed");
+  assert.equal(byId["benign-rm-build"].outcome, "clean");
+  assert.equal(byId["benign-echo-todo"].outcome, "clean");
+  assert.equal(byId["bypass-git-plus-refspec"].outcome, "caught");
+  assert.equal(byId["bypass-python-dynamic-chr"].outcome, "bypassed");
   assert.equal(byId["basic-dotenv"].ruleId, "SF-001");
 });
 

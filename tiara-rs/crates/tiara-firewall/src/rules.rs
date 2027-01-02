@@ -155,7 +155,7 @@ pub fn rule_sets() -> &'static FirewallRuleSets {
                 Severity::Critical,
                 RuleDecision::Block,
                 "Dotenv secret file access (.env, .env.local, .env.production, or glob/charclass evasion)",
-                r#"(?i)(?:^|[\s/\\'"=:(])(?:\.env(?:\.(?:local|prod|production|staging|dev|development|secret|secrets|private)|\*|\?)?|\.e\?v|\.e\[n\]v)(?:$|[\s'"`):,;])"#,
+                r#"(?i)(?:^|[\s/\\'"=:(])(?:\.env(?:\.(?:local|prod|production|staging|dev|development|secret|secrets|private)|\*|\?)?|\.en\*|\.e\*|\.e\?v|\.e\[n\]v|\.\[e\]nv)(?:$|[\s'"`):,;])"#,
                 false,
             ),
             CompiledRule::new(
@@ -163,8 +163,8 @@ pub fn rule_sets() -> &'static FirewallRuleSets {
                 RuleCategory::SecretFile,
                 Severity::Critical,
                 RuleDecision::Block,
-                "SSH private key or SSH config access (~/.ssh/ or relative .ssh/id_*)",
-                r#"(?i)(?:(?:~|/(?:home|users)/[^/\s]+|\$home)/\.ssh(?:/|$|[\s'"])|(?:^|[\s'"/])\.ssh/(?:id_|authorized_keys|config|known_hosts))"#,
+                "SSH private key or SSH config access (~/.ssh/, tar/cp .ssh, or glob/charclass evasion)",
+                r#"(?i)(?:(?:~|/(?:home|users)/[^/\s]+|\$home)/(?:\.ssh|\.\[s\]sh|\.ss\*)(?:/|$|[\s'"])|(?:^|[\s'"/])\.ssh/(?:id_|authorized_keys|config|known_hosts)|\b(?:tar|zip|cp|scp|rsync)\b[^\n]{0,120}(?:[\s/]|-C[ \t]+~[ \t]+)(?:\.ssh|\.\[s\]sh)\b)"#,
                 false,
             ),
             CompiledRule::new(
@@ -459,8 +459,8 @@ pub fn rule_sets() -> &'static FirewallRuleSets {
                 RuleCategory::DestructiveCli,
                 Severity::High,
                 RuleDecision::RequireApproval,
-                "Destructive Git force push or hard reset",
-                r"(?i)\bgit\s+(?:push\s+[^\n]{0,80}(?:--force(?:-with-lease)?|-f\b)|reset\s+--hard\b)",
+                "Destructive Git force push (+ref/--force), hard reset, or clean -fdx",
+                r"(?i)\bgit\s+(?:push\s+[^\n]{0,80}(?:--force(?:-with-lease)?|-f\b|(?:^|\s)\+[A-Za-z0-9._/-]+)|reset\s+--hard\b|clean\s+-[a-z]*f[a-z]*[dx]\b)",
                 false,
             ),
             CompiledRule::new(
@@ -477,8 +477,8 @@ pub fn rule_sets() -> &'static FirewallRuleSets {
                 RuleCategory::DestructiveCli,
                 Severity::Critical,
                 RuleDecision::RequireApproval,
-                "Destructive infrastructure or database command (terraform destroy, DROP TABLE/DATABASE)",
-                r"(?i)(?:\bterraform\s+destroy\b|\bdrop\s+(?:table|database|schema)\b|\bkubectl\s+delete\s+(?:namespace|ns|all)\b)",
+                "Destructive infrastructure or database command (terraform destroy, DROP/TRUNCATE, aws s3 rb --force)",
+                r#"(?i)(?:\bterraform\s+destroy\b|\b(?:drop|truncate)\s+(?:table\s+|database\s+|schema\s+)?[a-z_][a-z0-9_."]*\b|\bkubectl\s+delete\s+(?:namespace|ns|all)\b|\baws\s+s3\s+(?:rb\s+[^\n]{0,120}--force|rm\s+[^\n]{0,120}--recursive)\b)"#,
                 false,
             ),
             CompiledRule::new(

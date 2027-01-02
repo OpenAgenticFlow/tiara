@@ -230,7 +230,7 @@ fn server_bounded_sessions_concurrency_e2e_and_full_mcp_lifecycle() {
     );
     assert_eq!(st_totp, 200);
     assert!(!b_totp.contains("JBSWY3DPEHPK3PXP"));
-    assert!(b_totp.contains("injected"));
+    assert!(b_totp.contains("PAUSED_FOR_HUMAN"));
 
     // Fetch Hub E2E pubkey & register ECDSA P-256 device key
     let (_, _, pk_body) = raw_http(

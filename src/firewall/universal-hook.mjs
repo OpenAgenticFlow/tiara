@@ -115,14 +115,19 @@ export function normalizeHookEvent(agent, rawEvent, { eventHint = "pre" } = {}) 
     const phase = hint === "post" || evName.startsWith("after") || evName === "postToolUse" ? "post" : "pre";
     const cwd = String(raw.cwd || raw.workspace_roots?.[0] || process.cwd());
     const transcriptPath = String(raw.transcript_path || raw.transcriptPath || "");
+    const extractedOutput = raw.tool_output ?? raw.tool_response ?? raw.output ?? raw.stdout ?? raw.content ?? "";
 
-    if (evName === "beforeShellExecution" || (typeof raw.command === "string" && !raw.tool_name && !raw.toolName)) {
+    if (
+      (evName === "beforeShellExecution" ||
+        (phase === "pre" && typeof raw.command === "string" && !raw.tool_name && !raw.toolName)) ||
+      evName === "afterShellExecution"
+    ) {
       return {
         agent: "cursor",
         phase,
         toolName: "bash",
         toolInput: { command: String(raw.command || "") },
-        toolOutput: "",
+        toolOutput: phase === "post" ? extractedOutput : "",
         cwd,
         transcriptPath,
         mcpServer: "",
@@ -134,19 +139,19 @@ export function normalizeHookEvent(agent, rawEvent, { eventHint = "pre" } = {}) 
         phase,
         toolName: "read_file",
         toolInput: { file_path: String(raw.file_path || "") },
-        toolOutput: typeof raw.content === "string" ? raw.content : "",
+        toolOutput: typeof raw.content === "string" ? raw.content : extractedOutput,
         cwd,
         transcriptPath,
         mcpServer: "",
       };
     }
-    if (evName === "beforeMCPExecution") {
+    if (evName === "beforeMCPExecution" || evName === "afterMCPExecution") {
       return {
         agent: "cursor",
         phase,
         toolName: String(raw.tool_name || raw.toolName || "mcp"),
         toolInput: raw.tool_input ?? raw.toolInput ?? raw,
-        toolOutput: "",
+        toolOutput: phase === "post" ? extractedOutput : "",
         cwd,
         transcriptPath,
         mcpServer: String(raw.server || raw.mcp_server || ""),
@@ -157,7 +162,7 @@ export function normalizeHookEvent(agent, rawEvent, { eventHint = "pre" } = {}) 
       phase,
       toolName: String(raw.tool_name || raw.toolName || ""),
       toolInput: raw.tool_input ?? raw.toolInput ?? {},
-      toolOutput: raw.tool_output ?? raw.tool_response ?? "",
+      toolOutput: extractedOutput,
       cwd,
       transcriptPath,
       mcpServer: String(raw.server || ""),
@@ -169,50 +174,57 @@ export function normalizeHookEvent(agent, rawEvent, { eventHint = "pre" } = {}) 
     const info = raw.tool_info && typeof raw.tool_info === "object" ? raw.tool_info : raw;
     const phase = hint === "post" || ev.startsWith("post_") ? "post" : "pre";
     const cwd = String(info.cwd || raw.cwd || process.cwd());
+    const wsOutput =
+      info.tool_output ?? info.output ?? info.response ?? raw.tool_output ?? raw.tool_response ?? raw.output ?? "";
 
-    if (ev === "pre_run_command" || typeof info.command_line === "string" || typeof raw.command_line === "string") {
+    if (
+      ev === "pre_run_command" ||
+      ev === "post_run_command" ||
+      typeof info.command_line === "string" ||
+      typeof raw.command_line === "string"
+    ) {
       return {
         agent: "windsurf",
         phase,
         toolName: "run_command",
         toolInput: { command: String(info.command_line || raw.command_line || "") },
-        toolOutput: "",
+        toolOutput: phase === "post" ? wsOutput : "",
         cwd,
         transcriptPath: String(raw.transcript_path || ""),
         mcpServer: "",
       };
     }
-    if (ev === "pre_read_code") {
+    if (ev === "pre_read_code" || ev === "post_read_code") {
       return {
         agent: "windsurf",
         phase,
         toolName: "read_file",
         toolInput: { file_path: String(info.file_path || raw.file_path || "") },
-        toolOutput: "",
+        toolOutput: phase === "post" ? wsOutput : "",
         cwd,
         transcriptPath: String(raw.transcript_path || ""),
         mcpServer: "",
       };
     }
-    if (ev === "pre_write_code") {
+    if (ev === "pre_write_code" || ev === "post_write_code") {
       return {
         agent: "windsurf",
         phase,
         toolName: "write_file",
         toolInput: { file_path: String(info.file_path || raw.file_path || "") },
-        toolOutput: "",
+        toolOutput: phase === "post" ? wsOutput : "",
         cwd,
         transcriptPath: String(raw.transcript_path || ""),
         mcpServer: "",
       };
     }
-    if (ev === "pre_mcp_tool_use" || info.mcp_server_name || info.mcp_tool_name) {
+    if (ev === "pre_mcp_tool_use" || ev === "post_mcp_tool_use" || info.mcp_server_name || info.mcp_tool_name) {
       return {
         agent: "windsurf",
         phase,
         toolName: String(info.mcp_tool_name || "mcp"),
         toolInput: info.mcp_tool_arguments ?? info,
-        toolOutput: "",
+        toolOutput: phase === "post" ? wsOutput : "",
         cwd,
         transcriptPath: String(raw.transcript_path || ""),
         mcpServer: String(info.mcp_server_name || ""),
@@ -223,7 +235,7 @@ export function normalizeHookEvent(agent, rawEvent, { eventHint = "pre" } = {}) 
       phase,
       toolName: String(info.tool_name || raw.tool_name || ev || ""),
       toolInput: info,
-      toolOutput: "",
+      toolOutput: phase === "post" ? wsOutput : "",
       cwd,
       transcriptPath: String(raw.transcript_path || ""),
       mcpServer: "",
@@ -305,9 +317,26 @@ export function formatHookResponse(
 ) {
   const canonicalAgent = canonicalizeHookAgent(agent);
 
+  const sanitizedSnippet =
+    scan && scan.sanitizedOutput !== undefined
+      ? (typeof scan.sanitizedOutput === "string"
+          ? scan.sanitizedOutput
+          : JSON.stringify(scan.sanitizedOutput ?? "")
+        ).slice(0, 8000)
+      : "";
+
   if (canonicalAgent === "antigravity") {
     if (phase === "post") {
-      return { exitCode: 0, stdoutJson: {}, stderrText: banner || "" };
+      if (allowed) return { exitCode: 0, stdoutJson: {}, stderrText: "" };
+      return {
+        exitCode: 0,
+        stdoutJson: {
+          decision: "deny",
+          reason: reason || "Blocked by OpenTiara Output DLP",
+          ...(sanitizedSnippet ? { sanitizedOutput: sanitizedSnippet } : {}),
+        },
+        stderrText: banner || reason,
+      };
     }
     if (allowed) {
       return { exitCode: 0, stdoutJson: { decision: "allow" }, stderrText: "" };
@@ -348,7 +377,16 @@ export function formatHookResponse(
 
   if (canonicalAgent === "codex") {
     if (phase === "post") {
-      return { exitCode: 0, stdoutJson: {}, stderrText: banner || "" };
+      if (allowed) return { exitCode: 0, stdoutJson: {}, stderrText: "" };
+      return {
+        exitCode: 0,
+        stdoutJson: {
+          decision: "block",
+          reason: reason || "Blocked by OpenTiara Output DLP",
+          ...(sanitizedSnippet ? { additionalContext: sanitizedSnippet } : {}),
+        },
+        stderrText: banner || reason,
+      };
     }
     if (allowed) {
       return { exitCode: 0, stdoutJson: {}, stderrText: "" };
@@ -381,7 +419,19 @@ export function formatHookResponse(
 
   if (canonicalAgent === "vscode") {
     if (phase === "post") {
-      return { exitCode: 0, stdoutJson: {}, stderrText: banner || "" };
+      if (allowed) return { exitCode: 0, stdoutJson: {}, stderrText: "" };
+      return {
+        exitCode: 0,
+        stdoutJson: {
+          decision: "block",
+          reason: reason || "Blocked by OpenTiara Output DLP",
+          hookSpecificOutput: {
+            hookEventName: "PostToolUse",
+            additionalContext: sanitizedSnippet,
+          },
+        },
+        stderrText: banner || reason,
+      };
     }
     if (allowed) {
       return { exitCode: 0, stdoutJson: { permissionDecision: "allow" }, stderrText: "" };
@@ -398,7 +448,16 @@ export function formatHookResponse(
 
   if (canonicalAgent === "cline") {
     if (phase === "post") {
-      return { exitCode: 0, stdoutJson: { cancel: false }, stderrText: banner || "" };
+      if (allowed) return { exitCode: 0, stdoutJson: { cancel: false }, stderrText: "" };
+      return {
+        exitCode: 0,
+        stdoutJson: {
+          cancel: true,
+          errorMessage: reason || "Blocked by OpenTiara Output DLP",
+          ...(sanitizedSnippet ? { contextModification: sanitizedSnippet } : {}),
+        },
+        stderrText: banner || reason,
+      };
     }
     if (allowed) {
       return { exitCode: 0, stdoutJson: { cancel: false }, stderrText: "" };
@@ -686,7 +745,7 @@ export async function runUniversalHookCli({ agent = "antigravity", eventHint = "
   } catch {
     const phase = eventHint === "post" ? "post" : "pre";
     const resp = formatHookResponse(canonicalAgent, phase, {
-      allowed: phase === "post",
+      allowed: false,
       reason: "[opentiara-hook] BLOCKED (fail-closed): Malformed JSON tool payload on stdin.",
       banner: "[opentiara-hook] BLOCKED (fail-closed): Malformed JSON tool payload on stdin.",
     });
