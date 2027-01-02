@@ -13,7 +13,7 @@
   <a href="https://github.com/OpenAgenticFlow/openveto/releases"><img src="https://img.shields.io/github/v/release/OpenAgenticFlow/openveto?style=flat-square&amp;label=release" alt="Latest release"></a>
   <a href="https://github.com/OpenAgenticFlow/openveto/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/OpenAgenticFlow/openveto/ci.yml?style=flat-square&amp;label=CI" alt="CI"></a>
   <a href="https://www.npmjs.com/package/openveto"><img src="https://img.shields.io/npm/v/openveto?style=flat-square&amp;label=npm" alt="npm"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2563EB?style=flat-square" alt="License: Apache-2.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-141413?style=flat-square" alt="License: Apache-2.0"></a>
 </p>
 
 <p align="center">

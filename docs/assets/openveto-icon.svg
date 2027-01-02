@@ -1,64 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none" role="img" aria-label="OpenVeto">
-  <defs>
-    <linearGradient id="ov-bg" x1="28" y1="16" x2="228" y2="244" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#172036"/>
-      <stop offset="48%" stop-color="#0E1424"/>
-      <stop offset="100%" stop-color="#090D16"/>
-    </linearGradient>
-    <radialGradient id="ov-glow" cx="50%" cy="22%" r="65%">
-      <stop offset="0%" stop-color="#6366F1" stop-opacity="0.28"/>
-      <stop offset="65%" stop-color="#4F46E5" stop-opacity="0.06"/>
-      <stop offset="100%" stop-color="#0B0F19" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="ov-rim" x1="128" y1="12" x2="128" y2="244" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.26"/>
-      <stop offset="50%" stop-color="#94A3B8" stop-opacity="0.10"/>
-      <stop offset="100%" stop-color="#6366F1" stop-opacity="0.20"/>
-    </linearGradient>
-    <linearGradient id="ov-arc" x1="60" y1="54" x2="196" y2="178" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="100%" stop-color="#CBD5E1"/>
-    </linearGradient>
-    <linearGradient id="ov-veto" x1="88" y1="92" x2="168" y2="206" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#A5B4FC"/>
-      <stop offset="45%" stop-color="#6366F1"/>
-      <stop offset="100%" stop-color="#4338CA"/>
-    </linearGradient>
-    <linearGradient id="ov-bar" x1="94" y1="192" x2="162" y2="192" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#4F46E5"/>
-      <stop offset="100%" stop-color="#6366F1"/>
-    </linearGradient>
-    <filter id="ov-shadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#020617" flood-opacity="0.45"/>
-    </filter>
-  </defs>
-
-  <!-- Outer precision macOS-proportioned squircle with transparent outer corners -->
-  <rect x="12" y="12" width="232" height="232" rx="54" fill="url(#ov-bg)"/>
-  <rect x="12" y="12" width="232" height="232" rx="54" fill="url(#ov-glow)"/>
-  <rect x="13" y="13" width="230" height="230" rx="53" stroke="url(#ov-rim)" stroke-width="2"/>
-
-  <g filter="url(#ov-shadow)">
-    <!-- Open Perimeter Arc ('O' for Open) — ~268° titanium arc with bottom gate threshold -->
-    <path
-      d="M 80 170 A 70 70 0 1 1 176 170"
-      stroke="url(#ov-arc)"
-      stroke-width="22"
-      stroke-linecap="round"
-      fill="none"
-    />
-
-    <!-- Interlocking Veto Gate Chevron ('V' for Veto) in Signal Indigo -->
-    <path
-      d="M 92 98 L 128 162 L 164 98"
-      stroke="url(#ov-veto)"
-      stroke-width="21"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      fill="none"
-    />
-
-    <!-- Precision Interlock Threshold Bar (matte sealed gate latch) -->
-    <rect x="94" y="188" width="68" height="12" rx="6" fill="url(#ov-bar)"/>
-  </g>
+  <rect x="12" y="12" width="232" height="232" rx="52" fill="#141413"/>
+  <rect x="12.75" y="12.75" width="230.5" height="230.5" rx="51.25" stroke="#2C2B28" stroke-width="1.5"/>
+  <path d="M58 63 H78 V147 L104 173 H152 L178 147 V63 H198 V155 L160 193 H96 L58 155 Z" fill="#F6F5F0"/>
+  <path d="M90 63 H112 L128 109 L144 63 H166 L138 143 H118 Z" fill="#F6F5F0"/>
 </svg>

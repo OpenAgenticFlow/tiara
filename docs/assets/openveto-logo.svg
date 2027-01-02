@@ -1,57 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="520" height="112" viewBox="0 0 520 112" fill="none" role="img" aria-label="OpenVeto">
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="96" viewBox="0 0 460 96" fill="none" role="img" aria-label="OpenVeto">
   <style>
+    .ov-tile { fill: #141413; }
+    .ov-rim { stroke: #2C2B28; }
+    .ov-mark { fill: #F6F5F0; }
     .ov-word {
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", system-ui, sans-serif;
       font-weight: 700;
-      font-size: 62px;
+      font-size: 56px;
       letter-spacing: -0.04em;
-      fill: #0F172A;
-    }
-    .ov-word-accent {
-      fill: #4F46E5;
+      fill: #141413;
     }
     @media (prefers-color-scheme: dark) {
-      .ov-word { fill: #F8FAFC; }
-      .ov-word-accent { fill: #818CF8; }
+      .ov-word { fill: #F2F0E8; }
     }
   </style>
-  <defs>
-    <linearGradient id="ovl-bg" x1="12" y1="6" x2="100" y2="106" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#172036"/>
-      <stop offset="50%" stop-color="#0E1424"/>
-      <stop offset="100%" stop-color="#090D16"/>
-    </linearGradient>
-    <radialGradient id="ovl-glow" cx="50%" cy="22%" r="65%">
-      <stop offset="0%" stop-color="#6366F1" stop-opacity="0.30"/>
-      <stop offset="100%" stop-color="#0B0F19" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="ovl-rim" x1="56" y1="8" x2="56" y2="104" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/>
-      <stop offset="100%" stop-color="#6366F1" stop-opacity="0.22"/>
-    </linearGradient>
-    <linearGradient id="ovl-arc" x1="28" y1="26" x2="84" y2="76" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="100%" stop-color="#CBD5E1"/>
-    </linearGradient>
-    <linearGradient id="ovl-veto" x1="40" y1="42" x2="72" y2="82" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#A5B4FC"/>
-      <stop offset="48%" stop-color="#6366F1"/>
-      <stop offset="100%" stop-color="#4338CA"/>
-    </linearGradient>
-    <linearGradient id="ovl-bar" x1="42" y1="79" x2="70" y2="79" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#4F46E5"/>
-      <stop offset="100%" stop-color="#6366F1"/>
-    </linearGradient>
-  </defs>
-
-  <g transform="translate(4, 4)">
-    <rect x="4" y="4" width="96" height="96" rx="22.5" fill="url(#ovl-bg)"/>
-    <rect x="4" y="4" width="96" height="96" rx="22.5" fill="url(#ovl-glow)"/>
-    <rect x="4.5" y="4.5" width="95" height="95" rx="22" stroke="url(#ovl-rim)" stroke-width="1"/>
-    <path d="M 32.1 69.5 A 29 29 0 1 1 71.9 69.5" stroke="url(#ovl-arc)" stroke-width="9.2" stroke-linecap="round" fill="none"/>
-    <path d="M 37.1 39.6 L 52 66 L 66.9 39.6" stroke="url(#ovl-veto)" stroke-width="8.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-    <rect x="37.8" y="76.5" width="28.4" height="5" rx="2.5" fill="url(#ovl-bar)"/>
+  <g transform="translate(0, 0) scale(0.375)">
+    <rect x="12" y="12" width="232" height="232" rx="52" class="ov-tile"/>
+    <rect x="12.75" y="12.75" width="230.5" height="230.5" rx="51.25" class="ov-rim" stroke-width="1.5"/>
+    <path d="M58 63 H78 V147 L104 173 H152 L178 147 V63 H198 V155 L160 193 H96 L58 155 Z" class="ov-mark"/>
+    <path d="M90 63 H112 L128 109 L144 63 H166 L138 143 H118 Z" class="ov-mark"/>
   </g>
-
-  <text x="128" y="78" class="ov-word">Open<tspan class="ov-word-accent">Veto</tspan></text>
+  <text x="114" y="68" class="ov-word">OpenVeto</text>
 </svg>
