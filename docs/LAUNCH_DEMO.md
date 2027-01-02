@@ -50,12 +50,12 @@ npx -y openveto demo firewall
 
 Ready-to-upload real-app screen recordings for Reddit, Hacker News, X, and Product Hunt:
 
-| Asset | Aspect | Duration | Format | Best For |
-| :--- | :---: | :---: | :--- | :--- |
-| [`assets/openveto-demo-15s.mp4`](assets/openveto-demo-15s.mp4) | `16:9` (`1920x1080`) | **~15.0s** | H.264 `yuv420p` + AAC (`+faststart`) | `r/ClaudeAI`, `r/SideProject`, X/Twitter inline autoplay |
-| [`assets/openveto-demo-9x16.mp4`](assets/openveto-demo-9x16.mp4) | `9:16` (`1080x1920`) | **~12.1s** | H.264 `yuv420p` + AAC (`+faststart`) | Threads, Reels, Shorts mobile feeds |
-| [`assets/openveto-demo.mp4`](assets/openveto-demo.mp4) | `16:9` (`1920x1080`) | **~21.5s** | H.264 `yuv420p` | Full unhurried walkthrough |
-| [`assets/openveto-demo.webp`](assets/openveto-demo.webp) | `16:9` | Animated | WebP | GitHub `README.md` inline preview |
+| Asset | Aspect | Format | Best For |
+| :--- | :---: | :--- | :--- |
+| [`assets/openveto-hero.png`](assets/openveto-hero.png) | `2400×1300` | 2x Retina PNG | GitHub `README.md` hero showcase (3-stage `409 DOM_STATE_DRIFT` flow) |
+| [`assets/openveto-hero-v110.gif`](assets/openveto-hero-v110.gif) | `16:9` | Animated GIF | Live Stripe checkout + Pocket Inbox walkthrough |
+| [`assets/openveto-architecture.png`](assets/openveto-architecture.png) | `2200×1100` | 2x Retina PNG | 5-layer security architecture overview |
+| [`assets/openveto-social-preview.png`](assets/openveto-social-preview.png) | `1280×640` | PNG | GitHub OpenGraph social preview card |
 
 ---
 

@@ -17,6 +17,7 @@ build/
 
 # Rust
 target/
+veto-rs/target/
 tiara-rs/target/
 
 # Mobile
@@ -44,6 +45,7 @@ vertexai.json
 credentials.json
 *.credentials.json
 *service-account*.json
+.openveto/
 .opentiara/
 runtime.json
 screenshots/

@@ -128,8 +128,8 @@ Both demos are synthetic and safe. `openveto setup`, `openveto doctor`,
 Also on PyPI (`openveto`), crates.io (`veto-rs` + 4 crates), Homebrew `OpenAgenticFlow/tap`, and the MCP Registry ([`server.json`](server.json)).
 
 <p align="center">
-  <img src="docs/assets/openveto-hero-v110.gif" alt="OpenVeto v1.1 demo: $129 checkout approved on Android Pocket Inbox mutates to $199 Final Sale and is blocked with 409 DOM_STATE_DRIFT" width="100%"><br>
-  <sub><strong>v1.1.0 Live Demo (Desktop Browser + Android Pocket Inbox v3):</strong> Human approves <code>$129.00 · 30-day returns</code>; page mutates to <code>$199.00 · FINAL SALE</code> before click; OpenVeto hard-stops execution with <code>409 DOM_STATE_DRIFT</code> and signs a DSSE/in-toto receipt. Reproduce locally: <code>npx -y openveto demo drift</code>.</sub>
+  <img src="docs/assets/openveto-hero.png" alt="OpenVeto v1.1: 01 Agent Execution (0 popups on safe work) -> 02 Outcome Approval ($129.00, 30-day returns, HHP-APPROVE-V1 P-256) -> 03 Pre-Execution Re-Check (409 DOM_STATE_DRIFT veto on $199 Final Sale + Ed25519 DSSE Receipt)" width="100%"><br>
+  <sub><strong>v1.1.0 Outcome Approval &amp; Drift Veto:</strong> Safe dev work runs with 0 popups; human approves <code>$129.00 · 30-day returns</code>; if live state mutates to <code>$199.00 · FINAL SALE</code> before execution, OpenVeto hard-vetoes with <code>409 DOM_STATE_DRIFT</code> and seals an Ed25519 DSSE/in-toto receipt. Reproduce locally: <code>npx -y openveto demo drift</code>.</sub>
 </p>
 
 ---

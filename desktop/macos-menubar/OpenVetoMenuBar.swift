@@ -589,15 +589,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             clipPath.addClip()
 
             let srcSize = base.size
-            // Crop 10% outer dark margin so the 3D OpenVeto crown & character fill the menu bar icon crisply
-            let cropInsetX = srcSize.width * 0.10
-            let cropInsetY = srcSize.height * 0.10
-            let srcRect = NSRect(
-                x: cropInsetX,
-                y: cropInsetY,
-                width: max(1, srcSize.width - cropInsetX * 2),
-                height: max(1, srcSize.height - cropInsetY * 2)
-            )
+            let srcRect = NSRect(origin: .zero, size: srcSize)
             base.draw(
                 in: insetRect,
                 from: srcRect,
