@@ -1,33 +1,33 @@
-# OpenTiara
+# OpenVeto
 
-> Clear approvals for AI agents. Open-source local-first Trusted Surface / human approval layer between AI agents and irreversible actions: outcome and risk preview, approval bound to the approved state, re-check before execution (409 DOM_STATE_DRIFT), and a signed tamper-evident receipt. Repo: OpenAgenticFlow/tiara · npm/PyPI/CLI: opentiara · Rust crates: tiara-* · HHP-* are protocol headers/envelopes, not a product name. Apache-2.0, zero cloud, zero telemetry.
+> Clear approvals for AI agents. Open-source local-first Trusted Surface / human approval layer between AI agents and irreversible actions: outcome and risk preview, approval bound to the approved state, re-check before execution (409 DOM_STATE_DRIFT), and a signed tamper-evident receipt. Repo: OpenAgenticFlow/openveto · npm/PyPI/CLI: openveto · Rust crates: tiara-* · HHP-* are protocol headers/envelopes, not a product name. Apache-2.0, zero cloud, zero telemetry.
 
-The local regex/hook layer is a fast tripwire, not a security boundary: command-string rules can be bypassed (globbing, alternative flags, scripts). OpenTiara is not an OS sandbox, secret vault, or MCP scanner — it works alongside them (OpenShell, anthropics/sandbox-runtime, nono, bubblewrap/Seatbelt/Docker; OneCLI, Infisical, 1Password; agentgateway, snyk/agent-scan). Measured hook cold-start latency is ~170 ms pass / ~190 ms block on the v1.0.5 JS path; `npx -y opentiara hook` is not version-pinned yet, and the Rust core is not the default hook path today. Telegram/Slack/Discord/ntfy channels, extra vault adapters, and the PWA tunnel are experimental; M-of-N quorum, SIEM export, and signed org policy are contrib-candidate (frozen until design partner demand).
+The local regex/hook layer is a fast tripwire, not a security boundary: dynamic script code and opaque binaries still require an OS sandbox. OpenVeto is not an OS sandbox, secret vault, or MCP scanner — it works alongside them (OpenShell, anthropics/sandbox-runtime, nono, bubblewrap/Seatbelt/Docker; OneCLI, Infisical, 1Password; agentgateway, snyk/agent-scan). As of v1.1.0, OpenVeto ships browser (`409 DOM_STATE_DRIFT`) and shell/git/SQL/cloud/file (`409 ACTION_STATE_DRIFT` / `TIARA-STATE-V1`) state binding, `Agent Hooks v0.8` interceptor (`openveto hook agent-hooks`, `openveto/interop`), offline-verifiable DSSE/in-toto receipts (`openveto audit export --format dsse`), public `openveto benchmark` (0 false positives), and automatic preference for the native Rust `veto-rs hook` binary (`~5–9 ms` cold start vs `~44–170 ms` Node fallback). Payment protocol adapters (`openveto/protocols`: AP2/ACP/x402), Telegram/Slack/Discord/ntfy channels, extra vault adapters, and the PWA tunnel are experimental; M-of-N quorum, SIEM export, and signed org policy are contrib-candidate (frozen until design partner demand).
 
-Repository: https://github.com/OpenAgenticFlow/tiara · npm: opentiara · Docs index for AI agents: this file
+Repository: https://github.com/OpenAgenticFlow/openveto · npm: openveto · Docs index for AI agents: this file
 
 ## Start here (AI agents)
 
-- [Agent Setup Playbook](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md): deterministic, environment-aware setup prompt for any coding agent (macOS, Windows, Linux; 9 agent ecosystems; verify, troubleshoot, uninstall)
-- [Interactive Per-Agent Installer](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/install.html): zero-dependency single-page tab selector for all 9 agents
+- [Agent Setup Playbook](https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/AGENT_SETUP.md): deterministic, environment-aware setup prompt for any coding agent (macOS, Windows, Linux; 9 agent ecosystems; verify, troubleshoot, uninstall)
+- [Interactive Per-Agent Installer](https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/install.html): zero-dependency single-page tab selector for all 9 agents
 
 ## Product docs
 
-- [README](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/README.md): overview, how it works, honest limits, roadmap
-- [Compatibility](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/compatibility.md): hook support, events, gaps across 9 coding agents, Agent Hooks v0.8 alignment status
-- [FAQ](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/FAQ.md)
-- [Comparison](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/COMPARISON.md)
-- [Security Policy](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/SECURITY.md): threat model and non-goals
-- [What Leaves Your Machine](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/WHAT_LEAVES_YOUR_MACHINE.md)
-- [Privacy Receipt](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/PRIVACY_RECEIPT.md)
-- [Safe YOLO & LLM Cloak Proxy](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/CLOAK_AND_YOLO.md)
-- [Team & Enterprise Governance](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/TEAM_GOVERNANCE.md)
-- [Adversarial Security Gauntlet](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/SECURITY_GAUNTLET.md)
-- [Security Architecture](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/SECURITY_ARCHITECTURE.md)
-- [HHP v1.0 spec](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/spec/HHP-1.0.md)
-- [Changelog](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/CHANGELOG.md)
+- [README](https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/README.md): overview, how it works, honest limits, roadmap
+- [Compatibility](https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/compatibility.md): hook support, events, gaps across 9 coding agents, Agent Hooks v0.8 alignment status
+- [FAQ](https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/FAQ.md)
+- [Comparison](https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/COMPARISON.md)
+- [Security Policy](https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/SECURITY.md): threat model and non-goals
+- [What Leaves Your Machine](https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/WHAT_LEAVES_YOUR_MACHINE.md)
+- [Privacy Receipt](https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/PRIVACY_RECEIPT.md)
+- [Safe YOLO & LLM Cloak Proxy](https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/CLOAK_AND_YOLO.md)
+- [Team & Enterprise Governance](https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/TEAM_GOVERNANCE.md)
+- [Adversarial Security Gauntlet](https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/SECURITY_GAUNTLET.md)
+- [Security Architecture](https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/SECURITY_ARCHITECTURE.md)
+- [HHP v1.0 spec](https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/spec/HHP-1.0.md)
+- [Changelog](https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/CHANGELOG.md)
 
 ## Optional
 
-- [Launch demo](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/LAUNCH_DEMO.md)
-- [Universal hooks reference](https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/integrations/universal/README.md)
+- [Launch demo](https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/LAUNCH_DEMO.md)
+- [Universal hooks reference](https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/integrations/universal/README.md)

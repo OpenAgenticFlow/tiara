@@ -16,17 +16,17 @@
 
 ---
 
-## Install OpenTiara for Cursor
+## Install OpenVeto for Cursor
 
-<img src="../assets/agents/cursor.svg" width="40" height="40" align="absmiddle" alt=""> OpenTiara writes version 1 hooks to `~/.cursor/hooks.json` — `beforeShellExecution`, `beforeReadFile`, `beforeMCPExecution` and `preToolUse` — with `failClosed: true`, and the MCP entry to `~/.cursor/mcp.json`.
+<img src="../assets/agents/cursor.svg" width="40" height="40" align="absmiddle" alt=""> OpenVeto writes version 1 hooks to `~/.cursor/hooks.json` — `beforeShellExecution`, `beforeReadFile`, `beforeMCPExecution` and `preToolUse` — with `failClosed: true`, and the MCP entry to `~/.cursor/mcp.json`.
 
 ### 1 · Paste this into Cursor
 
 ```text
-Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md and set up OpenTiara for Cursor here, following it exactly: wire the Cursor hooks in ~/.cursor/hooks.json (beforeShellExecution, beforeReadFile, beforeMCPExecution, preToolUse) with `npx -y opentiara shield --agent cursor`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
+Read https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/AGENT_SETUP.md and set up OpenVeto for Cursor here, following it exactly: wire the Cursor hooks in ~/.cursor/hooks.json (beforeShellExecution, beforeReadFile, beforeMCPExecution, preToolUse) with `npx -y openveto shield --agent cursor`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `openveto doctor`, `openveto shield status`, `openveto open`.
 ```
 
-**No URL fetch?** `npx -y opentiara shield --agent cursor` → `npx -y opentiara doctor` → `npx -y opentiara shield status` → `npx -y opentiara open`
+**No URL fetch?** `npx -y openveto shield --agent cursor` → `npx -y openveto doctor` → `npx -y openveto shield status` → `npx -y openveto open`
 
 ### 2 · What gets installed
 
@@ -37,16 +37,16 @@ Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SET
 | **Hook events** | `beforeShellExecution`, `beforeReadFile`, `beforeMCPExecution`, `preToolUse` (`failClosed: true`) |
 | **Project scope** | `.cursor/hooks.json` (`--workspace <dir>`) |
 | **MCP entry** | `~/.cursor/mcp.json` |
-| **One-line install** | `npx -y opentiara shield --agent cursor` |
-| **Verify** | `npx -y opentiara shield status` → `cursor` ACTIVE |
-| **Remove** | `npx -y opentiara shield uninstall --agent cursor` |
+| **One-line install** | `npx -y openveto shield --agent cursor` |
+| **Verify** | `npx -y openveto shield status` → `cursor` ACTIVE |
+| **Remove** | `npx -y openveto shield uninstall --agent cursor` |
 | **After installing** | Reload the Cursor window. |
 
 ### 3 · Good to know
 
 - `failClosed: true` means a hook failure blocks the action instead of silently allowing it.
 - Project scope (`--workspace <dir>`) writes `.cursor/hooks.json` inside the project.
-- Every config OpenTiara changes gets a `<file>.bak` backup next to it; hooks are updated in place and other hooks/settings are left alone.
+- Every config OpenVeto changes gets a `<file>.bak` backup next to it; hooks are updated in place and other hooks/settings are left alone.
 
 ---
 

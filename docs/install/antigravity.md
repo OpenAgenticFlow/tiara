@@ -16,37 +16,37 @@
 
 ---
 
-## Install OpenTiara for Antigravity
+## Install OpenVeto for Antigravity
 
-<img src="../assets/agents/antigravity.svg" width="40" height="40" align="absmiddle" alt=""> OpenTiara writes a `PreToolUse` hook under the `opentiara-firewall` key in `~/.gemini/config/hooks.json` and registers the MCP proxy in `~/.gemini/config/mcp_config.json`.
+<img src="../assets/agents/antigravity.svg" width="40" height="40" align="absmiddle" alt=""> OpenVeto writes a `PreToolUse` hook under the `openveto-firewall` key in `~/.gemini/config/hooks.json` and registers the MCP proxy in `~/.gemini/config/mcp_config.json`.
 
 ### 1 · Paste this into Antigravity
 
 ```text
-Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md and set up OpenTiara for Antigravity here, following it exactly: wire the Antigravity PreToolUse hook in ~/.gemini/config/hooks.json (key `opentiara-firewall`) with `npx -y opentiara shield --agent antigravity`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
+Read https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/AGENT_SETUP.md and set up OpenVeto for Antigravity here, following it exactly: wire the Antigravity PreToolUse hook in ~/.gemini/config/hooks.json (key `openveto-firewall`) with `npx -y openveto shield --agent antigravity`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `openveto doctor`, `openveto shield status`, `openveto open`.
 ```
 
-**No URL fetch?** `npx -y opentiara shield --agent antigravity` → `npx -y opentiara doctor` → `npx -y opentiara shield status` → `npx -y opentiara open`
+**No URL fetch?** `npx -y openveto shield --agent antigravity` → `npx -y openveto doctor` → `npx -y openveto shield status` → `npx -y openveto open`
 
 ### 2 · What gets installed
 
 | Setting | Antigravity |
 | :--- | :--- |
 | **Agent id** | `antigravity` |
-| **Hook file** | `~/.gemini/config/hooks.json` (key `opentiara-firewall`) |
+| **Hook file** | `~/.gemini/config/hooks.json` (key `openveto-firewall`) |
 | **Hook events** | `PreToolUse` |
 | **Project scope** | `.agents/hooks.json` (`--workspace <dir>`) |
 | **MCP entry** | `~/.gemini/config/mcp_config.json` |
-| **One-line install** | `npx -y opentiara shield --agent antigravity` |
-| **Verify** | `npx -y opentiara shield status` → `antigravity` ACTIVE |
-| **Remove** | `npx -y opentiara shield uninstall --agent antigravity` |
+| **One-line install** | `npx -y openveto shield --agent antigravity` |
+| **Verify** | `npx -y openveto shield status` → `antigravity` ACTIVE |
+| **Remove** | `npx -y openveto shield uninstall --agent antigravity` |
 | **After installing** | Restart Antigravity so its hooks reload. |
 
 ### 3 · Good to know
 
 - Project scope (`--workspace <dir>`) writes `.agents/hooks.json` inside the project instead of the user-level file.
 - An example hook payload is in `integrations/antigravity/hooks.example.json`.
-- Every config OpenTiara changes gets a `<file>.bak` backup next to it; hooks are updated in place and other hooks/settings are left alone.
+- Every config OpenVeto changes gets a `<file>.bak` backup next to it; hooks are updated in place and other hooks/settings are left alone.
 
 ---
 

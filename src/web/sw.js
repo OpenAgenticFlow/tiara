@@ -35,8 +35,8 @@ self.addEventListener("push", (event) => {
       self.registration.showNotification(payload.title, {
         body: payload.body,
         tag: payload.tag || "opentiara-alert",
-        icon: "/assets/opentiara-icon.png",
-        badge: "/assets/opentiara-icon.png",
+        icon: "/assets/openveto-icon.png",
+        badge: "/assets/openveto-icon.png",
         requireInteraction: true,
         data: {
           url: payload.url || "/",

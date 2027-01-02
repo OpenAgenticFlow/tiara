@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none" role="img" aria-label="OpenVeto">
+  <rect x="12" y="12" width="232" height="232" rx="52" fill="#141413"/>
+  <rect x="12.75" y="12.75" width="230.5" height="230.5" rx="51.25" stroke="#2C2B28" stroke-width="1.5"/>
+  <path d="M58 63 H78 V147 L104 173 H152 L178 147 V63 H198 V155 L160 193 H96 L58 155 Z" fill="#F6F5F0"/>
+  <path d="M90 63 H112 L128 109 L144 63 H166 L138 143 H118 Z" fill="#F6F5F0"/>
+</svg>

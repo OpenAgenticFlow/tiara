@@ -52,6 +52,10 @@ test("3P E2E interop: Python SDK & Node.js OpenTiaraClient run end-to-end agains
   const child = spawn(rustBin, ["serve", "--host", "127.0.0.1", "--port", String(port), "--token", token], {
     stdio: "ignore",
     shell: false,
+    env: {
+      ...process.env,
+      OPENTIARA_TOTP_SEED: "GEZDGNBVGY3TQOJQ",
+    },
   });
 
   try {

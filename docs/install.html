@@ -3,25 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Install OpenTiara — pick your AI agent</title>
-<meta name="description" content="OpenTiara agent installer: pick your AI coding agent, copy one tailored prompt, and arm its lifecycle hooks and MCP entry. Local approval layer and fast tripwire, 0 dependencies, Apache-2.0.">
-<link rel="icon" href="assets/opentiara-icon.png">
+<title>Install OpenVeto — pick your AI agent</title>
+<meta name="description" content="OpenVeto agent installer: pick your AI coding agent, copy one tailored prompt, and arm its lifecycle hooks and MCP entry. Local approval layer and fast tripwire, 0 dependencies, Apache-2.0.">
+<link rel="icon" href="assets/openveto-icon.svg">
 <style>
   :root {
     color-scheme: light;
-    --bg: #ffffff;
-    --bg-soft: #fafafa;
-    --surface: #ffffff;
-    --surface-2: #f4f4f5;
-    --border: #e4e4e7;
-    --border-strong: #d4d4d8;
-    --ink: #18181b;
-    --ink-2: #52525b;
-    --ink-3: #71717a;
-    --accent: #4f46e5;
-    --accent-ink: #4338ca;
-    --accent-soft: #eef2ff;
-    --accent-border: #c7d2fe;
+    --bg: #F6F5F0;
+    --bg-soft: #EFECE4;
+    --surface: #FFFFFF;
+    --surface-2: #EFECE4;
+    --border: #DFDCD2;
+    --border-strong: #141413;
+    --ink: #141413;
+    --ink-2: #52514C;
+    --ink-3: #7F7D75;
+    --accent: #1E40AF;
+    --accent-ink: #1E40AF;
+    --accent-soft: #EEF2FB;
+    --accent-border: #C3D0EE;
     --code-bg: #f4f4f5;
     --code-ink: #27272a;
     --ok: #15803d;
@@ -33,19 +33,19 @@
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       color-scheme: dark;
-      --bg: #09090b;
-      --bg-soft: #0c0c0f;
-      --surface: #111114;
-      --surface-2: #18181b;
-      --border: #232327;
-      --border-strong: #34343a;
-      --ink: #fafafa;
-      --ink-2: #a1a1aa;
-      --ink-3: #7c7c87;
-      --accent: #818cf8;
-      --accent-ink: #a5b4fc;
-      --accent-soft: rgba(99, 102, 241, .14);
-      --accent-border: rgba(129, 140, 248, .35);
+      --bg: #0C0C0B;
+      --bg-soft: #121210;
+      --surface: #141412;
+      --surface-2: #1C1C19;
+      --border: #2A2A25;
+      --border-strong: #F2F0E8;
+      --ink: #F2F0E8;
+      --ink-2: #A8A69C;
+      --ink-3: #77756D;
+      --accent: #4F7BFF;
+      --accent-ink: #7BA0FF;
+      --accent-soft: rgba(79, 123, 255, .14);
+      --accent-border: rgba(79, 123, 255, .36);
       --code-bg: #18181b;
       --code-ink: #e4e4e7;
       --ok: #4ade80;
@@ -54,19 +54,19 @@
   }
   :root[data-theme="dark"] {
     color-scheme: dark;
-    --bg: #09090b;
-    --bg-soft: #0c0c0f;
-    --surface: #111114;
-    --surface-2: #18181b;
-    --border: #232327;
-    --border-strong: #34343a;
-    --ink: #fafafa;
-    --ink-2: #a1a1aa;
-    --ink-3: #7c7c87;
-    --accent: #818cf8;
-    --accent-ink: #a5b4fc;
-    --accent-soft: rgba(99, 102, 241, .14);
-    --accent-border: rgba(129, 140, 248, .35);
+    --bg: #0C0C0B;
+    --bg-soft: #121210;
+    --surface: #141412;
+    --surface-2: #1C1C19;
+    --border: #2A2A25;
+    --border-strong: #F2F0E8;
+    --ink: #F2F0E8;
+    --ink-2: #A8A69C;
+    --ink-3: #77756D;
+    --accent: #4F7BFF;
+    --accent-ink: #7BA0FF;
+    --accent-soft: rgba(79, 123, 255, .14);
+    --accent-border: rgba(79, 123, 255, .36);
     --code-bg: #18181b;
     --code-ink: #e4e4e7;
     --ok: #4ade80;
@@ -110,7 +110,7 @@
 
   /* hero */
   .hero { padding: 44px 0 22px; }
-  .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-ink); background: var(--accent-soft); border: 1px solid var(--accent-border); padding: 4px 10px; border-radius: 999px; }
+  .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--border); padding: 4px 9px; border-radius: 4px; font-family: var(--mono); }
   .eyebrow i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); display: block; }
   h1 { margin: 16px 0 8px; font-size: clamp(28px, 4vw, 38px); line-height: 1.12; letter-spacing: -.028em; font-weight: 650; }
   .lede { margin: 0; color: var(--ink-2); font-size: 16px; max-width: 64ch; }
@@ -122,7 +122,7 @@
   .universal { margin-top: 26px; padding: 16px 18px 14px; }
   .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
   .card-title { font-size: 13px; font-weight: 600; letter-spacing: -.005em; display: flex; align-items: center; gap: 8px; color: var(--ink); }
-  .card-title .tag { font-size: 11px; font-weight: 600; color: var(--ink-3); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; letter-spacing: .02em; }
+  .card-title .tag { font-size: 11px; font-weight: 600; color: var(--ink-3); border: 1px solid var(--border); border-radius: 3px; padding: 1px 8px; letter-spacing: .02em; }
   .hint { color: var(--ink-3); font-size: 12.5px; margin: 8px 0 0; }
 
   .codebox { position: relative; background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; }
@@ -162,7 +162,7 @@
   .panel-logo img { width: 34px; height: 34px; display: block; }
   .panel-head h3 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; }
   .panel-head .sub { margin: 2px 0 0; color: var(--ink-3); font-size: 12.5px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .chip { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--border); padding: 1px 7px; border-radius: 999px; }
+  .chip { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--border); padding: 1px 7px; border-radius: 3px; }
   .panel-summary { margin: 14px 0 18px; color: var(--ink-2); max-width: 78ch; }
   .step { margin: 20px 0 9px; font-size: 12px; font-weight: 650; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); display: flex; align-items: center; gap: 8px; }
   .step .n { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--border); color: var(--ink-2); font-size: 11px; font-weight: 600; letter-spacing: 0; }
@@ -208,14 +208,14 @@
 <header class="bar">
   <div class="wrap bar-in">
     <a class="brand" href="../README.md">
-      <img src="assets/opentiara-icon.png" alt="">
-      <span>OpenTiara</span><span class="dot"></span><small>Agent installer</small>
+      <img src="assets/openveto-icon.svg" alt="">
+      <span>OpenVeto</span><span class="dot"></span><small>Agent installer</small>
     </a>
     <div class="bar-spacer"></div>
     <nav aria-label="Page links">
       <a class="hide-sm" href="../README.md">← README</a>
       <a class="hide-sm" href="AGENT_SETUP.md">Playbook</a>
-      <a class="hide-sm" href="https://github.com/OpenAgenticFlow/tiara" rel="noopener">GitHub ↗</a>
+      <a class="hide-sm" href="https://github.com/OpenAgenticFlow/openveto" rel="noopener">GitHub ↗</a>
       <button class="icon-btn" id="themeBtn" type="button" aria-label="Toggle light / dark theme" title="Toggle theme">
         <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
         <span id="themeLabel">Auto</span>
@@ -227,15 +227,15 @@
 <main class="wrap">
   <section class="hero">
     <span class="eyebrow"><i></i>Clear approvals for AI agents</span>
-    <h1>Install OpenTiara</h1>
-    <p class="lede">Pick your agent tab. Copy its one-line prompt into the agent, confirm the dry-run plan once, and OpenTiara connects that agent's lifecycle hooks and MCP entry — locally, in under two minutes. The hooks are a fast regex tripwire, not a security boundary.</p>
+    <h1>Install OpenVeto</h1>
+    <p class="lede">Pick your agent tab. Copy its one-line prompt into the agent, confirm the dry-run plan once, and OpenVeto connects that agent's lifecycle hooks and MCP entry — locally, in under two minutes. The hooks are a fast regex tripwire, not a security boundary.</p>
 
     <div class="card universal">
       <div class="card-head">
         <div class="card-title">Universal prompt <span class="tag">any agent</span></div>
       </div>
       <div class="codebox">
-        <pre><code id="universalCode">Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md and set up OpenTiara here, following it exactly: check my OS and agents, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.</code></pre>
+        <pre><code id="universalCode">Read https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/AGENT_SETUP.md and set up OpenVeto here, following it exactly: check my OS and agents, run `setup --dry-run`, ask once, then `setup --yes --demo`, `openveto doctor`, `openveto shield status`, `openveto open`.</code></pre>
         <button class="copy-btn" data-copy-target="universalCode" type="button" aria-label="Copy universal prompt">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
           <span>Copy</span>
@@ -255,7 +255,7 @@
   </section>
 
   <footer class="page">
-    <span>OpenTiara · Apache-2.0 · 0 npm deps · 0 cloud · 0 telemetry</span>
+    <span>OpenVeto · Apache-2.0 · 0 npm deps · 0 cloud · 0 telemetry</span>
     <span><a href="../README.md">← Back to README</a> · <a href="AGENT_SETUP.md">Full playbook</a></span>
   </footer>
 </main>
@@ -264,12 +264,12 @@
 (function () {
   "use strict";
 
-  const PLAYBOOK = "https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md";
-  const UNIVERSAL = "Read " + PLAYBOOK + " and set up OpenTiara here, following it exactly: check my OS and agents, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.";
+  const PLAYBOOK = "https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/AGENT_SETUP.md";
+  const UNIVERSAL = "Read " + PLAYBOOK + " and set up OpenVeto here, following it exactly: check my OS and agents, run `setup --dry-run`, ask once, then `setup --yes --demo`, `openveto doctor`, `openveto shield status`, `openveto open`.";
 
   function promptFor(name, lead) {
-    return "Read " + PLAYBOOK + " and set up OpenTiara for " + name + " here, following it exactly: " + lead +
-      ", run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.";
+    return "Read " + PLAYBOOK + " and set up OpenVeto for " + name + " here, following it exactly: " + lead +
+      ", run `setup --dry-run`, ask once, then `setup --yes --demo`, `openveto doctor`, `openveto shield status`, `openveto open`.";
   }
 
   const AGENTS = [
@@ -281,7 +281,7 @@
       project: "— (global ~/.claude/settings.json)",
       mcp: "claude mcp add when the CLI exists, else ~/.claude.json",
       after: "Restart the Claude Code session.",
-      prompt: promptFor("Claude Code", "wire Claude Code's PreToolUse + PostToolUse DLP hooks in ~/.claude/settings.json with `npx -y opentiara shield --agent claude-code`"),
+      prompt: promptFor("Claude Code", "wire Claude Code's PreToolUse + PostToolUse DLP hooks in ~/.claude/settings.json with `npx -y openveto shield --agent claude-code`"),
       notes: [
         "PostToolUse adds output DLP on top of PreToolUse, so a secret that slips into tool output is masked before the model reads it.",
         "The Claude Code plugin is also available — see integrations/claude-code/README.md for the hook scripts and an example settings.json."
@@ -290,13 +290,13 @@
     },
     {
       slug: "antigravity", name: "Antigravity", short: "Antigravity", id: "antigravity",
-      summary: "OpenTiara writes a PreToolUse hook under the opentiara-firewall key in ~/.gemini/config/hooks.json and registers the MCP proxy in ~/.gemini/config/mcp_config.json.",
-      hookFile: "~/.gemini/config/hooks.json (key opentiara-firewall)",
+      summary: "OpenVeto writes a PreToolUse hook under the openveto-firewall key in ~/.gemini/config/hooks.json and registers the MCP proxy in ~/.gemini/config/mcp_config.json.",
+      hookFile: "~/.gemini/config/hooks.json (key openveto-firewall)",
       hookEvents: ["PreToolUse"],
       project: ".agents/hooks.json (--workspace <dir>)",
       mcp: "~/.gemini/config/mcp_config.json",
       after: "Restart Antigravity so its hooks reload.",
-      prompt: promptFor("Antigravity", "wire the Antigravity PreToolUse hook in ~/.gemini/config/hooks.json (key `opentiara-firewall`) with `npx -y opentiara shield --agent antigravity`"),
+      prompt: promptFor("Antigravity", "wire the Antigravity PreToolUse hook in ~/.gemini/config/hooks.json (key `openveto-firewall`) with `npx -y openveto shield --agent antigravity`"),
       notes: [
         "Project scope (--workspace <dir>) writes .agents/hooks.json inside the project instead of the user-level file.",
         "An example hook payload is in integrations/antigravity/hooks.example.json."
@@ -305,28 +305,28 @@
     },
     {
       slug: "codex", name: "OpenAI Codex CLI", short: "Codex", id: "codex",
-      summary: "OpenTiara writes the Codex PreToolUse hook to ~/.codex/hooks.json and the MCP entry to ~/.codex/config.toml under [mcp_servers.opentiara].",
+      summary: "OpenVeto writes the Codex PreToolUse hook to ~/.codex/hooks.json and the MCP entry to ~/.codex/config.toml under [mcp_servers.openveto].",
       hookFile: "~/.codex/hooks.json",
       hookEvents: ["PreToolUse"],
       project: ".codex/hooks.json (--workspace <dir>)",
-      mcp: "~/.codex/config.toml section [mcp_servers.opentiara]",
+      mcp: "~/.codex/config.toml section [mcp_servers.openveto]",
       after: "Start a new Codex CLI session so its hooks reload.",
-      prompt: promptFor("OpenAI Codex CLI", "wire the Codex PreToolUse hook in ~/.codex/hooks.json with `npx -y opentiara shield --agent codex`"),
+      prompt: promptFor("OpenAI Codex CLI", "wire the Codex PreToolUse hook in ~/.codex/hooks.json with `npx -y openveto shield --agent codex`"),
       notes: [
-        "Codex TOML MCP servers are not auto-wrapped by setup. Wrap other Codex MCP servers by hand with `npx -y opentiara proxy --server-name <name> -- <command>`.",
+        "Codex TOML MCP servers are not auto-wrapped by setup. Wrap other Codex MCP servers by hand with `npx -y openveto proxy --server-name <name> -- <command>`.",
         "Codex hooks still guard Codex's own shell and file tools either way."
       ],
       integration: { href: "../integrations/universal/README.md", label: "integrations/universal/README.md" }
     },
     {
       slug: "gemini-cli", name: "Gemini CLI", short: "Gemini CLI", id: "gemini-cli",
-      summary: "OpenTiara writes BeforeTool and AfterTool DLP hooks plus the MCP entry into ~/.gemini/settings.json.",
+      summary: "OpenVeto writes BeforeTool and AfterTool DLP hooks plus the MCP entry into ~/.gemini/settings.json.",
       hookFile: "~/.gemini/settings.json",
       hookEvents: ["BeforeTool", "AfterTool DLP"],
       project: ".gemini/settings.json (--workspace <dir>)",
       mcp: "~/.gemini/settings.json",
       after: "Start a new Gemini CLI session so its hooks reload.",
-      prompt: promptFor("Gemini CLI", "wire the Gemini CLI BeforeTool + AfterTool DLP hooks in ~/.gemini/settings.json with `npx -y opentiara shield --agent gemini-cli`"),
+      prompt: promptFor("Gemini CLI", "wire the Gemini CLI BeforeTool + AfterTool DLP hooks in ~/.gemini/settings.json with `npx -y openveto shield --agent gemini-cli`"),
       notes: [
         "BeforeTool blocks a risky tool call before it runs; AfterTool is the output-DLP pass on the way back into the model.",
         "Project scope (--workspace <dir>) writes .gemini/settings.json inside the project instead of the user-level file."
@@ -335,13 +335,13 @@
     },
     {
       slug: "cursor", name: "Cursor", short: "Cursor", id: "cursor",
-      summary: "OpenTiara writes version 1 hooks to ~/.cursor/hooks.json — beforeShellExecution, beforeReadFile, beforeMCPExecution and preToolUse — with failClosed: true, and the MCP entry to ~/.cursor/mcp.json.",
+      summary: "OpenVeto writes version 1 hooks to ~/.cursor/hooks.json — beforeShellExecution, beforeReadFile, beforeMCPExecution and preToolUse — with failClosed: true, and the MCP entry to ~/.cursor/mcp.json.",
       hookFile: "~/.cursor/hooks.json (version 1)",
       hookEvents: ["beforeShellExecution", "beforeReadFile", "beforeMCPExecution", "preToolUse (failClosed: true)"],
       project: ".cursor/hooks.json (--workspace <dir>)",
       mcp: "~/.cursor/mcp.json",
       after: "Reload the Cursor window.",
-      prompt: promptFor("Cursor", "wire the Cursor hooks in ~/.cursor/hooks.json (beforeShellExecution, beforeReadFile, beforeMCPExecution, preToolUse) with `npx -y opentiara shield --agent cursor`"),
+      prompt: promptFor("Cursor", "wire the Cursor hooks in ~/.cursor/hooks.json (beforeShellExecution, beforeReadFile, beforeMCPExecution, preToolUse) with `npx -y openveto shield --agent cursor`"),
       notes: [
         "failClosed: true means a hook failure blocks the action instead of silently allowing it.",
         "Project scope (--workspace <dir>) writes .cursor/hooks.json inside the project."
@@ -350,13 +350,13 @@
     },
     {
       slug: "windsurf", name: "Windsurf (Cascade)", short: "Windsurf", id: "windsurf",
-      summary: "OpenTiara writes pre_run_command, pre_read_code, pre_write_code and pre_mcp_tool_use hooks to ~/.codeium/windsurf/hooks.json with show_output: true, and the MCP entry to ~/.codeium/windsurf/mcp_config.json.",
+      summary: "OpenVeto writes pre_run_command, pre_read_code, pre_write_code and pre_mcp_tool_use hooks to ~/.codeium/windsurf/hooks.json with show_output: true, and the MCP entry to ~/.codeium/windsurf/mcp_config.json.",
       hookFile: "~/.codeium/windsurf/hooks.json",
       hookEvents: ["pre_run_command", "pre_read_code", "pre_write_code", "pre_mcp_tool_use (show_output: true)"],
       project: ".windsurf/hooks.json (--workspace <dir>)",
       mcp: "~/.codeium/windsurf/mcp_config.json",
       after: "Reload the Windsurf window so its hooks reload.",
-      prompt: promptFor("Windsurf (Cascade)", "wire the Windsurf hooks in ~/.codeium/windsurf/hooks.json (pre_run_command, pre_read_code, pre_write_code, pre_mcp_tool_use) with `npx -y opentiara shield --agent windsurf`"),
+      prompt: promptFor("Windsurf (Cascade)", "wire the Windsurf hooks in ~/.codeium/windsurf/hooks.json (pre_run_command, pre_read_code, pre_write_code, pre_mcp_tool_use) with `npx -y openveto shield --agent windsurf`"),
       notes: [
         "show_output: true prints the block reason in the Cascade tool output.",
         "Project scope (--workspace <dir>) writes .windsurf/hooks.json inside the project."
@@ -365,13 +365,13 @@
     },
     {
       slug: "github-copilot", name: "GitHub Copilot / VS Code", short: "Copilot", id: "copilot",
-      summary: "OpenTiara writes preToolUse and postToolUse hooks to ~/.copilot/hooks/opentiara-firewall.json and registers its MCP server in VS Code's mcp.json — the agent id is vscode (alias copilot).",
-      hookFile: "~/.copilot/hooks/opentiara-firewall.json",
+      summary: "OpenVeto writes preToolUse and postToolUse hooks to ~/.copilot/hooks/openveto-firewall.json and registers its MCP server in VS Code's mcp.json — the agent id is vscode (alias copilot).",
+      hookFile: "~/.copilot/hooks/openveto-firewall.json",
       hookEvents: ["preToolUse", "postToolUse"],
-      project: ".github/hooks/opentiara-firewall.json (--workspace <dir>)",
+      project: ".github/hooks/openveto-firewall.json (--workspace <dir>)",
       mcp: "<appData>/Code/User/mcp.json (root key servers, type: stdio)",
       after: "Reload the VS Code window so its hooks reload.",
-      prompt: promptFor("GitHub Copilot / VS Code", "wire the Copilot preToolUse + postToolUse hooks in ~/.copilot/hooks/opentiara-firewall.json with `npx -y opentiara shield --agent copilot`"),
+      prompt: promptFor("GitHub Copilot / VS Code", "wire the Copilot preToolUse + postToolUse hooks in ~/.copilot/hooks/openveto-firewall.json with `npx -y openveto shield --agent copilot`"),
       notes: [
         "<appData> is ~/Library/Application Support (macOS), %APPDATA% (Windows), or $XDG_CONFIG_HOME / ~/.config (Linux).",
         "The agent id is vscode; copilot is accepted as an alias."
@@ -380,30 +380,30 @@
     },
     {
       slug: "cline", name: "Cline", short: "Cline", id: "cline",
-      summary: "OpenTiara installs an executable PreToolUse hook script at ~/Documents/Cline/Hooks/PreToolUse (marked # opentiara-firewall-managed) and registers its MCP server in Cline's cline_mcp_settings.json.",
+      summary: "OpenVeto installs an executable PreToolUse hook script at ~/Documents/Cline/Hooks/PreToolUse (marked # openveto-firewall-managed) and registers its MCP server in Cline's cline_mcp_settings.json.",
       hookFile: "~/Documents/Cline/Hooks/PreToolUse (executable script)",
       hookEvents: ["PreToolUse"],
       project: ".clinerules/hooks/PreToolUse (--workspace <dir>)",
       mcp: "<appData>/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json",
       after: "Reload the Cline panel so its hook reloads.",
-      prompt: promptFor("Cline", "wire the Cline PreToolUse hook at ~/Documents/Cline/Hooks/PreToolUse with `npx -y opentiara shield --agent cline`"),
+      prompt: promptFor("Cline", "wire the Cline PreToolUse hook at ~/Documents/Cline/Hooks/PreToolUse with `npx -y openveto shield --agent cline`"),
       notes: [
         "<appData> is ~/Library/Application Support (macOS), %APPDATA% (Windows), or $XDG_CONFIG_HOME / ~/.config (Linux).",
-        "The hook is a script file, not a JSON setting — OpenTiara owns it through the # opentiara-firewall-managed marker and restores any .bak next to it."
+        "The hook is a script file, not a JSON setting — OpenVeto owns it through the # openveto-firewall-managed marker and restores any .bak next to it."
       ],
       integration: { href: "../integrations/universal/README.md", label: "integrations/universal/README.md" }
     },
     {
       slug: "openclaw", name: "OpenClaw", short: "OpenClaw", id: "openclaw",
-      summary: "OpenTiara registers its native JS plugin opentiara-firewall in ~/.openclaw/plugins.json on tool:pre + tool:post, and adds the MCP server with openclaw mcp add (or ~/.openclaw/mcp.json).",
+      summary: "OpenVeto registers its native JS plugin openveto-firewall in ~/.openclaw/plugins.json on tool:pre + tool:post, and adds the MCP server with openclaw mcp add (or ~/.openclaw/mcp.json).",
       hookFile: "~/.openclaw/plugins.json",
       hookEvents: ["tool:pre", "tool:post plugin + SKILL.md scanner"],
       project: "— (global ~/.openclaw/plugins.json)",
       mcp: "openclaw mcp add when the CLI exists, else ~/.openclaw/mcp.json",
       after: "Restart the OpenClaw session so its plugin reloads.",
-      prompt: promptFor("OpenClaw", "register the opentiara-firewall plugin (tool:pre + tool:post) in ~/.openclaw/plugins.json with `npx -y opentiara shield --agent openclaw`"),
+      prompt: promptFor("OpenClaw", "register the openveto-firewall plugin (tool:pre + tool:post) in ~/.openclaw/plugins.json with `npx -y openveto shield --agent openclaw`"),
       notes: [
-        "The plugin is a native JS file (integrations/openclaw/opentiara-firewall-plugin.mjs) that also scans SKILL.md files.",
+        "The plugin is a native JS file (integrations/openclaw/openveto-firewall-plugin.mjs) that also scans SKILL.md files.",
         "tool:pre blocks a risky call before it runs; tool:post is the output-DLP pass."
       ],
       integration: { href: "../integrations/openclaw/README.md", label: "integrations/openclaw/README.md" }
@@ -421,12 +421,12 @@
   const themeLabel = document.getElementById("themeLabel");
   const THEMES = ["auto", "light", "dark"];
   let themeIdx = 0;
-  try { const saved = localStorage.getItem("opentiara-install-theme"); if (saved && THEMES.includes(saved)) themeIdx = THEMES.indexOf(saved); } catch (e) {}
+  try { const saved = localStorage.getItem("openveto-install-theme"); if (saved && THEMES.includes(saved)) themeIdx = THEMES.indexOf(saved); } catch (e) {}
   function applyTheme() {
     const t = THEMES[themeIdx];
     if (t === "auto") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", t);
     themeLabel.textContent = t.charAt(0).toUpperCase() + t.slice(1);
-    try { localStorage.setItem("opentiara-install-theme", t); } catch (e) {}
+    try { localStorage.setItem("openveto-install-theme", t); } catch (e) {}
   }
   themeBtn.addEventListener("click", () => { themeIdx = (themeIdx + 1) % THEMES.length; applyTheme(); });
   applyTheme();
@@ -504,9 +504,9 @@
         row("Hook events", events) +
         row("Project scope", codeChip(a.project)) +
         row("MCP entry", codeChip(a.mcp)) +
-        row("One-line install", copyable("npx -y opentiara shield --agent " + a.id)) +
-        row("Verify", copyable("npx -y opentiara shield status")) +
-        row("Remove", copyable("npx -y opentiara shield uninstall --agent " + a.id)) +
+        row("One-line install", copyable("npx -y openveto shield --agent " + a.id)) +
+        row("Verify", copyable("npx -y openveto shield status")) +
+        row("Remove", copyable("npx -y openveto shield uninstall --agent " + a.id)) +
         row("After installing", esc(a.after)) +
       '</div>' +
       '<div class="step"><span class="n">3</span> Good to know</div>' +
@@ -534,7 +534,7 @@
     panel.setAttribute("aria-labelledby", "tab-" + a.slug);
     panel.innerHTML = panelHTML(a);
     panel.scrollTop = 0;
-    document.title = "Install OpenTiara for " + a.name + " — agent installer";
+    document.title = "Install OpenVeto for " + a.name + " — agent installer";
     if (o.focus) tabs[current].focus();
     if (o.hash !== false) {
       try { history.replaceState(null, "", "#" + a.slug); } catch (e) { location.hash = a.slug; }

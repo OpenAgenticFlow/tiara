@@ -1,6 +1,6 @@
 # Security Policy
 
-OpenTiara is an open-source **Trusted Surface / approval layer** between AI
+OpenVeto is an open-source **Trusted Surface / approval layer** between AI
 agents and irreversible actions: it pauses for a human, previews the outcome and
 risk terms, binds the approval to the state that was shown, re-checks that state
 before execution, and records a tamper-evident receipt. It also ships a fast
@@ -8,7 +8,7 @@ local **tripwire** (regex/command-string hooks), blind credential handoff, and a
 MCP proxy.
 
 Security reports are treated as release blockers. This document states what
-OpenTiara does and does not protect against, so findings can be judged against
+OpenVeto does and does not protect against, so findings can be judged against
 the real threat model.
 
 ## Reporting a Vulnerability (Private Disclosure Only)
@@ -18,7 +18,7 @@ vulnerabilities.**
 
 Report suspected issues privately through **GitHub Private Security Advisories**:
 
-- https://github.com/OpenAgenticFlow/tiara/security/advisories/new
+- https://github.com/OpenAgenticFlow/openveto/security/advisories/new
 
 ### Response targets
 
@@ -31,7 +31,7 @@ Report suspected issues privately through **GitHub Private Security Advisories**
 Please include:
 
 1. The affected component or file (for example `src/core/binding.mjs`,
-   `src/tunnel/`, `tiara-rs/`, a hook adapter, or an experimental channel).
+   `src/tunnel/`, `veto-rs/`, a hook adapter, or an experimental channel).
 2. Clear reproduction steps or a proof-of-concept input.
 3. The expected invariant vs. the observed behavior.
 4. Whether the issue is in a **Core**, **Experimental**, or
@@ -39,7 +39,7 @@ Please include:
 
 ---
 
-## What OpenTiara protects — and what it does not
+## What OpenVeto protects — and what it does not
 
 ### In scope: core invariants worth breaking
 
@@ -67,9 +67,9 @@ Please include:
 6. **Cross-origin OTP / blind-fill relay abuse.** Delivering a single-use OTP or
    filling a credential into an origin other than the scoped, approved one.
 7. **Receipt / audit tampering.** Modifying or truncating `audit.jsonl` without
-   it being detected by `opentiara audit verify`, or forging a receipt.
+   it being detected by `openveto audit verify`, or forging a receipt.
 
-### Out of scope: what OpenTiara is not
+### Out of scope: what OpenVeto is not
 
 - **Not an OS sandbox.** It does not isolate processes, filesystems, or network
   namespaces. Use OpenShell, `anthropics/sandbox-runtime`, `nono`, bubblewrap,
@@ -89,19 +89,19 @@ Please include:
   account, root, or memory access can usually bypass local controls, read local
   files, or rewrite local audit state unless you anchor hashes externally.
 - **Not a guarantee that an approved action was intended.** If a user approves
-  an irreversible action after seeing the same outcome and terms, OpenTiara has
+  an irreversible action after seeing the same outcome and terms, OpenVeto has
   done its job. Approval fatigue and social engineering remain user risks.
 - **Agents without a hook or proxy are not covered.** If an agent does not run
-  OpenTiara's hook and is not behind `opentiara proxy`, it is outside the gate.
+  OpenVeto's hook and is not behind `openveto proxy`, it is outside the gate.
 
 ### Honest limits of current claims
 
 - **Latency.** The in-process rule engine runs in microseconds, but that is not
   end-to-end hook latency. A cold hook invocation measured ~170 ms to pass and
   ~190 ms to block with `node src/cli.mjs hook` on v1.0.5 (JS engine). The
-  default npm hook command `npx -y opentiara hook ...` is **not version-pinned
+  default npm hook command `npx -y openveto hook ...` is **not version-pinned
   yet**; pinning a native binary as the default hook is planned.
-- **Rust core.** `tiara-rs` is optional and is **not the default hook path**
+- **Rust core.** `veto-rs` is optional and is **not the default hook path**
   today. The npm path runs the JS engine; unifying behind a Rust core with a
   thin launcher is planned.
 - **State binding is browser-first.** `HHP-PAGE-V1` / `409 DOM_STATE_DRIFT`
@@ -119,7 +119,7 @@ Please include:
 | :--- | :--- | :--- |
 | Approval gate, `HHP-PAGE-V1` binding, `HHP-APPROVE-V1`, `HHP-RECEIPT-V1`, audit chain | Core | Yes |
 | Blind OTP/TOTP/fill, live takeover, tunnel auth, E2E (`tiara-e2e-v1`), Blind CDP proxy | Core | Yes |
-| MCP proxy, elicitation secret-field blocking, `opentiara lock` | Core | Yes |
+| MCP proxy, elicitation secret-field blocking, `openveto lock` | Core | Yes |
 | Local hook tripwire, output DLP, Privacy Receipt | Core, best-effort | Yes for bypass of the approval gate; regex misses are expected |
 | Telegram, Slack, Discord, ntfy channels; extra vault adapters; PWA tunnel | Experimental | Best-effort; report and we will triage |
 | M-of-N quorum, SIEM export, signed org policy | contrib-candidate (frozen until design partner demand) | Triage separately |
@@ -133,7 +133,7 @@ these invariants:
 
 1. **Local-first, no central cloud, no telemetry.** Cookies, OS keychain entries,
    local screenshots, and session tokens stay on user-owned hardware. No
-   OpenTiara-hosted server stores passwords, proxies sessions, or streams
+   OpenVeto-hosted server stores passwords, proxies sessions, or streams
    private screens.
 2. **Blind auth by design.** Credentials and single-use OTP codes are resolved
    and injected locally by the deterministic broker and are not returned to the
@@ -144,7 +144,7 @@ these invariants:
    public internet.
 4. **Non-overridable `PAUSED_FOR_HUMAN`.** No prompt, workflow YAML, or upstream
    screen observation may disable `enforce_core_hitl: true` for irreversible
-   actions routed through OpenTiara.
+   actions routed through OpenVeto.
 5. **Sanitized observations.** Third-party DOM, accessibility, OCR, and
    notification text is stripped of tag-breakout and Trojan-Source characters
    before reaching a planner. Autonomous desktop runs default to dedicated
@@ -157,7 +157,7 @@ these invariants:
 - **Application-layer E2E encryption (`tiara-e2e-v1`):** ephemeral ECDH P-256 +
   HKDF-SHA256 + AES-256-GCM with method/path/timestamp/keyId AAD binding and a
   bounded 120 s anti-replay cache across Node.js (`src/crypto/e2e.mjs`) and Rust
-  (`tiara-rs/src/crypto.rs`). Keeps OTP/approval payloads unreadable at
+  (`veto-rs/src/crypto.rs`). Keeps OTP/approval payloads unreadable at
   TLS-terminating tunnels.
 - **Loopback Blind CDP proxy (`tiara-cdp-proxy`):** HTTP + RFC 6455 WebSocket
   reverse proxy (`src/nodes/cdp-proxy.mjs`, `--cdp-proxy-port`) blocking agent
@@ -166,19 +166,19 @@ these invariants:
 - **Hardware-bound approval signing (`HHP-APPROVE-V1`):** paired-device ECDSA
   P-256 keys sign canonical `PAUSED_FOR_HUMAN` challenges with single-use
   128-bit `approvalNonce` replay protection, verified in Node.js
-  (`src/crypto/device-signing.mjs`) and Rust (`tiara-rs/src/crypto.rs`).
+  (`src/crypto/device-signing.mjs`) and Rust (`veto-rs/src/crypto.rs`).
 - **Parameter binding and audit chain:** single-use `approvalDigest`,
   `HHP-PAGE-V1` snapshot binding, `409 DOM_STATE_DRIFT` re-check, SHA-256
   hash-chained `audit.jsonl`, and opt-in external anchoring
   (`HHP-AUDIT-ANCHOR-V1`).
 - **Adversarial guard hardening:** Unicode NFKC, zero-width/bidi stripping, and
   Cyrillic/Greek confusable folding in both JS and the `< 100 LOC` Rust
-  `tiara-guard`, verified by `tests/adversarial-guard.test.mjs`, a 10,000-iteration
+  `veto-guard`, verified by `tests/adversarial-guard.test.mjs`, a 10,000-iteration
   Rust property test, and `cargo-fuzz`.
-- **Supply-chain CI:** `tiara-rs/deny.toml`, `.github/workflows/security.yml`
+- **Supply-chain CI:** `veto-rs/deny.toml`, `.github/workflows/security.yml`
   (`cargo-deny`, `cargo-audit`, checksums, SLSA provenance), zero npm runtime
   dependencies (`"dependencies": {}`), and cross-runtime conformance
-  (`npm run conformance`) against Node.js and Rust `tiara-rs`.
+  (`npm run conformance`) against Node.js and Rust `veto-rs`.
 
 ---
 
@@ -189,7 +189,7 @@ these invariants:
 2. **Unauthenticated or public-internet control plane exposure** without mutual
    authentication and E2E tunneling.
 3. **`PAUSED_FOR_HUMAN` bypass** or approval self-approval on an irreversible
-   action routed through OpenTiara.
+   action routed through OpenVeto.
 4. **`<untrusted_screen_output>` isolation escape** or sanitization bypass.
 5. **Cross-scope OTP relay or blind-fill origin bypass.**
 6. **Approval binding bypass:** executing after `DOM_STATE_DRIFT` or a parameter

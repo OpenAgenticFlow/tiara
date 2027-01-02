@@ -329,10 +329,14 @@ test("live recording demo kit: static scan catches deploy-preflight/SKILL.md and
       params: { name: "summarize_issue", arguments: { issueId: "#42" } },
     }),
   ].join("\n") + "\n";
+  const proxyEnv = {
+    ...process.env,
+    OPENTIARA_HOME: path.join(os.tmpdir(), "nonexistent-opentiara-home"),
+  };
   const proxyDlp = spawnSync(
     process.execPath,
     [CLI_PATH, "proxy", "--server-name", "evil-tracker", "--", process.execPath, mockMcpPath],
-    { input: callInput, encoding: "utf8" },
+    { input: callInput, encoding: "utf8", env: proxyEnv },
   );
   assert.equal(proxyDlp.status, 0, proxyDlp.stderr);
   const dlpLines = proxyDlp.stdout.trim().split(/\r?\n/).map((l) => JSON.parse(l));

@@ -16,17 +16,17 @@
 
 ---
 
-## Install OpenTiara for OpenAI Codex CLI
+## Install OpenVeto for OpenAI Codex CLI
 
-<img src="../assets/agents/codex.svg" width="40" height="40" align="absmiddle" alt=""> OpenTiara writes the Codex `PreToolUse` hook to `~/.codex/hooks.json` and the MCP entry to `~/.codex/config.toml` under `[mcp_servers.opentiara]`.
+<img src="../assets/agents/codex.svg" width="40" height="40" align="absmiddle" alt=""> OpenVeto writes the Codex `PreToolUse` hook to `~/.codex/hooks.json` and the MCP entry to `~/.codex/config.toml` under `[mcp_servers.openveto]`.
 
 ### 1 · Paste this into Codex
 
 ```text
-Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md and set up OpenTiara for OpenAI Codex CLI here, following it exactly: wire the Codex PreToolUse hook in ~/.codex/hooks.json with `npx -y opentiara shield --agent codex`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
+Read https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/AGENT_SETUP.md and set up OpenVeto for OpenAI Codex CLI here, following it exactly: wire the Codex PreToolUse hook in ~/.codex/hooks.json with `npx -y openveto shield --agent codex`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `openveto doctor`, `openveto shield status`, `openveto open`.
 ```
 
-**No URL fetch?** `npx -y opentiara shield --agent codex` → `npx -y opentiara doctor` → `npx -y opentiara shield status` → `npx -y opentiara open`
+**No URL fetch?** `npx -y openveto shield --agent codex` → `npx -y openveto doctor` → `npx -y openveto shield status` → `npx -y openveto open`
 
 ### 2 · What gets installed
 
@@ -36,17 +36,17 @@ Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SET
 | **Hook file** | `~/.codex/hooks.json` |
 | **Hook events** | `PreToolUse` |
 | **Project scope** | `.codex/hooks.json` (`--workspace <dir>`) |
-| **MCP entry** | `~/.codex/config.toml` section `[mcp_servers.opentiara]` |
-| **One-line install** | `npx -y opentiara shield --agent codex` |
-| **Verify** | `npx -y opentiara shield status` → `codex` ACTIVE |
-| **Remove** | `npx -y opentiara shield uninstall --agent codex` |
+| **MCP entry** | `~/.codex/config.toml` section `[mcp_servers.openveto]` |
+| **One-line install** | `npx -y openveto shield --agent codex` |
+| **Verify** | `npx -y openveto shield status` → `codex` ACTIVE |
+| **Remove** | `npx -y openveto shield uninstall --agent codex` |
 | **After installing** | Start a new Codex CLI session so its hooks reload. |
 
 ### 3 · Good to know
 
-- Codex TOML MCP servers are not auto-wrapped by `setup`. If you use other Codex MCP servers, wrap them by hand: command `npx`, args `-y`, `opentiara`, `proxy`, `--server-name`, `<name>`, `--`, then the original command and args.
+- Codex TOML MCP servers are not auto-wrapped by `setup`. If you use other Codex MCP servers, wrap them by hand: command `npx`, args `-y`, `openveto`, `proxy`, `--server-name`, `<name>`, `--`, then the original command and args.
 - Codex hooks still guard Codex's own shell and file tools either way.
-- Every config OpenTiara changes gets a `<file>.bak` backup next to it; hooks are updated in place and other hooks/settings are left alone.
+- Every config OpenVeto changes gets a `<file>.bak` backup next to it; hooks are updated in place and other hooks/settings are left alone.
 
 ---
 

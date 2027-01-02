@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="96" viewBox="0 0 460 96" fill="none" role="img" aria-label="OpenVeto">
+  <style>
+    .ov-tile { fill: #141413; }
+    .ov-rim { stroke: #2C2B28; }
+    .ov-mark { fill: #F6F5F0; }
+    .ov-word {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", system-ui, sans-serif;
+      font-weight: 700;
+      font-size: 56px;
+      letter-spacing: -0.04em;
+      fill: #141413;
+    }
+    @media (prefers-color-scheme: dark) {
+      .ov-word { fill: #F2F0E8; }
+    }
+  </style>
+  <g transform="translate(0, 0) scale(0.375)">
+    <rect x="12" y="12" width="232" height="232" rx="52" class="ov-tile"/>
+    <rect x="12.75" y="12.75" width="230.5" height="230.5" rx="51.25" class="ov-rim" stroke-width="1.5"/>
+    <path d="M58 63 H78 V147 L104 173 H152 L178 147 V63 H198 V155 L160 193 H96 L58 155 Z" class="ov-mark"/>
+    <path d="M90 63 H112 L128 109 L144 63 H166 L138 143 H118 Z" class="ov-mark"/>
+  </g>
+  <text x="114" y="68" class="ov-word">OpenVeto</text>
+</svg>

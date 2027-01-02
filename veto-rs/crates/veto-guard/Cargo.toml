@@ -1,0 +1,13 @@
+[package]
+name = "veto-guard"
+version = "1.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/OpenAgenticFlow/openveto"
+documentation = "https://docs.rs/veto-guard"
+readme = "README.md"
+keywords = ["security", "hitl", "ai-agent", "mcp", "guardrails"]
+categories = ["security", "authentication"]
+description = "Hardcoded <100 LOC HITL, bind-host, CDP loopback, and untrusted output guard for OpenVeto."
+
+[dependencies]

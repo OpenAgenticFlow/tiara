@@ -139,6 +139,19 @@ export function buildMacOsYoloSeatbeltProfile({
     ";; 1. Deny secret & credential directories (read + write)",
   ];
 
+  // Explicit user allowPaths override base workspace reads BEFORE secret/dotenv denies
+  // so --allow-path can never unmask .env or ~/.ssh files (Seatbelt last-match-wins).
+  const safeAllows = Array.isArray(allowPaths) ? allowPaths.filter(Boolean) : [];
+  if (safeAllows.length > 0) {
+    lines.push("");
+    lines.push(";; 1b. Explicit user --allow-path overrides (applied before secret/dotenv denies)");
+    for (const ap of safeAllows) {
+      for (const v of expandPathVariants(ap)) {
+        lines.push(`(allow file-read* file-write* (subpath ${sbQuote(v)}))`);
+      }
+    }
+  }
+
   // Deny ~/.ssh wholesale, then re-allow read-only known_hosts and config.
   for (const h of homeVariants) {
     lines.push(`(deny file-read* file-write* (subpath ${sbQuote(path.join(h, ".ssh"))}))`);
@@ -170,18 +183,6 @@ export function buildMacOsYoloSeatbeltProfile({
     lines.push(";; 4. Deny dotenv files (read + write), allowing templates");
     lines.push(`(deny file-read* file-write* (regex #"(^|/)\\.env(\\.[^/]+)?$"))`);
     lines.push(`(allow file-read* (regex #"(^|/)\\.env\\.(example|sample|template)$"))`);
-  }
-
-  // Explicit user allowPaths override reads (and writes inside those paths).
-  const safeAllows = Array.isArray(allowPaths) ? allowPaths.filter(Boolean) : [];
-  if (safeAllows.length > 0) {
-    lines.push("");
-    lines.push(";; 5. Explicit user --allow-path overrides");
-    for (const ap of safeAllows) {
-      for (const v of expandPathVariants(ap)) {
-        lines.push(`(allow file-read* file-write* (subpath ${sbQuote(v)}))`);
-      }
-    }
   }
 
   // Self-defense: deny write to agent hooks & config files (applied last so it always wins).
@@ -239,8 +240,20 @@ export function buildLinuxBubblewrapArgs({
     "--new-session",
   ];
 
-  // Mask sensitive home directories with empty tmpfs mounts.
-  const maskDirs = [".ssh", ".aws", ".kube", ".gnupg", ".config/gh", ".opentiara", ".terraform.d"];
+  // Mask sensitive home directories & Linux browser credential stores with empty tmpfs mounts.
+  const maskDirs = [
+    ".ssh",
+    ".aws",
+    ".kube",
+    ".gnupg",
+    ".config/gh",
+    ".opentiara",
+    ".terraform.d",
+    ".config/google-chrome",
+    ".config/chromium",
+    ".config/BraveSoftware",
+    ".mozilla/firefox",
+  ];
   for (const rel of maskDirs) {
     const full = path.join(home, rel);
     if (fs.existsSync(full)) {
@@ -254,26 +267,39 @@ export function buildLinuxBubblewrapArgs({
     }
   }
 
-  // Mask top-level dotenv in workspace unless explicitly allowed.
-  if (!allowDotenv) {
-    try {
-      for (const entry of fs.readdirSync(ws)) {
-        if (/^\.env(\..+)?$/.test(entry) && !/^\.env\.(example|sample|template)$/.test(entry)) {
-          args.push("--ro-bind", "/dev/null", path.join(ws, entry));
-        }
-      }
-    } catch {
-      // ignore unreadable workspace
-    }
-  }
-
-  // Explicit user allow paths.
+  // Explicit user allow paths (applied BEFORE dotenv masking so --allow-path cannot expose .env).
   for (const ap of Array.isArray(allowPaths) ? allowPaths : []) {
     if (!ap) continue;
     const resolved = path.resolve(ap);
     if (fs.existsSync(resolved)) {
       args.push("--bind", resolved, resolved);
     }
+  }
+
+  // Mask top-level & nested workspace dotenv files (bounded depth <= 4) unless explicitly allowed.
+  if (!allowDotenv) {
+    const skipDirs = new Set([".git", "node_modules", "target", ".next", "dist", "build"]);
+    const walkDotenv = (dir, depth) => {
+      if (depth > 4) return;
+      let entries;
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (!skipDirs.has(entry.name)) walkDotenv(full, depth + 1);
+        } else if (
+          /^\.env(\..+)?$/.test(entry.name) &&
+          !/^\.env\.(example|sample|template)$/.test(entry.name)
+        ) {
+          args.push("--ro-bind", "/dev/null", full);
+        }
+      }
+    };
+    walkDotenv(ws, 0);
   }
 
   // Re-bind protected agent hook/config files read-only.

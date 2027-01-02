@@ -19,11 +19,14 @@ export function createNativeHostBridge({
   reconnectDelayMs = 1500,
 } = {}) {
   const safeHubUrl = assertLoopbackCdpUrl(hubUrl);
-  const authHeaders = {
+  let activeBridgeSessionId = "";
+  const buildAuthHeaders = () => ({
     Authorization: `Bearer ${String(token || "")}`,
     "Content-Type": "application/json",
     "X-Tiara-Csrf": "1",
-  };
+    "X-Tiara-Native-Bridge": "1",
+    ...(activeBridgeSessionId ? { "X-Tiara-Bridge-Session": activeBridgeSessionId } : {}),
+  });
 
   let running = false;
   let sseAbort = null;
@@ -47,7 +50,7 @@ export function createNativeHostBridge({
     try {
       await fetchImpl(`${safeHubUrl}/api/extension/bridge/reply`, {
         method: "POST",
-        headers: authHeaders,
+        headers: buildAuthHeaders(),
         body: JSON.stringify(msg),
       });
     } catch (err) {
@@ -78,7 +81,7 @@ export function createNativeHostBridge({
       try {
         const res = await fetchImpl(`${safeHubUrl}/api/extension/bridge/claim`, {
           method: "POST",
-          headers: authHeaders,
+          headers: buildAuthHeaders(),
           body: JSON.stringify({ claimId: cmd.claimId }),
         });
         if (!res.ok) {
@@ -129,6 +132,7 @@ export function createNativeHostBridge({
           headers: {
             Authorization: `Bearer ${String(token || "")}`,
             Accept: "text/event-stream",
+            "X-Tiara-Native-Bridge": "1",
           },
           signal: sseAbort.signal,
         });
@@ -157,7 +161,16 @@ export function createNativeHostBridge({
                 dataLines.push(line.slice(5).trim());
               }
             }
-            if (currentEvent === "extension_cmd" && dataLines.length > 0) {
+            if (currentEvent === "ready" && dataLines.length > 0) {
+              try {
+                const readyInfo = JSON.parse(dataLines.join("\n"));
+                if (typeof readyInfo?.bridgeSessionId === "string") {
+                  activeBridgeSessionId = readyInfo.bridgeSessionId;
+                }
+              } catch {
+                // ignore malformed ready payload
+              }
+            } else if (currentEvent === "extension_cmd" && dataLines.length > 0) {
               try {
                 const cmd = JSON.parse(dataLines.join("\n"));
                 void dispatchCommand(cmd);

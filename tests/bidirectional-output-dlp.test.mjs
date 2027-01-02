@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
@@ -187,6 +188,7 @@ test("Claude Code PostToolUse hook CLI & OpenClaw tool:post plugin sanitize outp
   const canary = ["AK", "IA", "IOSFODNN7EXAMPLE"].join("");
   const env = {
     ...process.env,
+    OPENTIARA_HOME: path.join(os.tmpdir(), "nonexistent-opentiara-home"),
     OPENTIARA_HUB_URL: "",
     OPENTIARA_TOKEN: "",
     OPENTIARA_RUNTIME_PATH: "/nonexistent/runtime.json",
@@ -221,7 +223,7 @@ test("Claude Code PostToolUse hook CLI & OpenClaw tool:post plugin sanitize outp
         handlers.set(name, fn);
       },
     },
-    { stderr: { write() {} } },
+    { stderr: { write() {} }, policy: { firewall: { enabled: true } } },
   );
   assert.ok(handlers.has("tool:pre"));
   assert.ok(handlers.has("tool:post"));

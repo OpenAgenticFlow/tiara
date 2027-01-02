@@ -1,25 +1,28 @@
 {
-  "name": "opentiara",
-  "version": "1.0.5",
-  "mcpName": "io.github.OpenAgenticFlow/tiara",
-  "description": "Clear approvals for AI agents — outcome-first approval layer with state-bound re-checks (409 DOM_STATE_DRIFT), signed receipts, blind auth handoff, and a fast local tripwire for coding agents.",
+  "name": "openveto",
+  "version": "1.1.0",
+  "mcpName": "io.github.OpenAgenticFlow/openveto",
+  "description": "Clear vetoes and approvals for AI agents — outcome-first approval slip with state-bound re-checks (409 DOM_STATE_DRIFT / 409 ACTION_STATE_DRIFT), DSSE receipts, blind auth handoff, and a fast local tripwire.",
   "type": "module",
   "exports": {
     ".": "./src/client/index.mjs",
     "./client": "./src/client/index.mjs",
     "./guard": "./src/guard/index.mjs",
-    "./mcp": "./src/mcp/stdio.mjs"
+    "./mcp": "./src/mcp/stdio.mjs",
+    "./interop": "./src/interop/index.mjs",
+    "./protocols": "./src/protocols/index.mjs"
   },
   "license": "Apache-2.0",
-  "homepage": "https://github.com/OpenAgenticFlow/tiara#readme",
+  "homepage": "https://github.com/OpenAgenticFlow/openveto#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/OpenAgenticFlow/tiara.git"
+    "url": "git+https://github.com/OpenAgenticFlow/openveto.git"
   },
   "bugs": {
-    "url": "https://github.com/OpenAgenticFlow/tiara/issues"
+    "url": "https://github.com/OpenAgenticFlow/openveto/issues"
   },
   "keywords": [
+    "openveto",
     "claude-code",
     "openclaw",
     "mcp",
@@ -39,6 +42,8 @@
     "node": ">=22.0.0"
   },
   "bin": {
+    "openveto": "src/cli.mjs",
+    "veto": "src/cli.mjs",
     "opentiara": "src/cli.mjs",
     "tiara": "src/cli.mjs"
   },
@@ -69,7 +74,9 @@
     "docs/WHAT_LEAVES_YOUR_MACHINE.md",
     "docs/install/",
     "docs/install.html",
-    "docs/assets/opentiara-icon.png",
+    "docs/assets/openveto-icon.svg",
+    "docs/assets/openveto-icon.png",
+    "docs/assets/openveto-logo.svg",
     "docs/assets/agents/",
     "llms.txt",
     "README.md",

@@ -1,16 +1,20 @@
-"""OpenTiara zero-dependency Python SDK (HHP v1.0)."""
+"""Backward-compatible alias package for OpenVeto (`openveto`)."""
 
-from .client import (
+from openveto import (
     OpenTiaraClient,
     OpenTiaraError,
+    OpenVetoClient,
+    OpenVetoError,
     create_agent_tools,
     register_browser_use_tools,
 )
 
-__version__ = "1.0.5"
+__version__ = "1.1.0"
 __all__ = [
     "OpenTiaraClient",
     "OpenTiaraError",
+    "OpenVetoClient",
+    "OpenVetoError",
     "register_browser_use_tools",
     "create_agent_tools",
     "__version__",

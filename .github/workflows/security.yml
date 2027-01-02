@@ -45,19 +45,19 @@ jobs:
           tool: cargo-deny,cargo-audit
 
       - name: Run cargo-deny (licenses, advisories, bans, sources)
-        run: cargo deny --manifest-path tiara-rs/Cargo.toml check
+        run: cargo deny --manifest-path veto-rs/Cargo.toml check
 
       - name: Run cargo-audit (RustSec advisory database)
-        run: cargo audit --db /tmp/cargo-audit-db --file tiara-rs/Cargo.lock --ignore RUSTSEC-2026-0387
+        run: cargo audit --db /tmp/cargo-audit-db --file veto-rs/Cargo.lock --ignore RUSTSEC-2026-0387
 
       - name: Build static musl release binary & SHA-256 checksum
         run: |
-          cargo build --release --target x86_64-unknown-linux-musl --manifest-path tiara-rs/Cargo.toml
-          sha256sum tiara-rs/target/x86_64-unknown-linux-musl/release/tiara-rs > tiara-rs-linux-x86_64-musl.sha256
-          cat tiara-rs-linux-x86_64-musl.sha256
+          cargo build --release --target x86_64-unknown-linux-musl --manifest-path veto-rs/Cargo.toml
+          sha256sum veto-rs/target/x86_64-unknown-linux-musl/release/veto-rs > veto-rs-linux-x86_64-musl.sha256
+          cat veto-rs-linux-x86_64-musl.sha256
 
       - name: Attest SLSA Build Provenance (main branch)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/attest-build-provenance@v2
         with:
-          subject-path: tiara-rs/target/x86_64-unknown-linux-musl/release/tiara-rs
+          subject-path: veto-rs/target/x86_64-unknown-linux-musl/release/veto-rs

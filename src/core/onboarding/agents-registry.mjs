@@ -9,14 +9,14 @@ import { SecurityInvariantError } from "../../guard/index.mjs";
 
 export const DEFAULT_MCP_ENTRY = Object.freeze({
   command: "npx",
-  args: ["-y", "opentiara", "mcp", "--auto-connect"],
+  args: ["-y", "openveto", "mcp", "--auto-connect"],
 });
 
 export const PROXY_PRESETS = Object.freeze({
   playwright: Object.freeze({
     id: "playwright",
     serverName: "playwright",
-    description: "Playwright MCP wrapped by opentiara proxy + Blind CDP Proxy (hard interception)",
+    description: "Playwright MCP wrapped by openveto proxy + Blind CDP Proxy (hard interception)",
     usesCdpProxy: true,
     buildUpstreamArgs: (cdpProxyPort) => [
       "npx",
@@ -29,7 +29,7 @@ export const PROXY_PRESETS = Object.freeze({
   "chrome-devtools": Object.freeze({
     id: "chrome-devtools",
     serverName: "chrome-devtools",
-    description: "Chrome DevTools MCP wrapped by opentiara proxy + Blind CDP Proxy",
+    description: "Chrome DevTools MCP wrapped by openveto proxy + Blind CDP Proxy",
     usesCdpProxy: true,
     buildUpstreamArgs: (cdpProxyPort) => [
       "npx",
@@ -42,7 +42,7 @@ export const PROXY_PRESETS = Object.freeze({
   "playwright-raw": Object.freeze({
     id: "playwright-raw",
     serverName: "playwright",
-    description: "Playwright MCP wrapped by opentiara proxy without CDP proxy port (Zero-CDP / standalone)",
+    description: "Playwright MCP wrapped by openveto proxy without CDP proxy port (Zero-CDP / standalone)",
     usesCdpProxy: false,
     buildUpstreamArgs: () => ["npx", "-y", "@playwright/mcp@latest"],
   }),
@@ -71,13 +71,13 @@ export function buildProxyPresetConfig(
   }
 
   const preset = PROXY_PRESETS[key];
-  const proxyArgs = ["-y", "opentiara", "proxy"];
+  const proxyArgs = ["-y", "openveto", "proxy"];
   if (bridgeElicitation && ["auto", "always", "off"].includes(String(bridgeElicitation).toLowerCase())) {
     proxyArgs.push("--bridge-elicitation", String(bridgeElicitation).toLowerCase());
   }
   proxyArgs.push("--", ...preset.buildUpstreamArgs(port));
 
-  const opentiaraArgs = ["-y", "opentiara", "mcp", "--auto-connect"];
+  const opentiaraArgs = ["-y", "openveto", "mcp", "--auto-connect"];
   if (preset.usesCdpProxy) {
     opentiaraArgs.push("--cdp-proxy-port", String(port));
   }

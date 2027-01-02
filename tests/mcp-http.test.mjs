@@ -47,7 +47,7 @@ test("Authenticated Streamable HTTP /mcp enforces Bearer auth, issues Mcp-Sessio
     const sessionId = initRes.headers.get("mcp-session-id");
     assert.ok(sessionId, "Expected Mcp-Session-Id header on initialize");
     const initJson = await initRes.json();
-    assert.equal(initJson.result.serverInfo.name, "opentiara");
+    assert.equal(initJson.result.serverInfo.name, "openveto");
 
     // 3. Notifications return 202 Accepted
     const notifRes = await fetch(`${base}/mcp`, {

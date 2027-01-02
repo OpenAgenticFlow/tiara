@@ -31,7 +31,7 @@ test("macos-menubar: Info.plist and LaunchAgent plist invariants", () => {
   const infoPlist = generateMenuBarInfoPlist({ version: "0.8.1" });
   assert.ok(infoPlist.includes(`<string>${MACOS_MENUBAR_BUNDLE_ID}</string>`));
   assert.ok(infoPlist.includes("<key>LSUIElement</key>\n  <true/>"));
-  assert.ok(infoPlist.includes("<key>CFBundleName</key>\n  <string>OpenTiara</string>"));
+  assert.ok(infoPlist.includes("<key>CFBundleName</key>\n  <string>OpenVeto</string>"));
   assert.ok(infoPlist.includes("<key>CFBundleIconFile</key>\n  <string>opentiara</string>"));
   assert.ok(infoPlist.includes("<key>CFBundleShortVersionString</key>\n  <string>0.8.1</string>"));
 
@@ -290,7 +290,7 @@ test(
 
       const verRes = spawnSync(built1.binaryPath, ["--version"], { encoding: "utf8", shell: false });
       assert.equal(verRes.status, 0, verRes.stderr);
-      assert.match(verRes.stdout.trim(), /^OpenTiaraMenuBar\s+\d+\.\d+/);
+      assert.match(verRes.stdout.trim(), /^OpenVetoMenuBar\s+\d+\.\d+/);
 
       const selfTest = spawnSync(built1.binaryPath, ["--self-test"], { encoding: "utf8", shell: false });
       assert.equal(selfTest.status, 0, selfTest.stderr);

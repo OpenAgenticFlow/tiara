@@ -154,9 +154,17 @@ test("firewall engine: respects smart, strict, audit modes and policy allowlists
     firewall: { mode: "smart", allowlist_paths: [".env.example", "fixtures/.env"] },
   });
 
-  const smartRm = inspectAgentAction({
+  // Reversible build directory cleanup passes without popup in smart mode, blocked in strict mode
+  const smartDistRm = inspectAgentAction({
     toolName: "Bash",
     toolInput: { command: "rm -rf ./dist" },
+    policy: smartPolicy,
+  });
+  assert.equal(smartDistRm.decision, "allow");
+
+  const smartRm = inspectAgentAction({
+    toolName: "Bash",
+    toolInput: { command: "rm -rf ./src" },
     policy: smartPolicy,
   });
   assert.equal(smartRm.decision, "require_approval");

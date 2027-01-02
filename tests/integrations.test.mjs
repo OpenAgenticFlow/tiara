@@ -53,7 +53,7 @@ test("Claude Code PreToolUse hook allows benign tools, fail-closes when Hub offl
 
   // 2. Destructive tool with no Hub fails closed (exit 2)
   const offline = await runHook(
-    { tool_name: "Bash", tool_input: { command: "rm -rf ./dist" } },
+    { tool_name: "Bash", tool_input: { command: "rm -rf ./src" } },
     { HOME: isoHome, OPENTIARA_HOME: path.join(isoHome, ".opentiara"), OPENTIARA_HUB_URL: "", OPENTIARA_TOKEN: "", OPENTIARA_RUNTIME_PATH: "/nonexistent/runtime.json" },
   );
   assert.equal(offline.code, 2);

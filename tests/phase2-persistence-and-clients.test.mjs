@@ -238,15 +238,15 @@ test("detectInstalledAgents detects all 8 AI agents and configureAgentMcp writes
     const vsRes = configureAgentMcp("vscode", { homeDir: tmpHome, platform: "linux", env: {} });
     assert.equal(vsRes.updated, true);
     const vsJson = JSON.parse(fs.readFileSync(vsRes.configPath, "utf8"));
-    assert.equal(vsJson.servers.opentiara.type, "stdio");
-    assert.equal(vsJson.servers.opentiara.command, "npx");
+    assert.equal(vsJson.servers.openveto.type, "stdio");
+    assert.equal(vsJson.servers.openveto.command, "npx");
 
     // Configure Claude Desktop, Windsurf, Cline, Gemini CLI, Antigravity
     for (const id of ["claude-desktop", "windsurf", "cline", "gemini-cli", "antigravity"]) {
       const r = configureAgentMcp(id, { homeDir: tmpHome, platform: "linux", env: {} });
       assert.equal(r.updated, true, `Expected ${id} to update`);
       const parsed = JSON.parse(fs.readFileSync(r.configPath, "utf8"));
-      assert.equal(parsed.mcpServers.opentiara.command, "npx");
+      assert.equal(parsed.mcpServers.openveto.command, "npx");
     }
 
     // Configure Codex CLI (TOML format, idempotent, preserves existing content + creates .bak)
@@ -258,7 +258,7 @@ test("detectInstalledAgents detects all 8 AI agents and configureAgentMcp writes
     assert.ok(c1.backupPath && fs.existsSync(c1.backupPath));
     const tomlText = fs.readFileSync(codexPath, "utf8");
     assert.ok(tomlText.includes('model = "o3"'));
-    assert.ok(tomlText.includes("[mcp_servers.opentiara]"));
+    assert.ok(tomlText.includes("[mcp_servers.openveto]"));
     assert.ok(tomlText.includes('command = "npx"'));
     const c2 = upsertTomlMcpServerConfig(codexPath);
     assert.equal(c2.alreadyConfigured, true);

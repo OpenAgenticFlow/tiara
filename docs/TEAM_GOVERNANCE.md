@@ -6,15 +6,15 @@ This document covers the repo trust scorecard and the enterprise modules shipped
 
 ---
 
-## 1. Repo Trust Scorecard (`opentiara score`)
+## 1. Repo Trust Scorecard (`openveto score`)
 
 Compute a deterministic **0–100 score** (`A+`..`F`) across five dimensions: Instruction & `SKILL.md` Hygiene (30 pts), MCP Config & Rug-Pull Lockfile (20 pts), Secret & Dotenv Exposure Hygiene (20 pts), Privileged Hook & Git Hook Integrity (15 pts), and Active Shield & OS Sandbox Readiness (15 pts).
 
 ```bash
-npx -y opentiara score .                    # human-readable breakdown
-npx -y opentiara score . --badge            # Shields.io Markdown badge
-npx -y opentiara score . --fail-under A     # CI gate (exits 1 if below A)
-npx -y opentiara score . --json             # TIARA-TRUST-SCORE-V1 JSON
+npx -y openveto score .                    # human-readable breakdown
+npx -y openveto score . --badge            # Shields.io Markdown badge
+npx -y openveto score . --fail-under A     # CI gate (exits 1 if below A)
+npx -y openveto score . --json             # TIARA-TRUST-SCORE-V1 JSON
 ```
 
 ---
@@ -25,25 +25,25 @@ Prevent developers or prompt-injected agents from weakening org-managed firewall
 
 ```bash
 # Generate an Ed25519 signing keypair (keep org-policy.key.pem offline/in CI)
-npx -y opentiara policy keygen --out-dir ./org-keys
+npx -y openveto policy keygen --out-dir ./org-keys
 
 # Sign policy.yaml (writes policy.yaml.sig, mode 0600, lockAllowlist=true)
-npx -y opentiara policy sign --path ~/.opentiara/policy.yaml --key ./org-keys/org-policy.key.pem --org acme-sec
+npx -y openveto policy sign --path ~/.openveto/policy.yaml --key ./org-keys/org-policy.key.pem --org acme-sec
 
 # Verify signature (fails on 1-byte tamper or missing signature)
-npx -y opentiara policy verify --path ~/.opentiara/policy.yaml --pubkey ./org-keys/org-policy.pub.pem
+npx -y openveto policy verify --path ~/.openveto/policy.yaml --pubkey ./org-keys/org-policy.pub.pem
 ```
 
-When `policy.yaml.sig` is present with `lockAllowlist: true` (or `OPENTIARA_ORG_POLICY_PUBKEY` is set):
+When `policy.yaml.sig` is present with `lockAllowlist: true` (or `OPENVETO_ORG_POLICY_PUBKEY` is set):
 - `POST /api/firewall/allow` returns **`403 ORG_POLICY_LOCKED`**.
 - `updatePolicyFirewall` throws **`403 ORG_POLICY_LOCKED`**.
-- Any mismatch against `OPENTIARA_ORG_POLICY_PUBKEY` fails closed with **`403 ORG_POLICY_SIGNATURE_INVALID`**.
+- Any mismatch against `OPENVETO_ORG_POLICY_PUBKEY` fails closed with **`403 ORG_POLICY_SIGNATURE_INVALID`**.
 
 ---
 
 ## 3. M-of-N Quorum Approvals (`#119`) — contrib-candidate (frozen)
 
-Require multiple distinct approvers for high-risk or critical irreversible actions in `~/.opentiara/policy.yaml`:
+Require multiple distinct approvers for high-risk or critical irreversible actions in `~/.openveto/policy.yaml`:
 
 ```yaml
 quorum:
@@ -59,19 +59,19 @@ quorum:
 
 ## 4. Keyless `UNKNOWN_OUTCOME` Retry Lock & Checkout Risk Terms — core
 
-- **Keyless `UNKNOWN_OUTCOME` retry lock**: Expired `EXECUTING` leases automatically transition to `UNKNOWN_OUTCOME` (`#sweepExpiredExecutionLeases`). Subsequent retries matching the same `(origin, action)` are rejected with **`409 UNKNOWN_OUTCOME_RECONCILIATION_REQUIRED`** — even without an explicit `idempotency_key` — until reconciled via `tiara_record_outcome`.
+- **Keyless `UNKNOWN_OUTCOME` retry lock**: Expired `EXECUTING` leases automatically transition to `UNKNOWN_OUTCOME` (`#sweepExpiredExecutionLeases`). Subsequent retries matching the same `(origin, action)` are rejected with **`409 UNKNOWN_OUTCOME_RECONCILIATION_REQUIRED`** — even without an explicit `idempotency_key` — until reconciled via `veto_record_outcome`.
 - **Checkout risk warnings**: EN/KR terms (`FINAL_SALE`, `NON_REFUNDABLE`, `AUTO_RENEWAL`, `환불 불가`, `반품 불가`, `청약철회 불가`, `자동결제`, `자동 갱신`) are extracted from ticket summaries, `boundParams`, and page state, surfaced cleanly on Desktop HITL approval cards (`Risk Terms: ...`), and elevate monetary checkouts to `critical` — while keeping `HHP-PAGE-V1` digests identical when these terms are absent.
 
 ---
 
 ## 5. Multi-Host Tailscale Sidecar Mesh & SIEM Export (`#118`) — contrib-candidate (frozen)
 
-Set `OPENTIARA_MESH_NODE_ID=<node-name>` on each developer laptop or CI runner to stamp node identity onto new audit records and `/api/status`, then export hash-chained `audit.jsonl` directly into your SIEM:
+Set `OPENVETO_MESH_NODE_ID=<node-name>` on each developer laptop or CI runner to stamp node identity onto new audit records and `/api/status`, then export hash-chained `audit.jsonl` directly into your SIEM:
 
 ```bash
 # OpenTelemetry Logs JSON (OTLP/JSON)
-npx -y opentiara audit export --format otlp --out ./audit-otlp.json
+npx -y openveto audit export --format otlp --out ./audit-otlp.json
 
 # ArcSight Common Event Format (CEF)
-npx -y opentiara audit export --format cef --out ./audit.cef
+npx -y openveto audit export --format cef --out ./audit.cef
 ```

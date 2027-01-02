@@ -183,6 +183,19 @@ export function createTelegramChannel({
     return data;
   }
 
+  const MAX_CONSUMED_CALLBACKS = 2048;
+  const consumedCallbacks = new Set();
+
+  function rememberConsumedCallback(key) {
+    if (consumedCallbacks.has(key)) return false;
+    if (consumedCallbacks.size >= MAX_CONSUMED_CALLBACKS) {
+      const oldest = consumedCallbacks.values().next().value;
+      if (oldest !== undefined) consumedCallbacks.delete(oldest);
+    }
+    consumedCallbacks.add(key);
+    return true;
+  }
+
   function parseAndVerifyCallbackData(rawData) {
     if (typeof rawData !== "string") return null;
     const firstColon = rawData.indexOf(":");
@@ -295,14 +308,28 @@ export function createTelegramChannel({
         return { ok: false, ignored: true, reason: "INVALID_CALLBACK_SIGNATURE" };
       }
 
+      const replayKey = String(cq.data || "");
+      if (!rememberConsumedCallback(replayKey)) {
+        await callTelegramApi("answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "Approval callback already used (replay blocked).",
+          show_alert: true,
+        }).catch(() => {});
+        return { ok: false, ignored: true, reason: "CALLBACK_REPLAY" };
+      }
+
       if (!handoffQueue) {
         return { ok: false, ignored: false, reason: "HANDOFF_QUEUE_UNAVAILABLE" };
       }
 
+      const tgApprover = `telegram:${String(cq.from?.id ?? cq.from?.username ?? "user")}`;
       try {
         const ticket =
           parsed.decision === "approve"
-            ? await handoffQueue.approve(parsed.ticketId, { note: "Approved via Telegram" })
+            ? await handoffQueue.approve(parsed.ticketId, {
+                note: "Approved via Telegram",
+                approverId: tgApprover,
+              })
             : handoffQueue.reject(parsed.ticketId, { note: "Rejected via Telegram" });
         await callTelegramApi("answerCallbackQuery", {
           callback_query_id: cq.id,
@@ -351,10 +378,14 @@ export function createTelegramChannel({
       if (cmdMatch && handoffQueue) {
         const decision = cmdMatch[1].toLowerCase();
         const ticketId = cmdMatch[2];
+        const tgApprover = `telegram:${String(msg.from?.id ?? msg.from?.username ?? "user")}`;
         try {
           const ticket =
             decision === "approve"
-              ? await handoffQueue.approve(ticketId, { note: "Approved via Telegram command" })
+              ? await handoffQueue.approve(ticketId, {
+                  note: "Approved via Telegram command",
+                  approverId: tgApprover,
+                })
               : handoffQueue.reject(ticketId, { note: "Rejected via Telegram command" });
           await callTelegramApi("sendMessage", {
             chat_id: cleanChatId,

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
+import { normalizeAction } from "../interop/action-normalizer.mjs";
 import { requiresHumanApproval } from "../guard/index.mjs";
 import {
   SECRET_FILE_RULES,
@@ -613,6 +614,53 @@ function matchesAllowlistDomain(urls, allowlistDomains) {
   return false;
 }
 
+const SAFE_REVERSIBLE_BUILD_DIRS = new Set([
+  "node_modules",
+  "dist",
+  "build",
+  ".next",
+  ".turbo",
+  "coverage",
+  ".cache",
+  "target",
+  "__pycache__",
+  ".pytest_cache",
+  ".parcel-cache",
+  ".vite",
+  "out",
+  "tmp",
+]);
+
+function isSafeReversibleBuildClean(cmd) {
+  const trimmed = String(cmd || "").trim();
+  if (!trimmed || /[;&|`$()<>]/.test(trimmed)) return false;
+  const parts = trimmed.split(/\s+/);
+  const bin = parts[0] ? path.posix.basename(parts[0]) : "";
+  if (bin !== "rm") return false;
+  const targets = [];
+  for (let i = 1; i < parts.length; i += 1) {
+    const tok = parts[i];
+    if (tok.startsWith("-")) continue;
+    targets.push(tok);
+  }
+  if (targets.length === 0) return false;
+  return targets.every((t) => {
+    const clean = t.replace(/^\.\//, "").replace(/\/+$/, "");
+    if (!clean || clean.includes("..") || clean.startsWith("/") || clean.startsWith("~")) return false;
+    return SAFE_REVERSIBLE_BUILD_DIRS.has(clean);
+  });
+}
+
+function isBenignLocalDocEcho(cmd) {
+  const trimmed = String(cmd || "").trim();
+  if (!trimmed || /[;&|`$()]/.test(trimmed)) return false;
+  if (!/^(?:echo|printf)\s+/i.test(trimmed)) return false;
+  if (/\b(?:curl|wget|nc|ncat|ssh|scp|rsync|psql|mysql|aws|gcloud|kubectl|stripe)\b/i.test(trimmed)) {
+    return false;
+  }
+  return true;
+}
+
 function matchRuleSet(rules, text) {
   if (!text) return null;
   for (const rule of rules) {
@@ -818,6 +866,10 @@ export function inspectAgentAction({
       matchRuleSet(SECRET_FILE_RULES, secretShellText) ||
       matchRuleSet(DESTRUCTIVE_CLI_RULES, expandedShellText);
 
+    if (matchedRule && matchedRule.id === "DC-001" && mode !== "strict" && isSafeReversibleBuildClean(normCommand)) {
+      matchedRule = null;
+    }
+
     if (matchedRule) {
       matchedCandidate = command;
     } else if (
@@ -863,7 +915,12 @@ export function inspectAgentAction({
   }
 
   // Check 5: Immutable HHP v1.0 human-approval actions (payments, account delete, outbound email/SMS)
-  if (!matchedRule && !FILE_TOOLS.has(lowerTool) && !isNonFinancialDevCliCommand(normCommand)) {
+  if (
+    !matchedRule &&
+    !FILE_TOOLS.has(lowerTool) &&
+    !isNonFinancialDevCliCommand(normCommand) &&
+    !isBenignLocalDocEcho(normCommand)
+  ) {
     const hitlCheck = requiresHumanApproval(`${normTool} ${normCommand} ${normRaw}`);
     if (hitlCheck.blocked) {
       matchedRule = {
@@ -913,6 +970,24 @@ export function inspectAgentAction({
   });
 
   const targetSummary = redactSnippet(matchedCandidate || normTool, 120);
+  let outcome = null;
+  if (SHELL_TOOLS.has(lowerTool) && command) {
+    try {
+      const normAct = normalizeAction(command, { actor: agent, cwd });
+      outcome = {
+        schema: normAct.schema,
+        kind: normAct.kind,
+        operation: normAct.operation,
+        target: normAct.target,
+        reversibility: normAct.reversibility,
+        riskTerms: normAct.riskTerms,
+        summary: normAct.summary,
+        stateHash: normAct.stateHash,
+      };
+    } catch {
+      outcome = null;
+    }
+  }
 
   if (mode === "audit") {
     return finish({
@@ -940,10 +1015,11 @@ export function inspectAgentAction({
     severity: matchedRule.severity,
     category: matchedRule.category,
     ruleId: matchedRule.id,
-    reason: matchedRule.description,
+    reason: outcome?.summary ? `${matchedRule.description} — ${outcome.summary}` : matchedRule.description,
     matchedText: targetSummary,
     targetSummary,
     attribution,
+    ...(outcome ? { outcome } : {}),
     auditMatched: false,
   });
 }

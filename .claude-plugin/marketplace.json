@@ -5,15 +5,15 @@
     "url": "https://github.com/OpenAgenticFlow"
   },
   "metadata": {
-    "description": "Official OpenAgenticFlow plugin marketplace for OpenTiara — clear approvals for AI agents (approval layer + local tripwire for Claude Code & MCP).",
-    "version": "1.0.5"
+    "description": "Official OpenAgenticFlow plugin marketplace for OpenVeto — clear approvals for AI agents (approval layer + local tripwire for Claude Code & MCP).",
+    "version": "1.1.0"
   },
   "plugins": [
     {
-      "name": "opentiara",
+      "name": "openveto",
       "source": "./",
       "description": "Clear approvals for AI agents — outcome-first approval, state-bound re-checks, signed receipts, blind auth handoff, and a fast local tripwire for Claude Code (hooks + MCP).",
-      "version": "1.0.5",
+      "version": "1.1.0",
       "category": "security"
     }
   ]

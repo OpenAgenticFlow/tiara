@@ -8,92 +8,91 @@
   <meta name="theme-color" content="#F4F4F3" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0E0F11" media="(prefers-color-scheme: dark)" />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="apple-touch-icon" href="/assets/opentiara-icon.png" />
-  <title>OpenTiara · Pocket Inbox &amp; Live Sidecar</title>
+  <link rel="apple-touch-icon" href="/assets/openveto-icon.png" />
+  <title>OpenVeto · Approval Slip &amp; Activity Ledger</title>
   <style>
     /* ============================================================
-       OpenTiara Desktop Console — calm utility theme
-       Native macOS / Linear-inspired surfaces:
-       hairline borders, neutral grays, one indigo accent, tabular
-       numerals, system light + dark via prefers-color-scheme.
+       OpenVeto — "Swiss Notary & Receipt" Design System
+       94% archival cotton paper & deep ink · 6% sapphire cobalt seal
+       Zero blurple · zero rainbow pills · zero 3D clay mascot
        ============================================================ */
     :root {
       color-scheme: light dark;
-      --bg: #F4F4F3;
+      --bg: #F6F5F0;
       --surface: #FFFFFF;
-      --surface-2: #FAFAF9;
-      --track: #ECECEB;
-      --border: #E4E4E2;
-      --border-strong: #D2D2CF;
-      --ink: #18181B;
-      --ink-2: #3F3F46;
-      --muted: #74747C;
-      --accent: #4F5BD5;
-      --accent-hover: #414DC0;
-      --accent-ink: #3D48B2;
-      --accent-soft: rgba(79, 91, 213, 0.10);
-      --amber: #B45309;
+      --surface-2: #EFECE4;
+      --track: #E7E4DA;
+      --border: #DFDCD2;
+      --border-strong: #141413;
+      --ink: #141413;
+      --ink-2: #52514C;
+      --muted: #7F7D75;
+      --accent: #1E40AF;
+      --accent-hover: #1D3A9E;
+      --accent-ink: #1E40AF;
+      --accent-soft: rgba(30, 64, 175, 0.09);
+      --amber: #92400E;
       --amber-ink: #92400E;
-      --amber-bg: #FEF9EC;
-      --amber-border: #F1D9A8;
-      --emerald: #15803D;
-      --emerald-bg: #F1FBF4;
-      --emerald-border: #C6EBD1;
-      --crimson: #B42318;
-      --crimson-ink: #912018;
-      --crimson-bg: #FEF3F2;
-      --crimson-border: #F6C9C4;
-      --code-bg: #17181B;
-      --code-fg: #E4E4E7;
-      --code-muted: #93949C;
+      --amber-bg: #FEF7EC;
+      --amber-border: #E7C896;
+      --emerald: #146C43;
+      --emerald-bg: #F2FAF5;
+      --emerald-border: #BFE3CD;
+      --crimson: #991B1B;
+      --crimson-ink: #991B1B;
+      --crimson-bg: #FEF2F2;
+      --crimson-border: #E7B2B2;
+      --code-bg: #141412;
+      --code-fg: #ECEAE2;
+      --code-muted: #98968C;
       --code-border: rgba(255, 255, 255, 0.10);
-      --code-amber: #F2CC7A;
+      --code-amber: #F2BD6D;
       --code-green: #8FD9A8;
-      --topbar-bg: rgba(255, 255, 255, 0.86);
-      --scrim: rgba(15, 16, 20, 0.44);
-      --shadow-pop: 0 16px 48px rgba(15, 16, 20, 0.20);
+      --topbar-bg: rgba(255, 255, 255, 0.94);
+      --scrim: rgba(20, 20, 19, 0.48);
+      --shadow-pop: 0 1px 0 rgba(20, 20, 19, 0.06), 0 16px 40px -16px rgba(20, 20, 19, 0.24);
       --focus-ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
-      --mono: "SF Mono", ui-monospace, Menlo, "Cascadia Code", Consolas, monospace;
+      --mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, "Cascadia Code", Consolas, monospace;
       --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, "Segoe UI", sans-serif;
-      --radius-pane: 10px;
+      --radius-pane: 8px;
       --radius-card: 8px;
       --radius-control: 6px;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #0E0F11;
-        --surface: #17181B;
-        --surface-2: #121316;
-        --track: #202226;
-        --border: #26282D;
-        --border-strong: #383B42;
-        --ink: #EDEDEF;
-        --ink-2: #C9CAD0;
-        --muted: #8A8F98;
-        --accent: #6C78F0;
-        --accent-hover: #818CF7;
-        --accent-ink: #A8B1FF;
-        --accent-soft: rgba(108, 120, 240, 0.16);
+        --bg: #0C0C0B;
+        --surface: #141412;
+        --surface-2: #1C1C19;
+        --track: #22221E;
+        --border: #2A2A25;
+        --border-strong: #F2F0E8;
+        --ink: #F2F0E8;
+        --ink-2: #A8A69C;
+        --muted: #77756D;
+        --accent: #4F7BFF;
+        --accent-hover: #698EFF;
+        --accent-ink: #7BA0FF;
+        --accent-soft: rgba(79, 123, 255, 0.14);
         --amber: #D99A3D;
-        --amber-ink: #EAB765;
+        --amber-ink: #F2BD6D;
         --amber-bg: rgba(217, 154, 61, 0.10);
-        --amber-border: rgba(217, 154, 61, 0.30);
+        --amber-border: rgba(217, 154, 61, 0.34);
         --emerald: #4DC47C;
         --emerald-bg: rgba(77, 196, 124, 0.09);
         --emerald-border: rgba(77, 196, 124, 0.26);
-        --crimson: #F07A6E;
-        --crimson-ink: #F59B91;
-        --crimson-bg: rgba(240, 122, 110, 0.10);
-        --crimson-border: rgba(240, 122, 110, 0.30);
-        --code-bg: #0A0B0D;
-        --code-fg: #E4E4E7;
-        --code-muted: #8A8F98;
+        --crimson: #DC4C4C;
+        --crimson-ink: #F49696;
+        --crimson-bg: rgba(185, 28, 28, 0.14);
+        --crimson-border: rgba(220, 76, 76, 0.40);
+        --code-bg: #090908;
+        --code-fg: #ECEAE2;
+        --code-muted: #8A887E;
         --code-border: rgba(255, 255, 255, 0.08);
-        --code-amber: #F2CC7A;
+        --code-amber: #F2BD6D;
         --code-green: #8FD9A8;
-        --topbar-bg: rgba(14, 15, 17, 0.84);
-        --scrim: rgba(0, 0, 0, 0.56);
-        --shadow-pop: 0 20px 60px rgba(0, 0, 0, 0.50);
+        --topbar-bg: rgba(20, 20, 18, 0.94);
+        --scrim: rgba(0, 0, 0, 0.62);
+        --shadow-pop: 0 1px 0 rgba(255, 255, 255, 0.04), 0 20px 48px -18px rgba(0, 0, 0, 0.72);
         --focus-ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
       }
     }
@@ -130,28 +129,34 @@
     .brand-sub { font-size: 10.5px; color: var(--muted); letter-spacing: 0; line-height: 1.3; }
 
     .nav-tabs {
-      display: inline-flex; align-items: center; gap: 1px;
-      background: var(--track); border: 1px solid var(--border);
-      padding: 2px; border-radius: 8px;
+      display: inline-flex; align-items: center; gap: 18px;
+      background: transparent; border: none;
+      padding: 0; border-radius: 0;
     }
     .nav-tab {
+      position: relative;
       border: none; background: transparent; color: var(--muted);
-      padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 500;
-      cursor: pointer; transition: background 0.12s ease, color 0.12s ease; white-space: nowrap;
+      padding: 12px 0; border-radius: 0; font-size: 12.5px; font-weight: 500;
+      cursor: pointer; transition: color 0.12s ease; white-space: nowrap;
     }
     .nav-tab:hover { color: var(--ink); }
     .nav-tab.active {
-      background: var(--surface); color: var(--ink); font-weight: 600;
-      box-shadow: 0 1px 1px rgba(16, 17, 20, 0.08);
+      background: transparent; color: var(--ink); font-weight: 600;
+      box-shadow: none;
+    }
+    .nav-tab.active::after {
+      content: ""; position: absolute; left: 0; right: 0; bottom: -10px;
+      height: 2px; background: var(--accent);
     }
 
     .top-right { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
     .pill {
       display: inline-flex; align-items: center; gap: 5px;
-      padding: 3px 7px; border-radius: 5px; font-size: 10.5px; font-weight: 600;
+      padding: 2px 7px; border-radius: 3px; font-size: 10.5px; font-weight: 600;
       font-family: var(--mono); font-variant-numeric: tabular-nums;
-      background: transparent; color: var(--muted);
-      border: 1px solid var(--border); white-space: nowrap; line-height: 1.35;
+      letter-spacing: 0.04em; text-transform: uppercase;
+      background: var(--surface-2); color: var(--ink-2);
+      border: 1px solid var(--border); white-space: nowrap; line-height: 1.4;
     }
     .pill.amber { background: var(--amber-bg); color: var(--amber-ink); border-color: var(--amber-border); }
     .pill.emerald { background: var(--emerald-bg); color: var(--emerald); border-color: var(--emerald-border); }
@@ -202,11 +207,12 @@
       display: flex; flex-direction: column; gap: 12px;
     }
 
-    /* Live Narrative Strip */
+    /* Live Narrative Strip — hidden in Swiss Notary console (zero marketing fluff) */
     .narrative-bar {
+      display: none !important;
       background: var(--surface); border: 1px solid var(--border);
       border-radius: var(--radius-pane); padding: 9px 12px;
-      display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+      align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
     }
     .narrative-copy { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
     .narrative-text { font-size: 12.5px; color: var(--ink-2); line-height: 1.4; }
@@ -370,14 +376,14 @@
       scroll-margin-top: 72px;
     }
     .ticket-card.focused-ticket { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-    .ticket-card.AWAITING_OTP { border-left: 2px solid var(--emerald); }
-    .ticket-card.PAUSED_FOR_HUMAN { border-left: 2px solid var(--amber); }
-    .ticket-card.LIVE_TAKEOVER, .ticket-card.TAKEOVER { border-left: 2px solid var(--accent); }
+    .ticket-card.AWAITING_OTP { border-color: var(--emerald-border); }
+    .ticket-card.PAUSED_FOR_HUMAN { border-color: var(--amber-border); }
+    .ticket-card.LIVE_TAKEOVER, .ticket-card.TAKEOVER { border-color: var(--accent); }
     .ticket-card.COMPLETED, .ticket-card.APPROVED, .ticket-card.HANDED_BACK, .ticket-card.REJECTED, .ticket-card.DRIFT_BLOCKED {
-      border-left: 2px solid var(--border-strong);
+      border-color: var(--border);
     }
-    .ticket-card.COMPLETED, .ticket-card.APPROVED, .ticket-card.HANDED_BACK { border-left-color: var(--emerald); }
-    .ticket-card.REJECTED, .ticket-card.DRIFT_BLOCKED, .ticket-card.KILLED { border-left-color: var(--crimson); }
+    .ticket-card.COMPLETED, .ticket-card.APPROVED, .ticket-card.HANDED_BACK { border-color: var(--emerald-border); }
+    .ticket-card.REJECTED, .ticket-card.DRIFT_BLOCKED, .ticket-card.KILLED { border-color: var(--crimson-border); }
 
     .ticket-kicker-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
     .ticket-kicker { font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: 0.04em; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -493,7 +499,7 @@
       padding: 1px 6px; border-radius: 5px; white-space: nowrap; flex-shrink: 0;
     }
 
-    .appr-details { border-top: 1px solid var(--border); background: var(--surface-2); }
+    .appr-details { border-top: 1px dashed var(--border); background: var(--surface-2); }
     .appr-details-summary {
       list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
       padding: 10px 16px; cursor: pointer; user-select: none; font-size: 12px; color: var(--muted);
@@ -597,8 +603,8 @@
       padding: 14px 16px; display: flex; align-items: center; justify-content: space-between;
       gap: 14px; flex-wrap: wrap; margin-bottom: 12px;
     }
-    .demo-banner.danger { border-left: 2px solid var(--crimson); }
-    .demo-banner.amber { border-left: 2px solid var(--amber); }
+    .demo-banner.danger { border-color: var(--crimson-border); }
+    .demo-banner.amber { border-color: var(--amber-border); }
 
     /* Audit & Connect */
     .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -713,10 +719,10 @@
   <!-- Standard Header (auto-hidden when ?embed=1 in Android PocketInboxActivity) -->
   <header class="topbar">
     <div class="brand">
-      <img src="/assets/opentiara-icon.png" alt="OpenTiara" />
+      <img src="/assets/openveto-icon.svg" alt="OpenVeto" />
       <div>
-        <div class="brand-title">OpenTiara<span class="brand-suffix"> · Desktop Console</span></div>
-        <div class="brand-sub">Clear approvals for AI agents · State-bound Approval · Local Tripwire · HHP v1.0</div>
+        <div class="brand-title">OpenVeto<span class="brand-suffix"> · Activity Ledger</span></div>
+        <div class="brand-sub">Clear approvals for AI agents · State-bound Veto · 409 Drift Check · HHP v1.0</div>
       </div>
     </div>
 
@@ -797,7 +803,7 @@
 
           <div class="agent-box">
             <div class="agent-row">
-              <span class="agent-name" id="activeAgentName">claude-code · opentiara mcp</span>
+              <span class="agent-name" id="activeAgentName">claude-code · openveto mcp</span>
               <span class="dot" id="agentDot"></span>
             </div>
             <div style="font-size:11.5px;color:var(--muted);" id="activeAgentSub">
@@ -846,10 +852,10 @@
 
           <div class="viewport-stage" id="viewportWrap">
             <div class="idle-stage" id="idleStage">
-              <div class="idle-kicker">OPENTIARA HUMAN SIDECAR · ZERO-KNOWLEDGE MCP</div>
-              <h2 class="idle-title">See how your AI agent hands off the last 10% to your phone.</h2>
+              <div class="idle-kicker">OPENVETO · SWISS NOTARY LEDGER</div>
+              <h2 class="idle-title">Reversible work runs silently. Irreversible actions require a state-bound sign-off.</h2>
               <p class="idle-sub">
-                Instead of giving LLMs your passwords, SMS codes, or checkout button, OpenTiara intercepts only the sensitive step—injecting secrets blindly into Chrome (<strong>0 bytes to LLM</strong>) and pausing irreversible actions for 1-tap phone confirmation.
+                Instead of giving LLMs your passwords, SMS codes, or checkout button, OpenVeto intercepts only the sensitive step—injecting secrets blindly into Chrome (<strong>0 bytes to LLM</strong>) and pausing irreversible actions for 1-tap phone confirmation.
               </p>
               <div class="idle-pillars">
                 <div class="pillar-card">
@@ -887,7 +893,7 @@
 
           <div id="activeRunPocketCard"></div>
           <div class="inbox-list" id="inboxList">
-            <div class="log-item">No external MCP agents waiting. Run a CUJ demo or connect Claude Code via <code>opentiara mcp</code>.</div>
+            <div class="log-item">No external MCP agents waiting. Run a CUJ demo or connect Claude Code via <code>openveto mcp</code>.</div>
           </div>
 
           <div class="pane-head" style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
@@ -902,7 +908,7 @@
             </div>
           </div>
           <div class="inbox-list" id="firewallFeedList" style="max-height:260px;overflow-y:auto;">
-            <div class="log-item">Firewall active — 0 blocked exfiltration attempts. Run <code>opentiara demo firewall</code> to test.</div>
+            <div class="log-item">Firewall active — 0 blocked exfiltration attempts. Run <code>openveto demo firewall</code> to test.</div>
           </div>
         </aside>
       </div>
@@ -913,7 +919,7 @@
       <div class="demo-banner danger">
         <div>
           <div class="pane-kicker" style="color:var(--crimson);margin-bottom:4px;">LIVE ATTACK SIMULATOR · RED-TEAM LAB</div>
-          <h2 class="section-title" style="margin-bottom:4px;">Watch OpenTiara Tripwire 5 Synthetic Attacks (rule-engine time)</h2>
+          <h2 class="section-title" style="margin-bottom:4px;">Watch OpenVeto Tripwire 5 Synthetic Attacks (rule-engine time)</h2>
           <p class="section-sub">
             100% safe synthetic payloads run through the REAL firewall engine — zero real secrets touched, live SSE alerts to Watch &amp; Phone.
           </p>
@@ -1047,7 +1053,7 @@ POST /api/otp/webhook
             <button class="btn btn-sm btn-ghost" id="refreshPrivacyBtn" type="button">Refresh</button>
           </div>
         </div>
-        <pre class="code-block" id="privacyReceipt" style="white-space:pre-wrap;">No personal-data observation events yet. Install the agent hooks (<code>opentiara setup</code>) and run a tool in your coding agent, then press Refresh.</pre>
+        <pre class="code-block" id="privacyReceipt" style="white-space:pre-wrap;">No personal-data observation events yet. Install the agent hooks (<code>openveto setup</code>) and run a tool in your coding agent, then press Refresh.</pre>
       </section>
 
       <section class="pane">
@@ -1085,7 +1091,7 @@ POST /api/otp/webhook
             <button class="btn btn-sm btn-ghost" id="copyMcpCmdBtn" type="button">Copy CLI</button>
           </div>
           <p style="margin:0;font-size:12.5px;color:var(--muted);">One-line MCP registration (shares this running Pocket Inbox automatically):</p>
-          <pre class="code-block" id="mcpCliSnippet">claude mcp add opentiara -- npx -y opentiara mcp --auto-connect</pre>
+          <pre class="code-block" id="mcpCliSnippet">claude mcp add openveto -- npx -y openveto mcp --auto-connect</pre>
           <p style="margin:4px 0 0;font-size:12.5px;color:var(--muted);">Generic <code>mcp.json</code> configuration:</p>
           <pre class="code-block">{
   "mcpServers": {
@@ -1118,8 +1124,8 @@ POST /api/otp/webhook
             Zero app install: works natively on Android Chrome and iPhone Safari (<em>Share → Add to Home Screen</em>).
           </div>
           <div class="pane-kicker" style="margin-top:4px;">Real Chrome 2FA, Passkey &amp; Turnstile Sandbox</div>
-          <pre class="code-block">npx -y opentiara harness --launch-chrome
-npx -y opentiara doctor</pre>
+          <pre class="code-block">npx -y openveto harness --launch-chrome
+npx -y openveto doctor</pre>
         </section>
       </div>
     </section>
@@ -1656,7 +1662,7 @@ npx -y opentiara doctor</pre>
       pillEl.textContent = `${items.length} blocked`;
       pillEl.className = items.length > 0 ? "pill crimson" : "pill";
       if (items.length === 0) {
-        listEl.innerHTML = `<div class="log-item">Firewall active — 0 blocked exfiltration attempts. Run <code>opentiara demo firewall</code> to test.</div>`;
+        listEl.innerHTML = `<div class="log-item">Firewall active — 0 blocked exfiltration attempts. Run <code>openveto demo firewall</code> to test.</div>`;
         return;
       }
       listEl.innerHTML = items
@@ -1885,7 +1891,7 @@ npx -y opentiara doctor</pre>
           num: "CUJ",
           short: wf.name.slice(0, 22),
           stuck: "Agent hits an auth or approval boundary.",
-          solve: "OpenTiara hands off only the last 10% to your phone.",
+          solve: "OpenVeto hands off only the last 10% to your phone.",
           mcpTool: "tiara_request_approval",
         };
 
@@ -1910,7 +1916,7 @@ npx -y opentiara doctor</pre>
               ${escapeHtml(meta.stuck)}
             </div>
             <div class="cuj-box emerald">
-              <div class="cuj-box-label" style="color:var(--emerald);">OpenTiara Last 10%</div>
+              <div class="cuj-box-label" style="color:var(--emerald);">OpenVeto Last 10%</div>
               ${escapeHtml(meta.solve)}
             </div>
           </div>
@@ -2257,7 +2263,7 @@ npx -y opentiara doctor</pre>
         state.lastInboxSignature = "";
         inboxListEl.innerHTML = activeRun
           ? ""
-          : `<div class="log-item">No external MCP agents waiting. Start any CUJ on the left or connect Claude Code via <code>opentiara mcp</code> — live handoff cards appear here.</div>`;
+          : `<div class="log-item">No external MCP agents waiting. Start any CUJ on the left or connect Claude Code via <code>openveto mcp</code> — live handoff cards appear here.</div>`;
         return;
       }
 
@@ -2384,8 +2390,8 @@ npx -y opentiara doctor</pre>
           bodyHtml += `
             <div class="appr-head">
               <div class="appr-brand">
-                <img class="appr-brand-logo" src="/assets/opentiara-icon.png" alt="OpenTiara" width="24" height="24" />
-                <span class="appr-brand-text">OpenTiara <span class="appr-brand-sep">·</span> <span class="appr-brand-sub">Approval</span></span>
+                <img class="appr-brand-logo" src="/assets/openveto-icon.svg" alt="OpenVeto" width="24" height="24" />
+                <span class="appr-brand-text">OpenVeto <span class="appr-brand-sep">·</span> <span class="appr-brand-sub">Approval</span></span>
               </div>
               ${renderAgentPillHtml(ticket.agent)}
             </div>
@@ -2785,7 +2791,7 @@ npx -y opentiara doctor</pre>
       // Left Column: Steps & MCP Wire Proof
       $("agentStatePill").textContent = run.status;
       $("agentStatePill").className = $("runStatusBadge").className;
-      $("activeAgentName").textContent = "claude-code · opentiara mcp";
+      $("activeAgentName").textContent = "claude-code · openveto mcp";
       $("activeAgentSub").textContent = run.workflowName;
 
       const leftSteps = $("leftStepsList");
@@ -3289,7 +3295,7 @@ npx -y opentiara doctor</pre>
         const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent);
         showNote(
           isIos
-            ? "iPhone tip: tap Share → Add to Home Screen, reopen OpenTiara from your Home Screen, then tap Enable Lock-Screen Push."
+            ? "iPhone tip: tap Share → Add to Home Screen, reopen OpenVeto from your Home Screen, then tap Enable Lock-Screen Push."
             : "Web Push requires HTTPS (Cloudflare Tunnel / Tailscale Serve) or localhost in a Push-capable browser.",
         );
         return;

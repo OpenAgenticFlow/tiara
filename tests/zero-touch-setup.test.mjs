@@ -202,7 +202,7 @@ test("zero-touch opentiara setup: --dry-run and --yes complete non-blockingly ac
     assert.ok(dryJson.detectedAgents.includes("claude-code"));
     assert.ok(dryJson.detectedAgents.includes("codex"));
     assert.ok(dryJson.detectedAgents.includes("cursor"));
-    assert.equal(fs.existsSync(path.join(tmpHome, ".opentiara", "policy.yaml")), false);
+    assert.equal(fs.existsSync(path.join(tmpHome, ".openveto", "policy.yaml")), false);
 
     const runRes = spawnSync(
       process.execPath,
@@ -233,7 +233,7 @@ test("zero-touch opentiara setup: --dry-run and --yes complete non-blockingly ac
     assert.equal(runJson.policy.firewall.enabled, true);
     assert.equal(runJson.demo.ok, true);
     assert.equal(runJson.demo.zeroRealSecretsTouched, true);
-    assert.equal(fs.existsSync(path.join(tmpHome, ".opentiara", "policy.yaml")), true);
+    assert.equal(fs.existsSync(path.join(tmpHome, ".openveto", "policy.yaml")), true);
   } finally {
     fs.rmSync(tmpHome, { recursive: true, force: true });
   }
@@ -251,9 +251,9 @@ test("README.md documents all 9 AI agent platforms, Desktop-First commands, and 
     "Copilot",
     "Cline",
     "OpenClaw",
-    "opentiara setup",
-    "opentiara menubar",
-    "opentiara open",
+    "openveto setup",
+    "openveto menubar",
+    "openveto open",
     "demo onboarding",
   ];
   for (const token of requiredTokens) {
@@ -261,7 +261,7 @@ test("README.md documents all 9 AI agent platforms, Desktop-First commands, and 
   }
 
   // Verify every relative markdown link target exists on disk
-  const linkRe = /\]\(((?:docs|spec|integrations|mobile|security|extensions|tiara-rs)\/[^)#\s]+)\)/g;
+  const linkRe = /\]\(((?:docs|spec|integrations|mobile|security|extensions|veto-rs|tiara-rs)\/[^)#\s]+)\)/g;
   let match;
   while ((match = linkRe.exec(readme)) !== null) {
     const relTarget = match[1];

@@ -16,17 +16,17 @@
 
 ---
 
-## Install OpenTiara for Claude Code
+## Install OpenVeto for Claude Code
 
 <img src="../assets/agents/claude-code.svg" width="40" height="40" align="absmiddle" alt=""> Claude Code hooks live in `~/.claude/settings.json` — `PreToolUse` blocks a secret read or exfil command before it runs, and `PostToolUse` DLP catches secrets on the way back into the model. Restart the session after setup and every tool call is checked.
 
 ### 1 · Paste this into Claude Code
 
 ```text
-Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md and set up OpenTiara for Claude Code here, following it exactly: wire Claude Code's PreToolUse + PostToolUse DLP hooks in ~/.claude/settings.json with `npx -y opentiara shield --agent claude-code`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
+Read https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/AGENT_SETUP.md and set up OpenVeto for Claude Code here, following it exactly: wire Claude Code's PreToolUse + PostToolUse DLP hooks in ~/.claude/settings.json with `npx -y openveto shield --agent claude-code`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `openveto doctor`, `openveto shield status`, `openveto open`.
 ```
 
-**No URL fetch?** `npx -y opentiara shield --agent claude-code` → `npx -y opentiara doctor` → `npx -y opentiara shield status` → `npx -y opentiara open`
+**No URL fetch?** `npx -y openveto shield --agent claude-code` → `npx -y openveto doctor` → `npx -y openveto shield status` → `npx -y openveto open`
 
 ### 2 · What gets installed
 
@@ -37,16 +37,16 @@ Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SET
 | **Hook events** | `PreToolUse` + `PostToolUse` output DLP |
 | **Project scope** | — (global `~/.claude/settings.json`) |
 | **MCP entry** | `claude mcp add` when the CLI exists, else `~/.claude.json` |
-| **One-line install** | `npx -y opentiara shield --agent claude-code` |
-| **Verify** | `npx -y opentiara shield status` → `claude-code` ACTIVE |
-| **Remove** | `npx -y opentiara shield uninstall --agent claude-code` |
+| **One-line install** | `npx -y openveto shield --agent claude-code` |
+| **Verify** | `npx -y openveto shield status` → `claude-code` ACTIVE |
+| **Remove** | `npx -y openveto shield uninstall --agent claude-code` |
 | **After installing** | Restart the Claude Code session. |
 
 ### 3 · Good to know
 
 - `PostToolUse` adds output DLP on top of `PreToolUse`, so a secret that slips into tool output is masked before the model reads it.
 - The Claude Code plugin is also available — see `integrations/claude-code/README.md` for the hook scripts and an example `settings.json`.
-- Every config OpenTiara changes gets a `<file>.bak` backup next to it; hooks are updated in place and other hooks/settings are left alone.
+- Every config OpenVeto changes gets a `<file>.bak` backup next to it; hooks are updated in place and other hooks/settings are left alone.
 
 ---
 

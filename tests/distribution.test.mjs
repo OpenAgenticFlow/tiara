@@ -96,7 +96,7 @@ test("OpenTiaraClient SDK connects via explicit creds and runtime.json auto-disc
 test("package.json, server.json, and Claude Code plugin manifests are valid, zero-dep, and version-aligned", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
   assert.deepEqual(pkg.dependencies, {});
-  assert.equal(pkg.mcpName, "io.github.OpenAgenticFlow/tiara");
+  assert.equal(pkg.mcpName, "io.github.OpenAgenticFlow/openveto");
   assert.equal(pkg.exports["."], "./src/client/index.mjs");
   assert.equal(pkg.exports["./client"], "./src/client/index.mjs");
   assert.equal(pkg.exports["./guard"], "./src/guard/index.mjs");
@@ -106,16 +106,16 @@ test("package.json, server.json, and Claude Code plugin manifests are valid, zer
   assert.equal(srv.name, pkg.mcpName);
   assert.equal(srv.version, pkg.version);
   assert.equal(srv.packages[0].registryType, "npm");
-  assert.equal(srv.packages[0].identifier, "opentiara");
+  assert.equal(srv.packages[0].identifier, "openveto");
   assert.equal(srv.packages[0].transport.type, "stdio");
 
   const plugin = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, ".claude-plugin/plugin.json"), "utf8"));
   const marketplace = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, ".claude-plugin/marketplace.json"), "utf8"));
   const hooks = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, ".claude-plugin/hooks/hooks.json"), "utf8"));
-  assert.equal(plugin.name, "opentiara");
+  assert.equal(plugin.name, "openveto");
   assert.equal(plugin.version, pkg.version);
   assert.equal(marketplace.name, "openagenticflow");
-  assert.equal(marketplace.plugins[0].name, "opentiara");
+  assert.equal(marketplace.plugins[0].name, "openveto");
   assert.ok(hooks.hooks.PreToolUse[0].hooks[0].command.includes("pre-tool-use-hook.mjs"));
   assert.ok(fs.existsSync(path.join(REPO_ROOT, ".claude-plugin/skills/opentiara-pair/SKILL.md")));
 });
@@ -124,25 +124,25 @@ test("README 1-click Cursor and VS Code MCP install deeplinks decode cleanly and
   const readme = fs.readFileSync(path.join(REPO_ROOT, "README.md"), "utf8");
   assert.ok(Buffer.byteLength(readme, "utf8") < 20_000, "README.md should stay concise (<20KB)");
 
-  const cursorMatch = readme.match(/cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?name=opentiara&config=([A-Za-z0-9+/=_-]+)/);
+  const cursorMatch = readme.match(/cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?name=openveto&config=([A-Za-z0-9+/=_-]+)/);
   assert.ok(cursorMatch, "README should contain Cursor 1-click MCP deeplink");
   const cursorCfg = JSON.parse(Buffer.from(cursorMatch[1], "base64").toString("utf8"));
   assert.equal(cursorCfg.command, "npx");
-  assert.deepEqual(cursorCfg.args, ["-y", "opentiara", "mcp", "--auto-connect"]);
+  assert.deepEqual(cursorCfg.args, ["-y", "openveto", "mcp", "--auto-connect"]);
 
-  const vscodeMatch = readme.match(/https:\/\/insiders\.vscode\.dev\/redirect\/mcp\/install\?name=opentiara&config=([^)\s]+)/);
+  const vscodeMatch = readme.match(/https:\/\/insiders\.vscode\.dev\/redirect\/mcp\/install\?name=openveto&config=([^)\s]+)/);
   assert.ok(vscodeMatch, "README should contain VS Code 1-click MCP install badge");
   const vscodeCfg = JSON.parse(decodeURIComponent(vscodeMatch[1]));
   assert.equal(vscodeCfg.type, "stdio");
   assert.equal(vscodeCfg.command, "npx");
-  assert.deepEqual(vscodeCfg.args, ["-y", "opentiara", "mcp", "--auto-connect"]);
+  assert.deepEqual(vscodeCfg.args, ["-y", "openveto", "mcp", "--auto-connect"]);
 
   const fakeSha = "a".repeat(64);
   const opentiaraRb = renderOpentiaraFormula({ version: "0.4.1", tarballSha256: fakeSha });
   assert.ok(opentiaraRb.includes('version "0.4.1"'));
   assert.ok(opentiaraRb.includes(`sha256 "${fakeSha}"`));
   const tiaraRsRb = renderTiaraRsFormula({ version: "0.4.1", tarballSha256: fakeSha });
-  assert.ok(tiaraRsRb.includes("class TiaraRs < Formula"));
+  assert.ok(tiaraRsRb.includes("class VetoRs < Formula"));
   assert.ok(tiaraRsRb.includes(`sha256 "${fakeSha}"`));
 
   // CLI --sha256 alias must populate sha256 line
@@ -166,9 +166,10 @@ test("npm pack tarball includes runtime icon and README install pages while excl
   const parsed = JSON.parse(res.stdout);
   const entry = Array.isArray(parsed)
     ? parsed[0]
-    : (parsed?.opentiara ?? Object.values(parsed || {})[0]);
+    : (parsed?.openveto ?? parsed?.opentiara ?? Object.values(parsed || {})[0]);
   const files = new Set((entry?.files || []).map((f) => f.path));
-  assert.ok(files.has("docs/assets/opentiara-icon.png"), "tarball must include opentiara-icon.png for macOS dialogs & /icon.png");
+  assert.ok(files.has("docs/assets/openveto-icon.svg"), "tarball must include openveto-icon.svg");
+  assert.ok(files.has("docs/assets/openveto-icon.png"), "tarball must include openveto-icon.png");
   assert.ok(files.has("docs/install.html"), "tarball must include docs/install.html linked by README");
   assert.ok(files.has("docs/install/antigravity.md"), "tarball must include docs/install/*.md pages linked by README");
   for (const p of files) {

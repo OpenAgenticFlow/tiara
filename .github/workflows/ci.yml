@@ -68,7 +68,7 @@ jobs:
         run: npm run conformance -- --node-only
 
   verify-rust:
-    name: Verify Rust Daemon (tiara-rs static build & tests)
+    name: Verify Rust Daemon (veto-rs static build & tests)
     runs-on: ubuntu-latest
 
     steps:
@@ -81,35 +81,35 @@ jobs:
           targets: x86_64-unknown-linux-musl
           components: clippy
 
-      - name: Enforce tiara-guard < 100 LOC invariant
+      - name: Enforce veto-guard < 100 LOC invariant
         run: |
-          lines=$(wc -l < tiara-rs/crates/tiara-guard/src/lib.rs)
-          echo "tiara-guard/src/lib.rs line count: $lines"
+          lines=$(wc -l < veto-rs/crates/veto-guard/src/lib.rs)
+          echo "veto-guard/src/lib.rs line count: $lines"
           test "$lines" -lt 100
 
       - name: Enforce zero Clippy warnings across all 5 crates
-        run: cargo clippy --workspace --all-targets --manifest-path tiara-rs/Cargo.toml -- -D warnings
+        run: cargo clippy --workspace --all-targets --manifest-path veto-rs/Cargo.toml -- -D warnings
 
       - name: Verify crates.io package manifests for all 5 crates
         run: |
-          for pkg in tiara-guard tiara-firewall tiara-mcp-proxy tiara-sandbox tiara-rs; do
-            cargo package --list --manifest-path tiara-rs/Cargo.toml -p "$pkg" >/dev/null
+          for pkg in veto-guard veto-firewall veto-mcp-proxy veto-sandbox veto-rs; do
+            cargo package --list --manifest-path veto-rs/Cargo.toml -p "$pkg" >/dev/null
             echo "Verified package manifest: $pkg"
           done
 
       - name: Run Rust workspace tests
-        run: cargo test --workspace --manifest-path tiara-rs/Cargo.toml
+        run: cargo test --workspace --manifest-path veto-rs/Cargo.toml
 
       - name: Build static Linux musl release binary
-        run: cargo build --release --target x86_64-unknown-linux-musl --manifest-path tiara-rs/Cargo.toml
+        run: cargo build --release --target x86_64-unknown-linux-musl --manifest-path veto-rs/Cargo.toml
 
       - name: Verify single static binary linkage
         run: |
-          file tiara-rs/target/x86_64-unknown-linux-musl/release/tiara-rs
-          file tiara-rs/target/x86_64-unknown-linux-musl/release/tiara-rs | grep -qiE "statically linked|static-pie linked"
+          file veto-rs/target/x86_64-unknown-linux-musl/release/veto-rs
+          file veto-rs/target/x86_64-unknown-linux-musl/release/veto-rs | grep -qiE "statically linked|static-pie linked"
 
-      - name: Run HHP v1.0 cross-runtime conformance suite (Rust tiara-rs)
-        run: node scripts/hhp-conformance.mjs --rust-bin tiara-rs/target/x86_64-unknown-linux-musl/release/tiara-rs --rust-only
+      - name: Run HHP v1.0 cross-runtime conformance suite (Rust veto-rs)
+        run: node scripts/hhp-conformance.mjs --rust-bin veto-rs/target/x86_64-unknown-linux-musl/release/veto-rs --rust-only
 
-      - name: Run Pure-Rust Adversarial Security Gauntlet (tiara-rs gauntlet)
-        run: ./tiara-rs/target/x86_64-unknown-linux-musl/release/tiara-rs gauntlet --fuzz-iterations 500
+      - name: Run Pure-Rust Adversarial Security Gauntlet (veto-rs gauntlet)
+        run: ./veto-rs/target/x86_64-unknown-linux-musl/release/veto-rs gauntlet --fuzz-iterations 500

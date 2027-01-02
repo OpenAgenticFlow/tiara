@@ -16,6 +16,7 @@ const DEFAULT_COMMAND_TIMEOUT_MS = 8_000;
  */
 export class ExtensionBridgeNode {
   #bridgeRes = null;
+  #bridgeSessionId = null;
   #extensionId = null;
   #connectedAt = null;
   #pending = new Map();
@@ -39,15 +40,18 @@ export class ExtensionBridgeNode {
       this.detachBridge(this.#bridgeRes);
     }
     this.#bridgeRes = res;
+    this.#bridgeSessionId = crypto.randomBytes(16).toString("base64url");
     this.#extensionId = extensionId ? String(extensionId).slice(0, 64) : null;
     this.#connectedAt = new Date().toISOString();
     res.on?.("close", () => this.detachBridge(res));
+    return this.#bridgeSessionId;
   }
 
   detachBridge(res = null) {
     if (res && this.#bridgeRes !== res) return;
     const prev = this.#bridgeRes;
     this.#bridgeRes = null;
+    this.#bridgeSessionId = null;
     this.#extensionId = null;
     this.#connectedAt = null;
     if (prev && !prev.writableEnded && !prev.destroyed) {
@@ -84,12 +88,13 @@ export class ExtensionBridgeNode {
     const claimId = crypto.randomBytes(18).toString("base64url");
     this.#secretClaims.set(claimId, {
       secret: String(secret ?? ""),
+      bridgeSessionId: this.#bridgeSessionId,
       expiresAt: Date.now() + Math.max(1000, Number(ttlMs) || DEFAULT_CLAIM_TTL_MS),
     });
     return claimId;
   }
 
-  claimSecret(claimId) {
+  claimSecret(claimId, { bridgeSessionId = null } = {}) {
     this.#pruneExpiredClaims();
     const key = String(claimId || "").trim();
     const entry = this.#secretClaims.get(key);
@@ -98,6 +103,16 @@ export class ExtensionBridgeNode {
       throw new SecurityInvariantError("Secret claim not found or already consumed.", {
         code: "CLAIM_NOT_FOUND",
         statusCode: 404,
+      });
+    }
+    if (
+      entry.bridgeSessionId &&
+      bridgeSessionId &&
+      entry.bridgeSessionId !== bridgeSessionId
+    ) {
+      throw new SecurityInvariantError("Secret claim does not belong to this bridge session.", {
+        code: "CLAIM_SESSION_MISMATCH",
+        statusCode: 403,
       });
     }
     const secret = entry.secret;

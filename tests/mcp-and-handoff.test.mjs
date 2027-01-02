@@ -152,15 +152,15 @@ test("MCP stdio JSON-RPC 2.0 E2E enforces zero-leak blind OTP, takeover handback
     input,
     output,
     executeTool: async (name, args) => {
-      if (name === "tiara_status") {
+      if (name === "veto_status") {
         const res = await fetch(`${baseUrl}/api/status`, { headers: authHeaders });
         return res.json();
       }
       const kindMap = {
-        tiara_request_blind_otp: "blind_otp",
-        tiara_request_blind_fill: "blind_fill",
-        tiara_request_approval: "approval",
-        tiara_request_takeover: "takeover",
+        veto_request_blind_otp: "blind_otp",
+        veto_request_blind_fill: "blind_fill",
+        veto_request_approval: "approval",
+        veto_request_takeover: "takeover",
       };
       const res = await fetch(`${baseUrl}/api/handoffs`, {
         method: "POST",
@@ -204,7 +204,7 @@ test("MCP stdio JSON-RPC 2.0 E2E enforces zero-leak blind OTP, takeover handback
       method: "initialize",
       params: { protocolVersion: "2025-06-18" },
     });
-    assert.equal(initRes.result.serverInfo.name, "opentiara");
+    assert.equal(initRes.result.serverInfo.name, "openveto");
 
     await rpc.send({ jsonrpc: "2.0", method: "notifications/initialized" });
 
@@ -212,14 +212,14 @@ test("MCP stdio JSON-RPC 2.0 E2E enforces zero-leak blind OTP, takeover handback
     assert.equal(listRes.result.tools.length, MCP_TOOLS.length);
     const toolNames = listRes.result.tools.map((t) => t.name);
     assert.deepEqual(toolNames, [
-      "tiara_request_blind_otp",
-      "tiara_request_blind_fill",
-      "tiara_request_blind_totp",
-      "tiara_request_approval",
-      "tiara_verify_execution",
-      "tiara_record_outcome",
-      "tiara_request_takeover",
-      "tiara_status",
+      "veto_request_blind_otp",
+      "veto_request_blind_fill",
+      "veto_request_blind_totp",
+      "veto_request_approval",
+      "veto_verify_execution",
+      "veto_record_outcome",
+      "veto_request_takeover",
+      "veto_status",
     ]);
 
     // Every tool declares explicit boolean MCP annotations (required by OpenAI directory / trust scanners)
@@ -231,10 +231,10 @@ test("MCP stdio JSON-RPC 2.0 E2E enforces zero-leak blind OTP, takeover handback
       }
     }
     const toolByName = Object.fromEntries(listRes.result.tools.map((t) => [t.name, t]));
-    assert.equal(toolByName.tiara_status.annotations.readOnlyHint, true);
-    assert.equal(toolByName.tiara_request_blind_otp.annotations.readOnlyHint, false);
-    assert.equal(toolByName.tiara_request_takeover.annotations.destructiveHint, true);
-    assert.equal(toolByName.tiara_verify_execution.annotations.openWorldHint, false);
+    assert.equal(toolByName.veto_status.annotations.readOnlyHint, true);
+    assert.equal(toolByName.veto_request_blind_otp.annotations.readOnlyHint, false);
+    assert.equal(toolByName.veto_request_takeover.annotations.destructiveHint, true);
+    assert.equal(toolByName.veto_verify_execution.annotations.openWorldHint, false);
 
     // 2. MCP tiara_request_blind_otp + Zero-Leak Canary ("918273")
     const otpCallPromise = rpc.send({

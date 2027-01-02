@@ -12,7 +12,7 @@ const CLI_PATH = path.join(REPO_ROOT, "src", "cli.mjs");
 const README_PATH = path.join(REPO_ROOT, "README.md");
 const PLAYBOOK_PATH = path.join(REPO_ROOT, "docs", "AGENT_SETUP.md");
 const LLMS_PATH = path.join(REPO_ROOT, "llms.txt");
-const PLAYBOOK_URL = "https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md";
+const PLAYBOOK_URL = "https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/AGENT_SETUP.md";
 
 // Subcommands accepted by `main()` in src/cli.mjs (plus `proxy` handled before parseArgs).
 const CLI_SUBCOMMANDS = new Set([
@@ -77,23 +77,23 @@ test("docs/AGENT_SETUP.md playbook exists, covers all 9 ecosystems, and only cit
     "win32",
     "linux",
     // verified commands and flags
-    "opentiara setup --dry-run",
-    "opentiara setup --yes --demo",
-    "opentiara scan",
-    "opentiara doctor",
-    "opentiara shield status",
-    "opentiara demo onboarding",
-    "opentiara open",
-    "opentiara menubar start",
-    "opentiara menubar status",
-    "opentiara menubar uninstall",
-    "opentiara service status",
-    "opentiara service uninstall",
-    "opentiara shield uninstall --all --unwrap-mcp",
-    "opentiara shield --agent",
-    "opentiara connect --list",
-    "opentiara allow path",
-    "opentiara start --persistent-pair --no-qr",
+    "openveto setup --dry-run",
+    "openveto setup --yes --demo",
+    "openveto scan",
+    "openveto doctor",
+    "openveto shield status",
+    "openveto demo onboarding",
+    "openveto open",
+    "openveto menubar start",
+    "openveto menubar status",
+    "openveto menubar uninstall",
+    "openveto service status",
+    "openveto service uninstall",
+    "openveto shield uninstall --all --unwrap-mcp",
+    "openveto shield --agent",
+    "openveto connect --list",
+    "openveto allow path",
+    "openveto start --persistent-pair --no-qr",
     "--mode strict",
     "--mode audit",
     "PAUSED_FOR_HUMAN",
@@ -102,15 +102,15 @@ test("docs/AGENT_SETUP.md playbook exists, covers all 9 ecosystems, and only cit
     assert.ok(doc.includes(token), `AGENT_SETUP.md is missing expected content: "${token}"`);
   }
 
-  // Every `opentiara <subcommand>` mention must be a real subcommand.
+  // Every `openveto <subcommand>` mention must be a real subcommand.
   const mentioned = new Set();
-  for (const match of doc.matchAll(/\bopentiara ([a-z][a-z-]*)/g)) {
+  for (const match of doc.matchAll(/\bopenveto ([a-z][a-z-]*)/g)) {
     mentioned.add(match[1]);
   }
   for (const sub of mentioned) {
     assert.ok(
       CLI_SUBCOMMANDS.has(sub),
-      `AGENT_SETUP.md mentions "opentiara ${sub}" which is not a CLI subcommand`,
+      `AGENT_SETUP.md mentions "openveto ${sub}" which is not a CLI subcommand`,
     );
   }
   assert.ok(mentioned.has("setup") && mentioned.has("shield") && mentioned.has("doctor"));
@@ -148,9 +148,9 @@ test("README onboarding keeps a short copy-paste prompt to the playbook plus an 
   for (const token of [
     "setup --dry-run",
     "setup --yes --demo",
-    "opentiara doctor",
-    "opentiara shield status",
-    "opentiara open",
+    "openveto doctor",
+    "openveto shield status",
+    "openveto open",
   ]) {
     assert.ok(readme.includes(token), `README fallback is missing: "${token}"`);
   }
@@ -175,10 +175,10 @@ test("README onboarding keeps a short copy-paste prompt to the playbook plus an 
 
 test("llms.txt indexes the agent playbook for URL-fetching agents", () => {
   const llms = fs.readFileSync(LLMS_PATH, "utf8");
-  assert.ok(llms.startsWith("# OpenTiara"), "llms.txt should follow the llms.txt H1 header");
+  assert.ok(llms.startsWith("# OpenVeto"), "llms.txt should follow the llms.txt H1 header");
   assert.ok(llms.includes(PLAYBOOK_URL), "llms.txt must point to the raw AGENT_SETUP.md playbook");
   assert.ok(llms.includes("docs/FAQ.md") || llms.includes("docs%2FFAQ.md") || llms.includes("/docs/FAQ.md"));
-  for (const url of llms.matchAll(/https:\/\/raw\.githubusercontent\.com\/OpenAgenticFlow\/tiara\/main\/([^\s)]+)/g)) {
+  for (const url of llms.matchAll(/https:\/\/raw\.githubusercontent\.com\/OpenAgenticFlow\/openveto\/main\/([^\s)]+)/g)) {
     const rel = url[1];
     assert.ok(
       fs.existsSync(path.join(REPO_ROOT, rel)),
@@ -243,7 +243,7 @@ test("README agent tabs open 9 dedicated install pages with a shared tab bar, al
     "gemini-cli": "~/.gemini/settings.json",
     cursor: "~/.cursor/hooks.json",
     windsurf: "~/.codeium/windsurf/hooks.json",
-    "github-copilot": ".copilot/hooks/opentiara-firewall.json",
+    "github-copilot": ".copilot/hooks/openveto-firewall.json",
     cline: "Documents/Cline/Hooks/PreToolUse",
     openclaw: "~/.openclaw/plugins.json",
   };
@@ -267,10 +267,10 @@ test("README agent tabs open 9 dedicated install pages with a shared tab bar, al
     assert.ok(page.includes("<b>▸ "), `${slug}.md must highlight its own tab`);
     assert.ok(page.includes("← Back to README"), `${slug}.md must link back to README`);
     // tailored prompt points at the playbook and latest per-agent hook path + shield command
-    assert.ok(page.includes(`Read ${PLAYBOOK_URL} and set up OpenTiara for `), `${slug}.md prompt must fetch the playbook`);
+    assert.ok(page.includes(`Read ${PLAYBOOK_URL} and set up OpenVeto for `), `${slug}.md prompt must fetch the playbook`);
     assert.ok(page.includes("```text\n"), `${slug}.md must have a copyable prompt block`);
     assert.ok(page.includes(hookMarkers[slug]), `${slug}.md is missing its hook path ${hookMarkers[slug]}`);
-    assert.ok(page.includes(`npx -y opentiara shield --agent ${slug === "github-copilot" ? "copilot" : slug}`), `${slug}.md must include its shield command`);
+    assert.ok(page.includes(`npx -y openveto shield --agent ${slug === "github-copilot" ? "copilot" : slug}`), `${slug}.md must include its shield command`);
     // every relative link / icon target resolves from docs/install/
     for (const m of page.matchAll(/(?:href|src)="([^"]+)"/g)) {
       const target = m[1];

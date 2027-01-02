@@ -39,7 +39,7 @@ test("v3 approval card markup: calm header, hero, terms chips, trust row, detail
   assert.ok(html.includes("approval-card-v3\""));
   assert.ok(html.includes("appr-head"));
   assert.ok(html.includes("appr-brand-logo"));
-  assert.ok(html.includes("src=\"/assets/opentiara-icon.png\""));
+  assert.ok(html.includes('src="/assets/openveto-icon.svg"'));
   assert.ok(html.includes("/assets/agents/"));
   assert.ok(html.includes("appr-agent"));
   assert.ok(html.includes("appr-hero"));

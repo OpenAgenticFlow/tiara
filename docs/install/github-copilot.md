@@ -16,37 +16,37 @@
 
 ---
 
-## Install OpenTiara for GitHub Copilot / VS Code
+## Install OpenVeto for GitHub Copilot / VS Code
 
-<img src="../assets/agents/github-copilot.svg" width="40" height="40" align="absmiddle" alt=""> OpenTiara writes `preToolUse` and `postToolUse` hooks to `~/.copilot/hooks/opentiara-firewall.json` and registers its MCP server in VS Code's `mcp.json` — the agent id is `vscode` (alias `copilot`).
+<img src="../assets/agents/github-copilot.svg" width="40" height="40" align="absmiddle" alt=""> OpenVeto writes `preToolUse` and `postToolUse` hooks to `~/.copilot/hooks/openveto-firewall.json` and registers its MCP server in VS Code's `mcp.json` — the agent id is `vscode` (alias `copilot`).
 
 ### 1 · Paste this into Copilot
 
 ```text
-Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md and set up OpenTiara for GitHub Copilot / VS Code here, following it exactly: wire the Copilot preToolUse + postToolUse hooks in ~/.copilot/hooks/opentiara-firewall.json with `npx -y opentiara shield --agent copilot`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
+Read https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/AGENT_SETUP.md and set up OpenVeto for GitHub Copilot / VS Code here, following it exactly: wire the Copilot preToolUse + postToolUse hooks in ~/.copilot/hooks/openveto-firewall.json with `npx -y openveto shield --agent copilot`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `openveto doctor`, `openveto shield status`, `openveto open`.
 ```
 
-**No URL fetch?** `npx -y opentiara shield --agent copilot` → `npx -y opentiara doctor` → `npx -y opentiara shield status` → `npx -y opentiara open`
+**No URL fetch?** `npx -y openveto shield --agent copilot` → `npx -y openveto doctor` → `npx -y openveto shield status` → `npx -y openveto open`
 
 ### 2 · What gets installed
 
 | Setting | Copilot |
 | :--- | :--- |
 | **Agent id** | `copilot` |
-| **Hook file** | `~/.copilot/hooks/opentiara-firewall.json` |
+| **Hook file** | `~/.copilot/hooks/openveto-firewall.json` |
 | **Hook events** | `preToolUse` + `postToolUse` |
-| **Project scope** | `.github/hooks/opentiara-firewall.json` (`--workspace <dir>`) |
+| **Project scope** | `.github/hooks/openveto-firewall.json` (`--workspace <dir>`) |
 | **MCP entry** | `<appData>/Code/User/mcp.json` (root key `servers`, `type: stdio`) |
-| **One-line install** | `npx -y opentiara shield --agent copilot` |
-| **Verify** | `npx -y opentiara shield status` → `copilot` ACTIVE |
-| **Remove** | `npx -y opentiara shield uninstall --agent copilot` |
+| **One-line install** | `npx -y openveto shield --agent copilot` |
+| **Verify** | `npx -y openveto shield status` → `copilot` ACTIVE |
+| **Remove** | `npx -y openveto shield uninstall --agent copilot` |
 | **After installing** | Reload the VS Code window so its hooks reload. |
 
 ### 3 · Good to know
 
 - `<appData>` is `~/Library/Application Support` (macOS), `%APPDATA%` (Windows), or `$XDG_CONFIG_HOME` / `~/.config` (Linux).
 - The agent id is `vscode`; `copilot` is accepted as an alias.
-- Every config OpenTiara changes gets a `<file>.bak` backup next to it; hooks are updated in place and other hooks/settings are left alone.
+- Every config OpenVeto changes gets a `<file>.bak` backup next to it; hooks are updated in place and other hooks/settings are left alone.
 
 ---
 

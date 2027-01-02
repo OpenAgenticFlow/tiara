@@ -23,10 +23,10 @@ export {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
-const DEFAULT_ICON_PNG = path.join(REPO_ROOT, "docs", "assets", "opentiara-icon.png");
+const DEFAULT_ICON_PNG = path.join(REPO_ROOT, "docs", "assets", "openveto-icon.png");
 
 /**
- * Lazily builds & caches `~/.opentiara/opentiara.icns` from `docs/assets/opentiara-icon.png`
+ * Lazily builds & caches `~/.opentiara/opentiara.icns` from `docs/assets/openveto-icon.png`
  * using macOS built-in `sips` + `iconutil` (zero external dependencies).
  * Returns the `.icns` path on success, or `null` to fall back cleanly to `with icon caution`.
  */

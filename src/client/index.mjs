@@ -4,17 +4,17 @@ import { resolveRuntimePath } from "../core/paths.mjs";
 export const DEFAULT_RUNTIME_PATH = resolveRuntimePath();
 
 /**
- * Loads the active local OpenTiara Hub connection metadata from `~/.opentiara/runtime.json`.
+ * Loads the active local OpenVeto Hub connection metadata from `~/.openveto/runtime.json`.
  */
 export function loadRuntimeConfig(runtimePath = DEFAULT_RUNTIME_PATH) {
   if (!runtimePath || !fs.existsSync(runtimePath)) {
     throw new Error(
-      `OpenTiara runtime file not found at ${runtimePath}. Start the Hub with "npx -y opentiara" or pass { baseUrl, token }.`,
+      `OpenVeto runtime file not found at ${runtimePath}. Start the Hub with "npx -y opentiara" or pass { baseUrl, token }.`,
     );
   }
   const raw = JSON.parse(fs.readFileSync(runtimePath, "utf8"));
   if (!raw || typeof raw !== "object" || !raw.baseUrl || !raw.token) {
-    throw new Error(`Invalid OpenTiara runtime config at ${runtimePath}.`);
+    throw new Error(`Invalid OpenVeto runtime config at ${runtimePath}.`);
   }
   return {
     baseUrl: String(raw.baseUrl).replace(/\/+$/, ""),
@@ -25,17 +25,17 @@ export function loadRuntimeConfig(runtimePath = DEFAULT_RUNTIME_PATH) {
 }
 
 /**
- * Zero-dependency Node.js / ESM client SDK for the OpenTiara HHP v1.0 Human Sidecar.
+ * Zero-dependency Node.js / ESM client SDK for the OpenVeto HHP v1.0 Human Sidecar.
  * Secrets are never returned to callers; only masked receipts and approval decisions cross the wire.
  */
-export class OpenTiaraClient {
+export class OpenVetoClient {
   #baseUrl;
   #token;
   #fetchFn;
 
   constructor({ baseUrl, token, runtimePath = DEFAULT_RUNTIME_PATH, fetchFn = globalThis.fetch } = {}) {
     if (typeof fetchFn !== "function") {
-      throw new Error("OpenTiaraClient requires a fetch implementation (Node.js 22+).");
+      throw new Error("OpenVetoClient requires a fetch implementation (Node.js 22+).");
     }
     if (baseUrl && token) {
       this.#baseUrl = String(baseUrl).replace(/\/+$/, "");
@@ -63,7 +63,7 @@ export class OpenTiaraClient {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err = new Error(data.error || `OpenTiara Hub HTTP ${res.status}`);
+      const err = new Error(data.error || `OpenVeto Hub HTTP ${res.status}`);
       err.status = res.status;
       err.code = data.code || "HUB_ERROR";
       throw err;
@@ -89,7 +89,7 @@ export class OpenTiaraClient {
   async requestBlindOtp({
     origin,
     selector,
-    agent = "opentiara-sdk",
+    agent = "openveto-sdk",
     tabUrl,
     serviceHint,
     timeoutSec,
@@ -111,7 +111,7 @@ export class OpenTiaraClient {
     origin,
     vaultRef,
     selector,
-    agent = "opentiara-sdk",
+    agent = "openveto-sdk",
     tabUrl,
     requireApproval = true,
     timeoutSec,
@@ -134,7 +134,7 @@ export class OpenTiaraClient {
     origin,
     vaultRef,
     selector,
-    agent = "opentiara-sdk",
+    agent = "openveto-sdk",
     tabUrl,
     requireApproval = false,
     timeoutSec,
@@ -160,7 +160,7 @@ export class OpenTiaraClient {
     riskLevel = "high",
     boundParams = null,
     idempotencyKey = null,
-    agent = "opentiara-sdk",
+    agent = "openveto-sdk",
     tabUrl,
     timeoutSec,
     wait = true,
@@ -228,7 +228,7 @@ export class OpenTiaraClient {
 
   async requestTakeover({
     reason,
-    agent = "opentiara-sdk",
+    agent = "openveto-sdk",
     tabUrl,
     maxDurationSec,
     wait = true,
@@ -248,4 +248,7 @@ export class OpenTiaraClient {
   }
 }
 
-export default OpenTiaraClient;
+export default OpenVetoClient;
+
+// Backward-compatible alias for legacy OpenTiara callers
+export const OpenTiaraClient = OpenVetoClient;

@@ -10,10 +10,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
 export const MACOS_MENUBAR_BUNDLE_ID = "dev.opentiara.menubar";
-export const MACOS_MENUBAR_SWIFT_PATH = path.join(__dirname, "OpenTiaraMenuBar.swift");
-export const MACOS_MENUBAR_ICON_PNG_PATH = path.join(REPO_ROOT, "docs", "assets", "opentiara-icon.png");
-export const MACOS_MENUBAR_APP_NAME = "OpenTiaraMenuBar.app";
-export const MACOS_MENUBAR_EXECUTABLE = "OpenTiaraMenuBar";
+export const MACOS_MENUBAR_SWIFT_PATH = path.join(__dirname, "OpenVetoMenuBar.swift");
+export const MACOS_MENUBAR_ICON_PNG_PATH = path.join(REPO_ROOT, "docs", "assets", "openveto-icon.png");
+export const MACOS_MENUBAR_APP_NAME = "OpenVetoMenuBar.app";
+export const MACOS_MENUBAR_EXECUTABLE = "OpenVetoMenuBar";
 
 function escapeXml(value) {
   return String(value ?? "")
@@ -81,7 +81,7 @@ export function generateMenuBarInfoPlist({
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>OpenTiara</string>
+  <string>OpenVeto</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -222,7 +222,7 @@ export function buildMacOsMenuBarApp({
   if (fs.existsSync(MACOS_MENUBAR_ICON_PNG_PATH)) {
     fs.copyFileSync(
       MACOS_MENUBAR_ICON_PNG_PATH,
-      path.join(paths.resourcesDir, "opentiara-icon.png"),
+      path.join(paths.resourcesDir, "openveto-icon.png"),
     );
   }
 
@@ -246,7 +246,7 @@ export function buildMacOsMenuBarApp({
   );
   if (!res || res.status !== 0) {
     const detail = String(res?.stderr || res?.stdout || res?.error?.message || "swiftc failed").trim();
-    throw new Error(`Failed to compile OpenTiaraMenuBar: ${detail.slice(0, 600)}`);
+    throw new Error(`Failed to compile OpenVetoMenuBar: ${detail.slice(0, 600)}`);
   }
 
   fs.writeFileSync(paths.hashPath, `${sourceHash}\n`, { mode: 0o600 });

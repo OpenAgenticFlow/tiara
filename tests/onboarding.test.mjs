@@ -46,9 +46,9 @@ test("upsertMcpServerConfig preserves existing servers, creates .bak backup, is 
     const saved = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
     assert.equal(saved.theme, "light");
     assert.ok(saved.mcpServers.playwright);
-    assert.deepEqual(saved.mcpServers.opentiara, {
+    assert.deepEqual(saved.mcpServers.openveto, {
       command: "npx",
-      args: ["-y", "opentiara", "mcp", "--auto-connect"],
+      args: ["-y", "openveto", "mcp", "--auto-connect"],
     });
 
     // Idempotent second run
