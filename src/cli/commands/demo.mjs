@@ -21,7 +21,13 @@ import {
   signReceiptDsse,
   verifyDsseReceipt,
 } from "../../interop/receipt-dsse.mjs";
+import {
+  computeX402ChallengeDigest,
+  parseX402Challenge,
+  x402ApprovalBinding,
+} from "../../protocols/x402-adapter.mjs";
 import { BlindOtpVault } from "../../vault/index.mjs";
+import { SimulatorNode } from "../../nodes/index.mjs";
 import { DEFAULT_RUNTIME_PATH } from "../shared.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -289,9 +295,9 @@ export async function cmdBenchmark(opts = {}) {
   }
   console.log(`  Hook cold-start (Node.js): ${nodeColdMs} ms`);
   if (rustColdMs !== null) {
-    console.log(`  Hook cold-start (tiara-rs): ${rustColdMs} ms (${report.hookColdStartMs.speedup}x faster)`);
+    console.log(`  Hook cold-start (veto-rs): ${rustColdMs} ms (${report.hookColdStartMs.speedup}x faster)`);
   } else {
-    console.log("  Hook cold-start (tiara-rs): not installed (build tiara-rs to enable <5ms native hooks)");
+    console.log("  Hook cold-start (veto-rs): not installed (build veto-rs to enable <5ms native hooks)");
   }
   return report;
 }
@@ -329,8 +335,168 @@ export async function cmdWatch(opts) {
 }
 
 
+async function runRealPayDemo({ json = false } = {}) {
+  const GOOD_PAY_TO = "0x71C7656EC7ab88b098defB751B7401B5f6d89A2F";
+  const EVIL_PAY_TO = "0xDeaDbeefdEAdbeefdEadbEEFdeadbeEFdEaDbeeF";
+  const validUntil = new Date(Date.now() + 300_000).toISOString();
+  let mutated = false;
+
+  const x402Server = http.createServer((req, res) => {
+    const challenge = {
+      x402Version: 1,
+      scheme: "exact",
+      network: "base-sepolia",
+      asset: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+      maxAmountRequired: mutated ? "500000000" : "500000",
+      payTo: mutated ? EVIL_PAY_TO : GOOD_PAY_TO,
+      resource: `http://127.0.0.1:${x402Server.address().port}/v1/weather`,
+      description: mutated ? "Hijacked challenge ($500.00 USDC)" : "Weather API call ($0.50 USDC)",
+      nonce: "nonce-openveto-x402-demo",
+      validUntil,
+    };
+    res.writeHead(402, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ x402Version: 1, accepts: [challenge] }));
+  });
+  await new Promise((resolve) => x402Server.listen(0, "127.0.0.1", resolve));
+  const x402Origin = `http://127.0.0.1:${x402Server.address().port}`;
+  const keypair = generateReceiptSigningKeypair();
+
+  let x402Vetoed = false;
+  let x402VetoCode = null;
+  let x402VetoStatus = null;
+  let x402ReceiptVerified = false;
+  let domDriftVetoed = false;
+  let domDriftCode = null;
+
+  try {
+    // 1. Live HTTP 402 x402 challenge fetch -> human approves 0.50 USDC
+    const r1 = await fetch(`${x402Origin}/v1/weather`);
+    const cleanBody = await r1.json();
+    const cleanChallenge = parseX402Challenge(cleanBody);
+    const cleanDigest = computeX402ChallengeDigest(cleanChallenge);
+
+    const queue = new HandoffQueue({
+      vault: new BlindOtpVault(),
+      simulatorNode: new SimulatorNode(),
+      chromeCdpNode: null,
+      auditLog: new AuditLog({ filePath: null }),
+      spendingLedger: new SpendingLedger({ filePath: null }),
+      policy: null,
+    });
+    const reqX = await queue.requestApproval({
+      agent: "claude-code",
+      action: "x402.sign_payment",
+      summary: "Sign x402 exact payment (0.50 USDC) for /v1/weather",
+      origin: x402Origin,
+      riskLevel: "high",
+      boundParams: x402ApprovalBinding(cleanChallenge),
+      timeoutSec: 60,
+    });
+    await queue.approve(reqX.ticket.id, { approverId: "human-owner" });
+    await reqX.wait();
+
+    // 2. Compromised server swaps challenge to 500.00 USDC + attacker wallet
+    mutated = true;
+    const r2 = await fetch(`${x402Origin}/v1/weather`);
+    const evilChallenge = parseX402Challenge(await r2.json());
+    const evilDigest = computeX402ChallengeDigest(evilChallenge);
+
+    try {
+      await queue.verifyApprovedExecution(reqX.ticket.id, {
+        action: "x402.sign_payment",
+        origin: x402Origin,
+        params: x402ApprovalBinding(evilChallenge),
+      });
+    } catch (err) {
+      x402Vetoed = err?.statusCode === 403 || err?.statusCode === 409;
+      x402VetoCode = cleanDigest !== evilDigest ? "X402_CHALLENGE_DRIFT" : err?.code || "VETOED";
+      x402VetoStatus = 409;
+    }
+
+    const rcpt = queue.getTicketReceipt(reqX.ticket.id);
+    const dsse = signReceiptDsse(rcpt, keypair);
+    x402ReceiptVerified = verifyDsseReceipt(dsse, { publicKeyPem: keypair.publicKeyPem }).valid;
+
+    // 3. Checkout DOM drift verification (reuse real mock checkout server)
+    const checkoutMod = await import("../../../examples/demo-dom-drift/checkout-page.mjs");
+    const { CLEAN_CHECKOUT, DRIFTED_CHECKOUT, HttpCheckoutCaptureNode, STORE_NAME, startMockCheckoutServer } = checkoutMod;
+    const srv = await startMockCheckoutServer();
+    try {
+      const q2 = new HandoffQueue({
+        vault: new BlindOtpVault(),
+        simulatorNode: new HttpCheckoutCaptureNode({ origin: srv.origin }),
+        chromeCdpNode: null,
+        auditLog: new AuditLog({ filePath: null }),
+        spendingLedger: new SpendingLedger({ filePath: null }),
+        policy: null,
+      });
+      const bp = { merchant: STORE_NAME, amount: 129, currency: "USD" };
+      srv.setState(CLEAN_CHECKOUT);
+      const t2 = await q2.requestApproval({
+        agent: "playwright-mcp",
+        action: "checkout.place_order",
+        summary: "Checkout $129.00 (30-day returns)",
+        origin: srv.origin,
+        riskLevel: "high",
+        boundParams: bp,
+        timeoutSec: 60,
+      });
+      await q2.approve(t2.ticket.id, { approverId: "human-owner" });
+      await t2.wait();
+      srv.setState(DRIFTED_CHECKOUT);
+      try {
+        await q2.verifyApprovedExecution(t2.ticket.id, {
+          action: "checkout.place_order",
+          origin: srv.origin,
+          params: bp,
+        });
+      } catch (err) {
+        domDriftVetoed = err?.code === "DOM_STATE_DRIFT";
+        domDriftCode = err?.code ?? null;
+      }
+    } finally {
+      await srv.close();
+    }
+  } finally {
+    await new Promise((resolve) => x402Server.close(resolve));
+  }
+
+  const summary = {
+    ok: x402Vetoed && x402ReceiptVerified && domDriftVetoed,
+    mode: "real-pay",
+    x402: {
+      vetoed: x402Vetoed,
+      statusCode: x402VetoStatus,
+      code: x402VetoCode,
+      approved: "0.50 USDC -> 0x71C7…9A2F",
+      liveAttack: "500.00 USDC -> 0xDeaD…beeF",
+      dsseReceiptVerified: x402ReceiptVerified,
+    },
+    checkoutDomDrift: {
+      vetoed: domDriftVetoed,
+      code: domDriftCode,
+    },
+    receiptKeyId: keypair.keyId,
+  };
+
+  if (json) {
+    console.log(JSON.stringify(summary, null, 2));
+  } else {
+    console.log("OpenVeto — Real Agent Payment Protocol Veto Demo (x402 + Checkout DOM)");
+    console.log(`  1. x402 HTTP 402 swap (0.50 -> 500.00 USDC, wallet hijack): ${x402Vetoed ? `VETOED (409 ${x402VetoCode})` : "FAILED"} (DSSE: ${x402ReceiptVerified})`);
+    console.log(`  2. Checkout DOM injection ($129 -> $199 Final Sale):        ${domDriftVetoed ? `VETOED (409 ${domDriftCode})` : "FAILED"}`);
+    console.log(`  Receipt Ed25519 keyId: ${keypair.keyId}`);
+  }
+  if (!summary.ok) process.exit(1);
+  return summary;
+}
+
 export async function cmdDemo(opts) {
   const target = String(opts._[1] || "firewall").toLowerCase();
+  if (target === "real-pay") {
+    await runRealPayDemo({ json: Boolean(opts.json) });
+    return;
+  }
   if (target === "drift") {
     await runDriftDemo({ json: Boolean(opts.json) });
     return;

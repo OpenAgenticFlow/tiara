@@ -94,7 +94,7 @@ export async function cmdMcp(opts) {
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
-        "X-OpenTiara-Caller": "mcp-bridge",
+        "X-OpenVeto-Caller": "mcp-bridge",
       },
       body: body ? JSON.stringify(body) : undefined,
     });
@@ -113,8 +113,9 @@ export async function cmdMcp(opts) {
 
   const bridge = createMcpBridge({
     serverVersion: "1.1.0",
-    executeTool: async (name, args, context) => {
-      if (name === "tiara_status") {
+    executeTool: async (rawName, args, context) => {
+      const name = String(rawName || "").replace(/^tiara_/, "veto_");
+      if (name === "veto_status") {
         const status = await callHub("GET", "/api/status");
         return {
           ok: status.ok,
@@ -130,7 +131,7 @@ export async function cmdMcp(opts) {
         };
       }
 
-      if (name === "tiara_verify_execution") {
+      if (name === "veto_verify_execution") {
         const tid = args.ticketId || args.ticket_id;
         return callHub("POST", `/api/handoffs/${encodeURIComponent(tid)}/verify-execution`, {
           action: args.action,
@@ -143,7 +144,7 @@ export async function cmdMcp(opts) {
         });
       }
 
-      if (name === "tiara_record_outcome") {
+      if (name === "veto_record_outcome") {
         const tid = args.ticketId || args.ticket_id;
         return callHub("POST", `/api/handoffs/${encodeURIComponent(tid)}/outcome`, {
           status: args.status,
@@ -154,11 +155,11 @@ export async function cmdMcp(opts) {
       }
 
       const kindMap = {
-        tiara_request_blind_otp: "blind_otp",
-        tiara_request_blind_fill: "blind_fill",
-        tiara_request_blind_totp: "blind_totp",
-        tiara_request_approval: "approval",
-        tiara_request_takeover: "takeover",
+        veto_request_blind_otp: "blind_otp",
+        veto_request_blind_fill: "blind_fill",
+        veto_request_blind_totp: "blind_totp",
+        veto_request_approval: "approval",
+        veto_request_takeover: "takeover",
       };
       const kind = kindMap[name];
       if (

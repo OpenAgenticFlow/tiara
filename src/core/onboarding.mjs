@@ -23,7 +23,7 @@ export { PROXY_PRESETS, buildProxyPresetConfig, detectInstalledAgents };
 export function upsertMcpServerConfig(
   configPath,
   {
-    serverName = "opentiara",
+    serverName = "openveto",
     command = DEFAULT_MCP_ENTRY.command,
     args = [...DEFAULT_MCP_ENTRY.args],
     rootKey = "mcpServers",
@@ -103,7 +103,7 @@ export function upsertMcpServerConfig(
 export function upsertTomlMcpServerConfig(
   configPath,
   {
-    serverName = "opentiara",
+    serverName = "openveto",
     command = DEFAULT_MCP_ENTRY.command,
     args = [...DEFAULT_MCP_ENTRY.args],
   } = {},
@@ -174,10 +174,10 @@ export function configureAgentMcp(
 
   const entriesToWrite = preset
     ? [
-        { serverName: "opentiara", ...preset.opentiaraEntry },
+        { serverName: "openveto", ...preset.opentiaraEntry },
         { serverName: preset.serverName, ...preset.proxyEntry },
       ]
-    : [{ serverName: "opentiara", command: DEFAULT_MCP_ENTRY.command, args: [...DEFAULT_MCP_ENTRY.args] }];
+    : [{ serverName: "openveto", command: DEFAULT_MCP_ENTRY.command, args: [...DEFAULT_MCP_ENTRY.args] }];
 
   const applyJsonEntries = (configPath, { rootKey = "mcpServers", extraFields = null } = {}) => {
     let anyUpdated = false;
@@ -319,6 +319,11 @@ function isOpenTiaraHookEntry(entry) {
       typeof h?.command === "string" &&
       (h.command.includes("pre-tool-use-hook.mjs") ||
         h.command.includes("post-tool-use-hook.mjs") ||
+        h.command.includes("openveto hook claude-code") ||
+        h.command.includes("veto-rs hook claude-code") ||
+        h.command.includes("veto-rs.exe hook claude-code") ||
+        h.command.includes('veto-rs" hook claude-code') ||
+        h.command.includes('veto-rs.exe" hook claude-code') ||
         h.command.includes("opentiara hook claude-code") ||
         h.command.includes("tiara-rs hook claude-code") ||
         h.command.includes("tiara-rs.exe hook claude-code") ||
@@ -334,7 +339,10 @@ function isOpenTiaraPostHookEntry(entry) {
     (h) =>
       typeof h?.command === "string" &&
       (h.command.includes("post-tool-use-hook.mjs") ||
-        ((h.command.includes("opentiara hook claude-code") ||
+        ((h.command.includes("openveto hook claude-code") ||
+          h.command.includes("veto-rs hook claude-code") ||
+          h.command.includes('veto-rs" hook claude-code') ||
+          h.command.includes("opentiara hook claude-code") ||
           h.command.includes("tiara-rs hook claude-code") ||
           h.command.includes('tiara-rs" hook claude-code')) &&
           h.command.includes("--event post"))),
@@ -848,6 +856,11 @@ function isOpenTiaraUniversalCommand(cmd) {
     typeof cmd === "string" &&
     (cmd.includes("integrations/universal/hook.mjs") ||
       cmd.includes("integrations\\universal\\hook.mjs") ||
+      cmd.includes("openveto hook ") ||
+      cmd.includes("veto-rs hook ") ||
+      cmd.includes("veto-rs.exe hook ") ||
+      cmd.includes('veto-rs" hook ') ||
+      cmd.includes('veto-rs.exe" hook ') ||
       cmd.includes("opentiara hook ") ||
       cmd.includes("tiara-rs hook ") ||
       cmd.includes("tiara-rs.exe hook ") ||

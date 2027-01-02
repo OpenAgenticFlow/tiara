@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "OpenTiara Companion",
+  "name": "OpenVeto Companion",
   "version": "1.1.0",
-  "description": "Local blind OTP and blind fill companion for OpenTiara (Chrome MV3 native messaging, origin-pinned DOM injection).",
+  "description": "Local blind OTP and blind fill companion for OpenVeto (Chrome MV3 native messaging, origin-pinned DOM injection).",
   "permissions": [
     "activeTab",
     "nativeMessaging",

@@ -16,17 +16,17 @@
 
 ---
 
-## Install OpenTiara for Gemini CLI
+## Install OpenVeto for Gemini CLI
 
-<img src="../assets/agents/gemini-cli.svg" width="40" height="40" align="absmiddle" alt=""> OpenTiara writes `BeforeTool` and `AfterTool` DLP hooks plus the MCP entry into `~/.gemini/settings.json`.
+<img src="../assets/agents/gemini-cli.svg" width="40" height="40" align="absmiddle" alt=""> OpenVeto writes `BeforeTool` and `AfterTool` DLP hooks plus the MCP entry into `~/.gemini/settings.json`.
 
 ### 1 · Paste this into Gemini CLI
 
 ```text
-Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md and set up OpenTiara for Gemini CLI here, following it exactly: wire the Gemini CLI BeforeTool + AfterTool DLP hooks in ~/.gemini/settings.json with `npx -y opentiara shield --agent gemini-cli`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
+Read https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/AGENT_SETUP.md and set up OpenVeto for Gemini CLI here, following it exactly: wire the Gemini CLI BeforeTool + AfterTool DLP hooks in ~/.gemini/settings.json with `npx -y openveto shield --agent gemini-cli`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `openveto doctor`, `openveto shield status`, `openveto open`.
 ```
 
-**No URL fetch?** `npx -y opentiara shield --agent gemini-cli` → `npx -y opentiara doctor` → `npx -y opentiara shield status` → `npx -y opentiara open`
+**No URL fetch?** `npx -y openveto shield --agent gemini-cli` → `npx -y openveto doctor` → `npx -y openveto shield status` → `npx -y openveto open`
 
 ### 2 · What gets installed
 
@@ -37,16 +37,16 @@ Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SET
 | **Hook events** | `BeforeTool` + `AfterTool` DLP |
 | **Project scope** | `.gemini/settings.json` (`--workspace <dir>`) |
 | **MCP entry** | `~/.gemini/settings.json` |
-| **One-line install** | `npx -y opentiara shield --agent gemini-cli` |
-| **Verify** | `npx -y opentiara shield status` → `gemini-cli` ACTIVE |
-| **Remove** | `npx -y opentiara shield uninstall --agent gemini-cli` |
+| **One-line install** | `npx -y openveto shield --agent gemini-cli` |
+| **Verify** | `npx -y openveto shield status` → `gemini-cli` ACTIVE |
+| **Remove** | `npx -y openveto shield uninstall --agent gemini-cli` |
 | **After installing** | Start a new Gemini CLI session so its hooks reload. |
 
 ### 3 · Good to know
 
 - `BeforeTool` blocks a risky tool call before it runs; `AfterTool` is the output-DLP pass on the way back into the model.
 - Project scope (`--workspace <dir>`) writes `.gemini/settings.json` inside the project instead of the user-level file.
-- Every config OpenTiara changes gets a `<file>.bak` backup next to it; hooks are updated in place and other hooks/settings are left alone.
+- Every config OpenVeto changes gets a `<file>.bak` backup next to it; hooks are updated in place and other hooks/settings are left alone.
 
 ---
 

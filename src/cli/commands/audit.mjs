@@ -102,7 +102,7 @@ export async function cmdAudit(opts) {
         const status = rustGauntlet.ok ? "PASSED" : "FAILED";
         const ms = typeof rustGauntlet.elapsed_ms === "number" ? `${rustGauntlet.elapsed_ms.toFixed(1)}ms` : "";
         console.log(
-          `\n🦀 Pure-Rust Security Gauntlet (tiara-rs) — ${status} (${rustGauntlet.passed ?? 0}/${rustGauntlet.total ?? 5} suites${ms ? `, ${ms}` : ""})`,
+          `\n🦀 Pure-Rust Security Gauntlet (veto-rs) — ${status} (${rustGauntlet.passed ?? 0}/${rustGauntlet.total ?? 5} suites${ms ? `, ${ms}` : ""})`,
         );
       }
     }

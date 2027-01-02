@@ -1,18 +1,18 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.OpenAgenticFlow/tiara",
-  "title": "OpenTiara — Approval Layer for AI Agents (MCP)",
-  "description": "Clear approvals for AI agents: outcome-first approval, state-bound re-checks (409 DOM_STATE_DRIFT), signed receipts, blind auth handoff, and an MCP action proxy.",
-  "version": "1.1.0",
+  "name": "io.github.OpenAgenticFlow/openveto",
+  "title": "OpenVeto — Approval & Veto Layer for AI Agents",
+  "description": "Local-first approval & veto surface: outcome-first slips, 409 state-drift re-checks, DSSE receipts, blind 2FA & tripwire hooks.",
   "repository": {
-    "url": "https://github.com/OpenAgenticFlow/tiara",
+    "url": "https://github.com/OpenAgenticFlow/openveto",
     "source": "github"
   },
+  "websiteUrl": "https://github.com/OpenAgenticFlow/openveto#readme",
+  "version": "1.1.0",
   "packages": [
     {
       "registryType": "npm",
-      "registryBaseUrl": "https://registry.npmjs.org",
-      "identifier": "opentiara",
+      "identifier": "openveto",
       "version": "1.1.0",
       "runtimeHint": "npx",
       "transport": {
@@ -21,11 +21,27 @@
       "packageArguments": [
         {
           "type": "positional",
-          "value": "mcp"
+          "value": "mcp",
+          "description": "Start OpenVeto MCP stdio server"
         },
         {
-          "type": "positional",
-          "value": "--auto-connect"
+          "type": "named",
+          "name": "--auto-connect",
+          "description": "Auto-discover a running OpenVeto Hub or start one on loopback"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "OPENVETO_HUB_URL",
+          "description": "Optional explicit loopback OpenVeto Hub URL (e.g. http://127.0.0.1:7742)",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "OPENVETO_HUB_TOKEN",
+          "description": "Optional Hub pairing token (auto-discovered from ~/.openveto/runtime.json when omitted)",
+          "isRequired": false,
+          "isSecret": true
         }
       ]
     }

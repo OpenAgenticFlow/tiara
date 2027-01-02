@@ -1,0 +1,18 @@
+[package]
+name = "veto-sandbox"
+version = "1.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/OpenAgenticFlow/openveto"
+documentation = "https://docs.rs/veto-sandbox"
+readme = "README.md"
+keywords = ["security", "sandbox", "seatbelt", "zeroize", "ai-agent"]
+categories = ["os", "cryptography"]
+description = "Rust OS-kernel Safe YOLO sandbox wrapper (macOS Seatbelt / Linux Bubblewrap) and zeroize-backed RAM-only LLM Cloak Vault."
+
+[dependencies]
+veto-firewall = { version = "1.1.0", path = "../veto-firewall" }
+zeroize = "1.8"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"

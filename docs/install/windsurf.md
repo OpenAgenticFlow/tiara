@@ -16,17 +16,17 @@
 
 ---
 
-## Install OpenTiara for Windsurf (Cascade)
+## Install OpenVeto for Windsurf (Cascade)
 
-<img src="../assets/agents/windsurf.svg" width="40" height="40" align="absmiddle" alt=""> OpenTiara writes `pre_run_command`, `pre_read_code`, `pre_write_code` and `pre_mcp_tool_use` hooks to `~/.codeium/windsurf/hooks.json` with `show_output: true`, and the MCP entry to `~/.codeium/windsurf/mcp_config.json`.
+<img src="../assets/agents/windsurf.svg" width="40" height="40" align="absmiddle" alt=""> OpenVeto writes `pre_run_command`, `pre_read_code`, `pre_write_code` and `pre_mcp_tool_use` hooks to `~/.codeium/windsurf/hooks.json` with `show_output: true`, and the MCP entry to `~/.codeium/windsurf/mcp_config.json`.
 
 ### 1 · Paste this into Windsurf
 
 ```text
-Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md and set up OpenTiara for Windsurf (Cascade) here, following it exactly: wire the Windsurf hooks in ~/.codeium/windsurf/hooks.json (pre_run_command, pre_read_code, pre_write_code, pre_mcp_tool_use) with `npx -y opentiara shield --agent windsurf`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
+Read https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/AGENT_SETUP.md and set up OpenVeto for Windsurf (Cascade) here, following it exactly: wire the Windsurf hooks in ~/.codeium/windsurf/hooks.json (pre_run_command, pre_read_code, pre_write_code, pre_mcp_tool_use) with `npx -y openveto shield --agent windsurf`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `openveto doctor`, `openveto shield status`, `openveto open`.
 ```
 
-**No URL fetch?** `npx -y opentiara shield --agent windsurf` → `npx -y opentiara doctor` → `npx -y opentiara shield status` → `npx -y opentiara open`
+**No URL fetch?** `npx -y openveto shield --agent windsurf` → `npx -y openveto doctor` → `npx -y openveto shield status` → `npx -y openveto open`
 
 ### 2 · What gets installed
 
@@ -37,16 +37,16 @@ Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SET
 | **Hook events** | `pre_run_command`, `pre_read_code`, `pre_write_code`, `pre_mcp_tool_use` (`show_output: true`) |
 | **Project scope** | `.windsurf/hooks.json` (`--workspace <dir>`) |
 | **MCP entry** | `~/.codeium/windsurf/mcp_config.json` |
-| **One-line install** | `npx -y opentiara shield --agent windsurf` |
-| **Verify** | `npx -y opentiara shield status` → `windsurf` ACTIVE |
-| **Remove** | `npx -y opentiara shield uninstall --agent windsurf` |
+| **One-line install** | `npx -y openveto shield --agent windsurf` |
+| **Verify** | `npx -y openveto shield status` → `windsurf` ACTIVE |
+| **Remove** | `npx -y openveto shield uninstall --agent windsurf` |
 | **After installing** | Reload the Windsurf window so its hooks reload. |
 
 ### 3 · Good to know
 
 - `show_output: true` prints the block reason in the Cascade tool output.
 - Project scope (`--workspace <dir>`) writes `.windsurf/hooks.json` inside the project.
-- Every config OpenTiara changes gets a `<file>.bak` backup next to it; hooks are updated in place and other hooks/settings are left alone.
+- Every config OpenVeto changes gets a `<file>.bak` backup next to it; hooks are updated in place and other hooks/settings are left alone.
 
 ---
 

@@ -3,14 +3,14 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "opentiara"
+name = "openveto"
 version = "1.1.0"
-description = "Zero-dependency Python SDK for OpenTiara (HHP v1.0 / MCP): outcome-first approvals bound to state, blind OTP/TOTP handoff, and live takeover for AI agents."
+description = "Zero-dependency Python SDK for OpenVeto (HHP v1.0 / MCP): outcome-first approvals & vetoes bound to state, blind OTP/TOTP handoff, and live takeover for AI agents."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10"
 dependencies = []
-keywords = ["opentiara", "mcp", "ai-agents", "approval", "hitl", "human-in-the-loop", "approval-binding", "blind-otp", "totp", "browser-use", "security"]
+keywords = ["openveto", "opentiara", "mcp", "ai-agents", "approval", "hitl", "human-in-the-loop", "approval-binding", "blind-otp", "totp", "browser-use", "security"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
@@ -23,10 +23,10 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/OpenAgenticFlow/tiara"
-Repository = "https://github.com/OpenAgenticFlow/tiara"
-Issues = "https://github.com/OpenAgenticFlow/tiara/issues"
+Homepage = "https://github.com/OpenAgenticFlow/openveto"
+Repository = "https://github.com/OpenAgenticFlow/openveto"
+Issues = "https://github.com/OpenAgenticFlow/openveto/issues"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["opentiara*"]
+include = ["openveto*", "opentiara*"]

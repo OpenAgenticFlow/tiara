@@ -16,7 +16,7 @@ const MAX_STDIO_LINE_BYTES = 1024 * 1024;
 
 export const MCP_TOOLS = Object.freeze([
   {
-    name: "tiara_request_blind_otp",
+    name: "veto_request_blind_otp",
     description:
       "Request a single-use 4-8 digit SMS/Push OTP scoped to an exact origin and inject it directly into the browser DOM without ever exposing the plaintext code to the LLM.",
     inputSchema: {
@@ -40,7 +40,7 @@ export const MCP_TOOLS = Object.freeze([
     },
   },
   {
-    name: "tiara_request_blind_fill",
+    name: "veto_request_blind_fill",
     description:
       "Request a local secret vault fill (Keychain / 1Password CLI / Bitwarden CLI) gated behind PAUSED_FOR_HUMAN approval with zero secret bytes returned to the LLM.",
     inputSchema: {
@@ -65,7 +65,7 @@ export const MCP_TOOLS = Object.freeze([
     },
   },
   {
-    name: "tiara_request_blind_totp",
+    name: "veto_request_blind_totp",
     description:
       "Generate a live RFC 6238 Authenticator TOTP code locally from OS Keychain / 1Password / Bitwarden and inject it directly into an origin-pinned Chrome DOM field with 0 secret bytes exposed to the LLM and 0s phone wait.",
     inputSchema: {
@@ -90,7 +90,7 @@ export const MCP_TOOLS = Object.freeze([
     },
   },
   {
-    name: "tiara_request_approval",
+    name: "veto_request_approval",
     description:
       "Hard-halt execution in PAUSED_FOR_HUMAN and push an approval card (with scoped screenshot and optional parameter binding) to the user's paired phone before any irreversible action (payment, transfer, email send, deletion, prod deploy).",
     inputSchema: {
@@ -116,7 +116,7 @@ export const MCP_TOOLS = Object.freeze([
     },
   },
   {
-    name: "tiara_verify_execution",
+    name: "veto_verify_execution",
     description:
       "Verify and consume a single-use human-approved ticket against exact execution action, origin, bound_params, and optional live Chrome DOM checkout total before executing an irreversible step (sidecar anti-tampering & idempotency enforcement).",
     inputSchema: {
@@ -141,7 +141,7 @@ export const MCP_TOOLS = Object.freeze([
     },
   },
   {
-    name: "tiara_record_outcome",
+    name: "veto_record_outcome",
     description:
       "Record or reconcile the terminal outcome (committed, failed, unknown_outcome) of an approved execution ticket to prevent duplicate actions after timeouts and settle the spending cap ledger.",
     inputSchema: {
@@ -163,7 +163,7 @@ export const MCP_TOOLS = Object.freeze([
     },
   },
   {
-    name: "tiara_request_takeover",
+    name: "veto_request_takeover",
     description:
       "Open a scoped Live Touch Takeover mirror of the target Chrome tab on the user's phone so they can solve a CAPTCHA, Passkey prompt, or ambiguous UI pick and tap Hand Back to Agent.",
     inputSchema: {
@@ -184,9 +184,9 @@ export const MCP_TOOLS = Object.freeze([
     },
   },
   {
-    name: "tiara_status",
+    name: "veto_status",
     description:
-      "Inspect OpenTiara Hub health, connected Chrome CDP tabs, and active sanitized handoff tickets (never returns secrets).",
+      "Inspect OpenVeto Hub health, connected Chrome CDP tabs, and active sanitized handoff tickets (never returns secrets).",
     inputSchema: {
       type: "object",
       properties: {},
@@ -199,6 +199,11 @@ export const MCP_TOOLS = Object.freeze([
     },
   },
 ]);
+
+export function normalizeMcpToolName(name) {
+  if (typeof name !== "string") return "";
+  return name.startsWith("tiara_") ? `veto_${name.slice("tiara_".length)}` : name;
+}
 
 export async function handleMcpJsonRpc(
   msg,
@@ -234,7 +239,7 @@ export async function handleMcpJsonRpc(
               protocolVersion: params?.protocolVersion || "2025-06-18",
               capabilities: { tools: {} },
               serverInfo: {
-                name: "opentiara",
+                name: "openveto",
                 version: serverVersion,
               },
             },
@@ -254,7 +259,8 @@ export async function handleMcpJsonRpc(
   }
 
   if (method === "tools/call") {
-    const toolName = params?.name;
+    const rawToolName = params?.name;
+    const toolName = normalizeMcpToolName(rawToolName);
     const toolArgs = params?.arguments ?? {};
     const known = MCP_TOOLS.some((t) => t.name === toolName);
     if (!known) {
@@ -265,7 +271,7 @@ export async function handleMcpJsonRpc(
           : {
               jsonrpc: "2.0",
               id,
-              error: { code: -32602, message: `Unknown tool: ${toolName}` },
+              error: { code: -32602, message: `Unknown tool: ${rawToolName}` },
             },
       };
     }

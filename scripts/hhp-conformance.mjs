@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * HHP v1.0 Language-Agnostic Cross-Runtime Conformance Suite.
- * Validates both the Node.js Core Hub and the compiled Rust `tiara-rs` daemon
+ * Validates both the Node.js Core Hub and the compiled Rust `veto-rs` daemon
  * against the exact same black-box HTTP, E2E crypto, ECDSA device-signing,
  * CSRF, zero-leak, and PAUSED_FOR_HUMAN security contract.
  *
@@ -49,9 +49,9 @@ function getFreePort() {
 function findRustBin(explicitPath) {
   if (explicitPath && fs.existsSync(explicitPath)) return explicitPath;
   const candidates = [
-    path.join(REPO_ROOT, "tiara-rs/target/x86_64-unknown-linux-musl/release/tiara-rs"),
-    path.join(REPO_ROOT, "tiara-rs/target/release/tiara-rs"),
-    path.join(REPO_ROOT, "tiara-rs/target/debug/tiara-rs"),
+    path.join(REPO_ROOT, "veto-rs/target/x86_64-unknown-linux-musl/release/veto-rs"),
+    path.join(REPO_ROOT, "veto-rs/target/release/veto-rs"),
+    path.join(REPO_ROOT, "veto-rs/target/debug/veto-rs"),
   ].filter((p) => fs.existsSync(p));
   if (candidates.length === 0) return null;
   candidates.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
@@ -401,9 +401,9 @@ async function main() {
     const rustBin = findRustBin(explicitRustBin);
     if (!rustBin) {
       if (rustOnly) {
-        throw new Error("tiara-rs binary not found; build with cargo build --manifest-path tiara-rs/Cargo.toml");
+        throw new Error("veto-rs binary not found; build with cargo build --manifest-path veto-rs/Cargo.toml");
       }
-      console.log("\n[conformance] Skipping Rust tiara-rs (binary not built yet; run cargo build first).");
+      console.log("\n[conformance] Skipping Rust veto-rs (binary not built yet; run cargo build first).");
     } else {
       const port = await getFreePort();
       const token = crypto.randomBytes(18).toString("hex");
@@ -428,8 +428,8 @@ async function main() {
           }
           await new Promise((r) => setTimeout(r, 100));
         }
-        assert.ok(up, `Rust tiara-rs daemon did not start on ${baseUrl}`);
-        await runHhpConformance("Rust tiara-rs Daemon", baseUrl, token);
+        assert.ok(up, `Rust veto-rs daemon did not start on ${baseUrl}`);
+        await runHhpConformance("Rust veto-rs Daemon", baseUrl, token);
       } finally {
         try {
           proc.kill("SIGTERM");

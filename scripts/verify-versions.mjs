@@ -27,19 +27,19 @@ export const VERSION_MANIFESTS = [
   ".claude-plugin/marketplace.json",
   "extensions/chrome/manifest.json",
   "sdk/python/pyproject.toml",
-  "sdk/python/opentiara/__init__.py",
-  "tiara-rs/Cargo.toml",
-  "tiara-rs/crates/tiara-guard/Cargo.toml",
-  "tiara-rs/crates/tiara-firewall/Cargo.toml",
-  "tiara-rs/crates/tiara-mcp-proxy/Cargo.toml",
-  "tiara-rs/crates/tiara-sandbox/Cargo.toml",
-  "tiara-rs/Cargo.lock",
-  "tiara-rs/crates/tiara-guard/Cargo.lock",
+  "sdk/python/openveto/__init__.py",
+  "veto-rs/Cargo.toml",
+  "veto-rs/crates/veto-guard/Cargo.toml",
+  "veto-rs/crates/veto-firewall/Cargo.toml",
+  "veto-rs/crates/veto-mcp-proxy/Cargo.toml",
+  "veto-rs/crates/veto-sandbox/Cargo.toml",
+  "veto-rs/Cargo.lock",
+  "veto-rs/crates/veto-guard/Cargo.lock",
   "src/cli/commands/mcp.mjs",
   "src/mcp/stdio.mjs",
   "src/tunnel/server.mjs",
-  "packaging/homebrew/opentiara.rb",
-  "packaging/homebrew/tiara-rs.rb",
+  "packaging/homebrew/openveto.rb",
+  "packaging/homebrew/veto-rs.rb",
   "scripts/generate-homebrew-formula.mjs",
 ];
 
@@ -154,7 +154,7 @@ export function verifyVersions(rootDir = REPO_ROOT) {
     if (typeof pkg.mcpName !== "string" || pkg.mcpName.trim() === "") {
       throw new Error("missing mcpName");
     }
-    if (pkg.name !== "opentiara") throw new Error(`expected package name "opentiara", got "${pkg.name}"`);
+    if (pkg.name !== "openveto") throw new Error(`expected package name "openveto", got "${pkg.name}"`);
     return values.map((actual) => ({ field: "version", actual }));
   });
 
@@ -206,8 +206,8 @@ export function verifyVersions(rootDir = REPO_ROOT) {
     return [{ field: "[project] version", actual: tomlSectionVersion(text, "project", "pyproject.toml") }];
   });
 
-  collect("sdk/python/opentiara/__init__.py", () => {
-    const text = readText(rootDir, "sdk/python/opentiara/__init__.py");
+  collect("sdk/python/openveto/__init__.py", () => {
+    const text = readText(rootDir, "sdk/python/openveto/__init__.py");
     const matches = matchAllRequired(
       text,
       /^__version__\s*=\s*"([^"]+)"/gm,
@@ -218,20 +218,20 @@ export function verifyVersions(rootDir = REPO_ROOT) {
     return matches.map((m) => ({ field: "__version__", actual: m.actual }));
   });
 
-  collect("tiara-rs/Cargo.toml", () => {
-    const text = readText(rootDir, "tiara-rs/Cargo.toml");
+  collect("veto-rs/Cargo.toml", () => {
+    const text = readText(rootDir, "veto-rs/Cargo.toml");
     const out = [
       {
         field: "[package] version",
-        actual: tomlSectionVersion(text, "package", "tiara-rs/Cargo.toml"),
+        actual: tomlSectionVersion(text, "package", "veto-rs/Cargo.toml"),
       },
     ];
-    for (const dep of ["tiara-guard", "tiara-firewall", "tiara-mcp-proxy", "tiara-sandbox"]) {
+    for (const dep of ["veto-guard", "veto-firewall", "veto-mcp-proxy", "veto-sandbox"]) {
       const re = new RegExp(`^${dep}\\s*=\\s*\\{[^}\\n]*\\bversion\\s*=\\s*"([^"]+)"`, "gm");
       const depMatches = matchAllRequired(
         text,
         re,
-        "tiara-rs/Cargo.toml",
+        "veto-rs/Cargo.toml",
         `${dep} dependency version`,
         { exact: 1 },
       );
@@ -240,22 +240,22 @@ export function verifyVersions(rootDir = REPO_ROOT) {
     return out;
   });
 
-  collect("tiara-rs/crates/tiara-guard/Cargo.toml", () => {
-    const text = readText(rootDir, "tiara-rs/crates/tiara-guard/Cargo.toml");
+  collect("veto-rs/crates/veto-guard/Cargo.toml", () => {
+    const text = readText(rootDir, "veto-rs/crates/veto-guard/Cargo.toml");
     return [
       {
         field: "[package] version",
-        actual: tomlSectionVersion(text, "package", "tiara-rs/crates/tiara-guard/Cargo.toml"),
+        actual: tomlSectionVersion(text, "package", "veto-rs/crates/veto-guard/Cargo.toml"),
       },
     ];
   });
 
   for (const [crateName, depName] of [
-    ["tiara-firewall", "tiara-guard"],
-    ["tiara-mcp-proxy", "tiara-firewall"],
-    ["tiara-sandbox", "tiara-firewall"],
+    ["veto-firewall", "veto-guard"],
+    ["veto-mcp-proxy", "veto-firewall"],
+    ["veto-sandbox", "veto-firewall"],
   ]) {
-    const rel = `tiara-rs/crates/${crateName}/Cargo.toml`;
+    const rel = `veto-rs/crates/${crateName}/Cargo.toml`;
     collect(rel, () => {
       const text = readText(rootDir, rel);
       const re = new RegExp(`^${depName}\\s*=\\s*\\{[^}\\n]*\\bversion\\s*=\\s*"([^"]+)"`, "gm");
@@ -267,23 +267,23 @@ export function verifyVersions(rootDir = REPO_ROOT) {
     });
   }
 
-  collect("tiara-rs/Cargo.lock", () => {
-    const text = readText(rootDir, "tiara-rs/Cargo.lock");
+  collect("veto-rs/Cargo.lock", () => {
+    const text = readText(rootDir, "veto-rs/Cargo.lock");
     return [
-      { field: 'package "tiara-rs" version', actual: cargoLockPackageVersion(text, "tiara-rs") },
-      { field: 'package "tiara-guard" version', actual: cargoLockPackageVersion(text, "tiara-guard") },
-      { field: 'package "tiara-firewall" version', actual: cargoLockPackageVersion(text, "tiara-firewall") },
-      { field: 'package "tiara-mcp-proxy" version', actual: cargoLockPackageVersion(text, "tiara-mcp-proxy") },
-      { field: 'package "tiara-sandbox" version', actual: cargoLockPackageVersion(text, "tiara-sandbox") },
+      { field: 'package "veto-rs" version', actual: cargoLockPackageVersion(text, "veto-rs") },
+      { field: 'package "veto-guard" version', actual: cargoLockPackageVersion(text, "veto-guard") },
+      { field: 'package "veto-firewall" version', actual: cargoLockPackageVersion(text, "veto-firewall") },
+      { field: 'package "veto-mcp-proxy" version', actual: cargoLockPackageVersion(text, "veto-mcp-proxy") },
+      { field: 'package "veto-sandbox" version', actual: cargoLockPackageVersion(text, "veto-sandbox") },
     ];
   });
 
-  collect("tiara-rs/crates/tiara-guard/Cargo.lock", () => {
-    const text = readText(rootDir, "tiara-rs/crates/tiara-guard/Cargo.lock");
+  collect("veto-rs/crates/veto-guard/Cargo.lock", () => {
+    const text = readText(rootDir, "veto-rs/crates/veto-guard/Cargo.lock");
     return [
       {
-        field: 'package "tiara-guard" version',
-        actual: cargoLockPackageVersion(text, "tiara-guard"),
+        field: 'package "veto-guard" version',
+        actual: cargoLockPackageVersion(text, "veto-guard"),
       },
     ];
   });
@@ -321,7 +321,7 @@ export function verifyVersions(rootDir = REPO_ROOT) {
     return matches.map((m) => ({ field: "serverVersion", actual: m.actual }));
   });
 
-  for (const formulaPath of ["packaging/homebrew/opentiara.rb", "packaging/homebrew/tiara-rs.rb"]) {
+  for (const formulaPath of ["packaging/homebrew/openveto.rb", "packaging/homebrew/veto-rs.rb"]) {
     collect(formulaPath, () => {
       const text = readText(rootDir, formulaPath);
       const versionMatches = matchAllRequired(

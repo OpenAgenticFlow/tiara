@@ -234,7 +234,7 @@ export async function cmdDoctor(opts) {
   console.log(`OpenTiara v${report.openTiaraVersion} Doctor\n`);
   console.log(`  Node.js            : ${report.nodeVersion} (${report.nodeSupported ? "OK" : "Requires >= 22"})`);
   console.log(
-    `  Native Engine      : ${report.nativeEngine.available ? `rust-native (${report.nativeEngine.version} @ ${report.nativeEngine.binary})` : "node-js-fallback (install tiara-rs for the optional Rust engine)"}`,
+    `  Native Engine      : ${report.nativeEngine.available ? `rust-native (${report.nativeEngine.version} @ ${report.nativeEngine.binary})` : "node-js-fallback (install veto-rs for the optional Rust engine)"}`,
   );
   console.log(`  Chrome Binary      : ${report.chromeBinary || "Not found (set OPENTIARA_CHROME_BIN)"}`);
   console.log(

@@ -28,7 +28,7 @@ export function resolveServiceProgramArgs({
 
 
 /**
- * Generates a macOS LaunchAgent plist running OpenTiara Hub persistently in the background.
+ * Generates a macOS LaunchAgent plist running OpenVeto Hub persistently in the background.
  */
 export function generateLaunchAgentPlist({
   nodeBin = process.execPath,
@@ -74,7 +74,7 @@ ${argsXml}
 }
 
 /**
- * Generates a hardened Linux systemd user service unit for OpenTiara Hub.
+ * Generates a hardened Linux systemd user service unit for OpenVeto Hub.
  */
 export function generateSystemdUserUnit({
   nodeBin = process.execPath,
@@ -95,7 +95,7 @@ export function generateSystemdUserUnit({
     .join(" ");
 
   return `[Unit]
-Description=OpenTiara Human Sidecar Hub (Local-First MCP & Pocket Inbox)
+Description=OpenVeto Human Sidecar Hub (Local-First MCP & Pocket Inbox)
 After=network-online.target
 
 [Service]
@@ -118,7 +118,7 @@ export function generateWindowsTaskSpec({
   nodeBin = process.execPath,
   cliPath,
   args = ["start", "--persistent-pair", "--no-qr"],
-  taskName = "OpenTiaraHub",
+  taskName = "OpenVetoHub",
   permanentBin = undefined,
 } = {}) {
   if (!cliPath) throw new Error("cliPath is required.");

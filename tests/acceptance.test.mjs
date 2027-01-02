@@ -216,13 +216,13 @@ test("Acceptance 1: End-to-end spawned MCP stdout + SSE + HTTP zero-leak check f
       method: "initialize",
       params: { protocolVersion: "2025-06-18" },
     });
-    assert.equal(initRes.result.serverInfo.name, "opentiara");
+    assert.equal(initRes.result.serverInfo.name, "openveto");
     await mcp.send({ jsonrpc: "2.0", method: "notifications/initialized" });
 
     const listRes = await mcp.send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     const toolNames = listRes.result.tools.map((t) => t.name);
-    assert.equal(toolNames.includes("tiara_request_blind_otp"), true);
-    assert.equal(toolNames.includes("tiara_request_blind_fill"), true);
+    assert.equal(toolNames.includes("veto_request_blind_otp"), true);
+    assert.equal(toolNames.includes("veto_request_blind_fill"), true);
 
     // 1. Drive tiara_request_blind_otp over spawned MCP stdio
     const otpCallPromise = mcp.send({
@@ -665,8 +665,8 @@ test("Acceptance 3: Channel auth (ntfy HMAC + replay) and zero-leak outbound ntf
 });
 
 test("Acceptance 4: Rust tiara-guard <100 LOC invariant and open-source Apache-2.0 / zero-dep hygiene", () => {
-  const guardPath = path.join(REPO_ROOT, "tiara-rs/crates/tiara-guard/src/lib.rs");
-  assert.equal(fs.existsSync(guardPath), true, "tiara-guard/src/lib.rs must exist");
+  const guardPath = path.join(REPO_ROOT, "veto-rs/crates/veto-guard/src/lib.rs");
+  assert.equal(fs.existsSync(guardPath), true, "veto-guard/src/lib.rs must exist");
   const guardSource = fs.readFileSync(guardPath, "utf8");
   const splitLineCount = guardSource.split("\n").length;
   const wcLineCount = guardSource.endsWith("\n")

@@ -461,7 +461,7 @@ test("#112 Direction 2: createMcpBridge captures capabilities, races phone vs de
     input,
     output,
     executeTool: async (name, _args, context) => {
-      assert.equal(name, "tiara_request_approval");
+      assert.equal(name, "veto_request_approval");
       assert.equal(context.supportsUrlElicitation, true);
       return runWithClientUrlElicitation({
         ticket: { id: "t-interop-1", action: "deploy_prod", summary: "Deploy v0.7" },

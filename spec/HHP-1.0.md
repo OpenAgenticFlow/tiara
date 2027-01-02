@@ -1,6 +1,6 @@
 # Human Handoff Protocol envelopes (HHP v1.0) — Internal Specification
 
-**Status:** Stable Draft (`v1.0.0`) · **License:** Apache-2.0 · **Reference Runtimes:** OpenTiara Node.js Core (`src/`) and optional Rust workspace (`tiara-rs/`)
+**Status:** Stable Draft (`v1.0.0`) · **License:** Apache-2.0 · **Reference Runtimes:** OpenVeto Node.js Core (`src/`) and optional Rust workspace (`veto-rs/`)
 
 > **Naming:** `HHP-*` (`HHP-PAGE-V1`, `HHP-APPROVE-V1`, `HHP-RECEIPT-V1`, `HHP-1.0`) are protocol headers and envelopes used inside OpenTiara. They are **not** a separate product name; the product is **OpenTiara**.
 
@@ -24,7 +24,7 @@ The **Human Handoff Protocol (HHP v1.0)** defines a local-first, blind-by-design
 ## 2. Transports
 
 ### 2.1 MCP `stdio` (Primary Local Transport)
-- **Command:** `npx -y opentiara mcp` (or pure-Rust `tiara-rs mcp`).
+- **Command:** `npx -y openveto mcp` (or pure-Rust `veto-rs mcp`).
 - **Framing:** Newline-delimited UTF-8 JSON-RPC 2.0 (NDJSON). `stdout` is strictly reserved for JSON-RPC 2.0 frames; diagnostics and QR codes write to `stderr`.
 - If a local Hub daemon is already running (`~/.opentiara/runtime.json`, `0600`), `opentiara mcp` attaches automatically so concurrent agents share one **Pocket Inbox**.
 
@@ -46,7 +46,7 @@ Agents inside Docker containers, macOS VMs, or remote workflows connect over aut
 ```
 
 - Requires constant-time `Authorization: Bearer <token>` (or same-origin `tiara_session` cookie).
-- Issues `Mcp-Session-Id` on `initialize`, returns `202 Accepted` on notifications, supports `Accept: text/event-stream` and `application/vnd.opentiara.e2e+json` (`tiara-e2e-v1`) encrypted payloads, and works identically on both the Node.js Hub and `tiara-rs`.
+- Issues `Mcp-Session-Id` on `initialize`, returns `202 Accepted` on notifications, supports `Accept: text/event-stream` and `application/vnd.opentiara.e2e+json` (`tiara-e2e-v1`) encrypted payloads, and works identically on both the Node.js Hub and `veto-rs`.
 
 ### 2.3 Authenticated Loopback HTTP + SSE (Non-MCP Clients)
 - `POST /api/handoffs` creates a ticket (`wait: true` blocks until human resolution and returns the sanitized payload).
@@ -142,7 +142,7 @@ When an untrusted agent requires browser access alongside OpenTiara, it **SHOULD
 ## 8. Conformance Verification & JSON Schema
 
 - Normative JSON Schema: [`spec/hhp-1.0.schema.json`](hhp-1.0.schema.json)
-- Black-box cross-runtime conformance suite (validating both Node.js Hub and Rust `tiara-rs` across all 7 suites including `/mcp`):
+- Black-box cross-runtime conformance suite (validating both Node.js Hub and Rust `veto-rs` across all 7 suites including `/mcp`):
 
 ```bash
 npm run conformance

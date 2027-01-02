@@ -20,57 +20,63 @@ function parseArgs(argv) {
   return args;
 }
 
-export function renderOpentiaraFormula({ version, tarballSha256 = null }) {
+export function renderOpenvetoFormula({ version, tarballSha256 = null }) {
   const cleanVer = String(version || "1.1.0").replace(/^v/, "");
   const shaLine = tarballSha256 ? `\n  sha256 "${tarballSha256}"` : "";
-  return `class Opentiara < Formula
-  desc "Open-source Human Sidecar (MCP) for AI agents — Blind OTP, Live Takeover & PAUSED_FOR_HUMAN"
-  homepage "https://github.com/OpenAgenticFlow/tiara"
-  url "https://github.com/OpenAgenticFlow/tiara/archive/refs/tags/v${cleanVer}.tar.gz"${shaLine}
+  return `class Openveto < Formula
+  desc "Open-source approval & veto layer (MCP) for AI agents — State-bound approval, 409 drift veto & DSSE receipts"
+  homepage "https://github.com/OpenAgenticFlow/openveto"
+  url "https://github.com/OpenAgenticFlow/openveto/archive/refs/tags/v${cleanVer}.tar.gz"${shaLine}
   version "${cleanVer}"
   license "Apache-2.0"
-  head "https://github.com/OpenAgenticFlow/tiara.git", branch: "main"
+  head "https://github.com/OpenAgenticFlow/openveto.git", branch: "main"
 
   depends_on "node"
 
   def install
     libexec.install Dir["*"]
+    bin.install_symlink libexec/"src/cli.mjs" => "openveto"
+    bin.install_symlink libexec/"src/cli.mjs" => "veto"
     bin.install_symlink libexec/"src/cli.mjs" => "opentiara"
     bin.install_symlink libexec/"src/cli.mjs" => "tiara"
   end
 
   test do
-    output = shell_output("#{bin}/opentiara --help")
-    assert_match "OpenTiara", output
+    output = shell_output("#{bin}/openveto --help")
+    assert_match "OpenVeto", output
   end
 end
 `;
 }
 
-export function renderTiaraRsFormula({ version, tarballSha256 = null }) {
+export function renderVetoRsFormula({ version, tarballSha256 = null }) {
   const cleanVer = String(version || "1.1.0").replace(/^v/, "");
   const shaLine = tarballSha256 ? `\n  sha256 "${tarballSha256}"` : "";
-  return `class TiaraRs < Formula
-  desc "Pure-Rust OpenTiara Human Sidecar daemon with zeroize vault and <100 LOC HITL guard"
-  homepage "https://github.com/OpenAgenticFlow/tiara"
-  url "https://github.com/OpenAgenticFlow/tiara/archive/refs/tags/v${cleanVer}.tar.gz"${shaLine}
+  return `class VetoRs < Formula
+  desc "Pure-Rust OpenVeto engine daemon with zeroize vault and <100 LOC HITL guard"
+  homepage "https://github.com/OpenAgenticFlow/openveto"
+  url "https://github.com/OpenAgenticFlow/openveto/archive/refs/tags/v${cleanVer}.tar.gz"${shaLine}
   version "${cleanVer}"
   license "Apache-2.0"
-  head "https://github.com/OpenAgenticFlow/tiara.git", branch: "main"
+  head "https://github.com/OpenAgenticFlow/openveto.git", branch: "main"
 
   depends_on "rust" => :build
 
   def install
-    system "cargo", "install", *std_cargo_args(path: "tiara-rs")
+    system "cargo", "install", *std_cargo_args(path: "veto-rs")
   end
 
   test do
-    output = shell_output("#{bin}/tiara-rs guard-check --action navigate")
+    output = shell_output("#{bin}/veto-rs guard-check --action navigate")
     assert_match "PAUSED_FOR_HUMAN", output
   end
 end
 `;
 }
+
+// Backward-compatible aliases
+export const renderOpentiaraFormula = renderOpenvetoFormula;
+export const renderTiaraRsFormula = renderVetoRsFormula;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
   const args = parseArgs(process.argv.slice(2));
@@ -78,15 +84,15 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(im
   const tarballSha256 = args["tarball-sha256"] || args.sha256 || null;
   const outDir = args["out-dir"] || null;
 
-  const opentiaraRb = renderOpentiaraFormula({ version, tarballSha256 });
-  const tiaraRsRb = renderTiaraRsFormula({ version, tarballSha256 });
+  const openvetoRb = renderOpenvetoFormula({ version, tarballSha256 });
+  const vetoRsRb = renderVetoRsFormula({ version, tarballSha256 });
 
   if (outDir) {
     fs.mkdirSync(outDir, { recursive: true });
-    fs.writeFileSync(path.join(outDir, "opentiara.rb"), opentiaraRb, "utf8");
-    fs.writeFileSync(path.join(outDir, "tiara-rs.rb"), tiaraRsRb, "utf8");
+    fs.writeFileSync(path.join(outDir, "openveto.rb"), openvetoRb, "utf8");
+    fs.writeFileSync(path.join(outDir, "veto-rs.rb"), vetoRsRb, "utf8");
     console.log(`Generated Homebrew formulas for v${version} in ${outDir}`);
   } else {
-    process.stdout.write(opentiaraRb);
+    process.stdout.write(openvetoRb);
   }
 }

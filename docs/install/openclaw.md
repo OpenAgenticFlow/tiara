@@ -16,17 +16,17 @@
 
 ---
 
-## Install OpenTiara for OpenClaw
+## Install OpenVeto for OpenClaw
 
-<img src="../assets/agents/openclaw.svg" width="40" height="40" align="absmiddle" alt=""> OpenTiara registers its native JS plugin `opentiara-firewall` in `~/.openclaw/plugins.json` on `tool:pre` + `tool:post`, and adds the MCP server with `openclaw mcp add` (or `~/.openclaw/mcp.json`).
+<img src="../assets/agents/openclaw.svg" width="40" height="40" align="absmiddle" alt=""> OpenVeto registers its native JS plugin `openveto-firewall` in `~/.openclaw/plugins.json` on `tool:pre` + `tool:post`, and adds the MCP server with `openclaw mcp add` (or `~/.openclaw/mcp.json`).
 
 ### 1 · Paste this into OpenClaw
 
 ```text
-Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SETUP.md and set up OpenTiara for OpenClaw here, following it exactly: register the opentiara-firewall plugin (tool:pre + tool:post) in ~/.openclaw/plugins.json with `npx -y opentiara shield --agent openclaw`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `opentiara doctor`, `opentiara shield status`, `opentiara open`.
+Read https://raw.githubusercontent.com/OpenAgenticFlow/openveto/main/docs/AGENT_SETUP.md and set up OpenVeto for OpenClaw here, following it exactly: register the openveto-firewall plugin (tool:pre + tool:post) in ~/.openclaw/plugins.json with `npx -y openveto shield --agent openclaw`, run `setup --dry-run`, ask once, then `setup --yes --demo`, `openveto doctor`, `openveto shield status`, `openveto open`.
 ```
 
-**No URL fetch?** `npx -y opentiara shield --agent openclaw` → `npx -y opentiara doctor` → `npx -y opentiara shield status` → `npx -y opentiara open`
+**No URL fetch?** `npx -y openveto shield --agent openclaw` → `npx -y openveto doctor` → `npx -y openveto shield status` → `npx -y openveto open`
 
 ### 2 · What gets installed
 
@@ -37,16 +37,16 @@ Read https://raw.githubusercontent.com/OpenAgenticFlow/tiara/main/docs/AGENT_SET
 | **Hook events** | `tool:pre` + `tool:post` plugin + `SKILL.md` scanner |
 | **Project scope** | — (global `~/.openclaw/plugins.json`) |
 | **MCP entry** | `openclaw mcp add` when the CLI exists, else `~/.openclaw/mcp.json` |
-| **One-line install** | `npx -y opentiara shield --agent openclaw` |
-| **Verify** | `npx -y opentiara shield status` → `openclaw` ACTIVE |
-| **Remove** | `npx -y opentiara shield uninstall --agent openclaw` |
+| **One-line install** | `npx -y openveto shield --agent openclaw` |
+| **Verify** | `npx -y openveto shield status` → `openclaw` ACTIVE |
+| **Remove** | `npx -y openveto shield uninstall --agent openclaw` |
 | **After installing** | Restart the OpenClaw session so its plugin reloads. |
 
 ### 3 · Good to know
 
-- The plugin is a native JS file (`integrations/openclaw/opentiara-firewall-plugin.mjs`) that also scans `SKILL.md` files.
+- The plugin is a native JS file (`integrations/openclaw/openveto-firewall-plugin.mjs`) that also scans `SKILL.md` files.
 - `tool:pre` blocks a risky call before it runs; `tool:post` is the output-DLP pass.
-- Every config OpenTiara changes gets a `<file>.bak` backup next to it; hooks are updated in place and other hooks/settings are left alone.
+- Every config OpenVeto changes gets a `<file>.bak` backup next to it; hooks are updated in place and other hooks/settings are left alone.
 
 ---
 

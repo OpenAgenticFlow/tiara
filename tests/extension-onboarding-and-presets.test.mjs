@@ -210,7 +210,7 @@ test("#113: PROXY_PRESETS & configureAgentMcp wire opentiara + proxy-wrapped bro
   assert.equal(pwPreset.serverName, "playwright");
   assert.deepEqual(pwPreset.opentiaraEntry.args, [
     "-y",
-    "opentiara",
+    "openveto",
     "mcp",
     "--auto-connect",
     "--cdp-proxy-port",
@@ -218,7 +218,7 @@ test("#113: PROXY_PRESETS & configureAgentMcp wire opentiara + proxy-wrapped bro
   ]);
   assert.deepEqual(pwPreset.proxyEntry.args, [
     "-y",
-    "opentiara",
+    "openveto",
     "proxy",
     "--bridge-elicitation",
     "always",
@@ -243,9 +243,9 @@ test("#113: PROXY_PRESETS & configureAgentMcp wire opentiara + proxy-wrapped bro
       cdpProxyPort: 9223,
     });
     assert.equal(curRes.updated, true);
-    assert.deepEqual(curRes.servers, ["opentiara", "playwright"]);
+    assert.deepEqual(curRes.servers, ["openveto", "playwright"]);
     const cursorJson = JSON.parse(fs.readFileSync(curRes.configPath, "utf8"));
-    assert.ok(cursorJson.mcpServers.opentiara.args.includes("--cdp-proxy-port"));
+    assert.ok(cursorJson.mcpServers.openveto.args.includes("--cdp-proxy-port"));
     assert.ok(cursorJson.mcpServers.playwright.args.includes("proxy"));
 
     // Idempotent second run
@@ -275,7 +275,7 @@ test("#113: PROXY_PRESETS & configureAgentMcp wire opentiara + proxy-wrapped bro
       proxyPreset: "playwright-raw",
     });
     const toml = fs.readFileSync(codexRes.configPath, "utf8");
-    assert.ok(toml.includes("[mcp_servers.opentiara]"));
+    assert.ok(toml.includes("[mcp_servers.openveto]"));
     assert.ok(toml.includes("[mcp_servers.playwright]"));
     assert.ok(!toml.includes("--cdp-proxy-port"));
 

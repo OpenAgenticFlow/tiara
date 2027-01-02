@@ -815,7 +815,7 @@ function runSuite5SandboxAndSupplyChain() {
   const yoloRes = runYoloSelfTest();
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
   const zeroDeps = !pkg.dependencies || Object.keys(pkg.dependencies).length === 0;
-  const guardPath = path.join(REPO_ROOT, "tiara-rs", "crates", "tiara-guard", "src", "lib.rs");
+  const guardPath = path.join(REPO_ROOT, "veto-rs", "crates", "veto-guard", "src", "lib.rs");
   const guardLoc = fs.existsSync(guardPath)
     ? fs.readFileSync(guardPath, "utf8").trimEnd().split(/\r?\n/).length
     : 0;
@@ -825,6 +825,8 @@ function runSuite5SandboxAndSupplyChain() {
     yoloSandboxOk: yoloRes.ok === true && yoloRes.leakedBytes === 0,
     yoloBackend: yoloRes.backend,
     zeroRuntimeDeps: zeroDeps,
+    vetoGuardLoc: guardLoc,
+    vetoGuardUnder100Loc: guardLoc > 0 && guardLoc < 100,
     tiaraGuardLoc: guardLoc,
     tiaraGuardUnder100Loc: guardLoc > 0 && guardLoc < 100,
     versionLockstepOk: verCheck.ok === true,
@@ -834,7 +836,7 @@ function runSuite5SandboxAndSupplyChain() {
   return {
     id: "suite_5_sandbox_and_supply_chain",
     label: "Live OS-Kernel Sandbox & Supply-Chain Hygiene Invariants",
-    ok: checks.yoloSandboxOk && checks.zeroRuntimeDeps && checks.tiaraGuardUnder100Loc && checks.versionLockstepOk,
+    ok: checks.yoloSandboxOk && checks.zeroRuntimeDeps && checks.vetoGuardUnder100Loc && checks.versionLockstepOk,
     durationMs: Number((performance.now() - start).toFixed(1)),
     metrics: checks,
   };

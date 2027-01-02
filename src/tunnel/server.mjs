@@ -43,7 +43,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const WEB_INDEX_PATH = path.join(REPO_ROOT, "src/web/index.html");
 const WEB_SW_PATH = path.join(REPO_ROOT, "src/web/sw.js");
-const ICON_PATH = path.join(REPO_ROOT, "docs/assets/opentiara-icon.png");
+const ICON_PATH = path.join(REPO_ROOT, "docs/assets/openveto-icon.png");
+const ICON_SVG_PATH = path.join(REPO_ROOT, "docs/assets/openveto-icon.svg");
 const AGENTS_ASSET_DIR = path.join(REPO_ROOT, "docs/assets/agents");
 
 import {
@@ -161,7 +162,7 @@ export function createTiaraServer({
   }
 
   async function executeMcpTool(name, args = {}) {
-    if (name === "tiara_status") {
+    if (name === "veto_status") {
       const cdp = await chromeCdpNode.probe();
       return {
         ok: true,
@@ -177,7 +178,7 @@ export function createTiaraServer({
       };
     }
     let created;
-    if (name === "tiara_request_blind_otp") {
+    if (name === "veto_request_blind_otp") {
       created = await activeHandoffQueue.requestBlindOtp({
         agent: args.agent,
         origin: args.origin,
@@ -187,7 +188,7 @@ export function createTiaraServer({
         autoSubmit: Boolean(args.autoSubmit ?? args.auto_submit),
         timeoutSec: args.timeoutSec || args.timeout_sec,
       });
-    } else if (name === "tiara_request_blind_fill") {
+    } else if (name === "veto_request_blind_fill") {
       created = await activeHandoffQueue.requestBlindFill({
         agent: args.agent,
         origin: args.origin,
@@ -197,7 +198,7 @@ export function createTiaraServer({
         autoSubmit: Boolean(args.autoSubmit ?? args.auto_submit),
         timeoutSec: args.timeoutSec || args.timeout_sec,
       });
-    } else if (name === "tiara_request_blind_totp") {
+    } else if (name === "veto_request_blind_totp") {
       created = await activeHandoffQueue.requestBlindTotp({
         agent: args.agent,
         origin: args.origin,
@@ -208,7 +209,7 @@ export function createTiaraServer({
         autoSubmit: Boolean(args.autoSubmit ?? args.auto_submit),
         timeoutSec: args.timeoutSec || args.timeout_sec,
       });
-    } else if (name === "tiara_request_approval") {
+    } else if (name === "veto_request_approval") {
       created = await activeHandoffQueue.requestApproval({
         agent: args.agent,
         action: args.action,
@@ -220,7 +221,7 @@ export function createTiaraServer({
         tabUrl: args.tabUrl || args.tab_url,
         timeoutSec: args.timeoutSec || args.timeout_sec,
       });
-    } else if (name === "tiara_verify_execution") {
+    } else if (name === "veto_verify_execution") {
       return await activeHandoffQueue.verifyApprovedExecution(args.ticketId || args.ticket_id, {
         action: args.action,
         origin: args.origin,
@@ -230,7 +231,7 @@ export function createTiaraServer({
         domTotalSelector: args.domTotalSelector ?? args.dom_total_selector ?? null,
         domTotalTolerance: args.domTotalTolerance ?? args.dom_total_tolerance ?? 0,
       });
-    } else if (name === "tiara_record_outcome") {
+    } else if (name === "veto_record_outcome") {
       return activeHandoffQueue.recordExecutionOutcome(args.ticketId || args.ticket_id, {
         status: args.status,
         idempotencyKey: args.idempotencyKey ?? args.idempotency_key ?? null,
@@ -239,7 +240,7 @@ export function createTiaraServer({
         reconciledBy: null,
         trustedReconciler: false,
       });
-    } else if (name === "tiara_request_takeover") {
+    } else if (name === "veto_request_takeover") {
       created = await activeHandoffQueue.requestTakeover({
         agent: args.agent,
         reason: args.reason,
@@ -397,9 +398,12 @@ export function createTiaraServer({
       const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
       const pathname = url.pathname;
 
-      if (req.method === "GET" && pathname === "/assets/opentiara-icon.png") {
+      if (req.method === "GET" && (pathname === "/assets/openveto-icon.png" || pathname === "/assets/openveto-icon.svg" || pathname === "/assets/opentiara-icon.png")) {
         applySecurityHeaders(res);
-        if (fs.existsSync(ICON_PATH)) {
+        if (pathname.endsWith(".svg") && fs.existsSync(ICON_SVG_PATH)) {
+          res.writeHead(200, { "Content-Type": "image/svg+xml; charset=utf-8" });
+          fs.createReadStream(ICON_SVG_PATH).pipe(res);
+        } else if (fs.existsSync(ICON_PATH)) {
           res.writeHead(200, { "Content-Type": "image/png" });
           fs.createReadStream(ICON_PATH).pipe(res);
         } else {
@@ -442,16 +446,16 @@ export function createTiaraServer({
           res,
           200,
           {
-            name: "OpenTiara Pocket Inbox",
-            short_name: "OpenTiara",
+            name: "OpenVeto Approval Inbox",
+            short_name: "OpenVeto",
             start_url: "/",
             display: "standalone",
-            background_color: "#F4F2EC",
-            theme_color: "#151513",
+            background_color: "#F6F5F0",
+            theme_color: "#141413",
             icons: [
               {
-                src: "/assets/opentiara-icon.png",
-                sizes: "512x512",
+                src: "/assets/openveto-icon.png",
+                sizes: "256x256",
                 type: "image/png",
               },
             ],
@@ -831,7 +835,7 @@ export function createTiaraServer({
           if (!isBearerAuthorized(req)) {
             return sendJson(res, 401, { error: "Unauthorized" });
           }
-          if (String(req.headers["x-tiara-native-bridge"] || "").trim() !== "1") {
+          if (String((req.headers["x-veto-native-bridge"] || req.headers["x-tiara-native-bridge"]) || "").trim() !== "1") {
             return sendJson(res, 403, {
               error: "Missing native-host bridge header (X-Tiara-Native-Bridge: 1).",
               code: "EXTENSION_BRIDGE_HEADER_REQUIRED",

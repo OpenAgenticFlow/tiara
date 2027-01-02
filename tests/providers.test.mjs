@@ -321,7 +321,7 @@ test("HandoffQueue blind_fill settles cleanly on Keychain success, missing/uncon
     input,
     output,
     executeTool: async (name, args) => {
-      assert.equal(name, "tiara_request_blind_fill");
+      assert.equal(name, "veto_request_blind_fill");
       const created = await queueSuccess.requestBlindFill({
         origin: args.origin,
         vaultRef: args.vault_ref ?? args.vaultRef,

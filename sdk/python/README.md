@@ -1,24 +1,24 @@
-<!-- mcp-name: io.github.OpenAgenticFlow/tiara -->
+<!-- mcp-name: io.github.OpenAgenticFlow/openveto -->
 
-# `opentiara` — Zero-Dependency Python SDK (`HHP v1.0` protocol headers)
+# `openveto` — Zero-Dependency Python SDK (`HHP v1.0` protocol headers)
 
-Connect **browser-use**, **Playwright Python**, **LangGraph**, **CrewAI**, or **OpenAI Agents SDK** to your local **OpenTiara** approval layer and blind auth handoff, with **zero third-party dependencies**. On blind paths the secret is injected into the page instead of being returned to the model.
+Connect **browser-use**, **Playwright Python**, **LangGraph**, **CrewAI**, or **OpenAI Agents SDK** to your local **OpenVeto** approval layer and blind auth handoff, with **zero third-party dependencies**. On blind paths the secret is injected into the page instead of being returned to the model.
 
 ## Install
 
 ```bash
-pip install opentiara
+pip install openveto
 # or
-uv add opentiara
+uv add openveto
 ```
 
 ## Quickstart
 
 ```python
-from opentiara import OpenTiaraClient
+from openveto import OpenVetoClient
 
-# Auto-discovers ~/.opentiara/runtime.json from your running Hub
-tiara = OpenTiaraClient(agent="my-python-agent")
+# Auto-discovers ~/.openveto/runtime.json from your running Hub
+tiara = OpenVetoClient(agent="my-python-agent")
 
 # 1. Blind TOTP (RFC 6238 injected straight into Chrome DOM; not returned to the model)
 tiara.request_blind_totp(

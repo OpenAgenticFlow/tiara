@@ -596,9 +596,9 @@ test("Desktop UX: Menu Bar bundles OpenTiara logo PNG & compiles cleanly, and HI
   assert.ok(fwCard.body.includes("• Keep Blocked"));
   assert.equal((fwCard.body.match(emojiRe) || []).length, 1, "Expected at most 1 status emoji in firewall popup");
 
-  // Ensure OpenTiaraMenuBar.swift rebuildMenu() never pairs SF Symbol menuIcon with duplicate emojis in NSMenuItem titles
+  // Ensure OpenVetoMenuBar.swift rebuildMenu() never pairs SF Symbol menuIcon with duplicate emojis in NSMenuItem titles
   const swiftSrc = fs.readFileSync(
-    path.join(REPO_ROOT, "desktop", "macos-menubar", "OpenTiaraMenuBar.swift"),
+    path.join(REPO_ROOT, "desktop", "macos-menubar", "OpenVetoMenuBar.swift"),
     "utf8",
   );
   const rebuildSection = swiftSrc.slice(swiftSrc.indexOf("private func rebuildMenu()"));
@@ -614,7 +614,7 @@ test("Desktop UX: Menu Bar bundles OpenTiara logo PNG & compiles cleanly, and HI
       const built = buildMacOsMenuBarApp({ homeDir: tmpHome, force: true });
       assert.equal(built.ok, true);
       const paths = getMacOsMenuBarPaths({ homeDir: tmpHome });
-      assert.equal(fs.existsSync(path.join(paths.resourcesDir, "opentiara-icon.png")), true);
+      assert.equal(fs.existsSync(path.join(paths.resourcesDir, "openveto-icon.png")), true);
       const selfTest = spawnSync(paths.binaryPath, ["--self-test"], { encoding: "utf8" });
       assert.equal(selfTest.status, 0, selfTest.stderr);
       assert.equal(JSON.parse(selfTest.stdout).ok, true);

@@ -276,13 +276,13 @@ export function renderPairingLockHtml(errorMessage = "") {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="apple-touch-icon" href="/assets/opentiara-icon.png" />
+  <link rel="apple-touch-icon" href="/assets/openveto-icon.png" />
   <title>OpenTiara · Pair Pocket Device</title>
 </head>
 <body style="margin:0;background:#F4F2EC;color:#151513;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',Inter,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px;">
   <main style="width:100%;max-width:440px;background:#FFFFFF;border:1px solid #E2DDD3;border-top:3.5px solid #D97706;border-radius:18px;padding:28px;box-shadow:0 16px 40px rgba(20,20,19,0.07);">
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
-      <img src="/assets/opentiara-icon.png" alt="OpenTiara" width="40" height="40" style="border-radius:11px;border:1px solid #E2DDD3;" />
+      <img src="/assets/openveto-icon.png" alt="OpenVeto" width="40" height="40" style="border-radius:11px;border:1px solid #E2DDD3;" />
       <div>
         <h1 style="margin:0;font-size:18px;font-weight:700;letter-spacing:-0.02em;">OpenTiara · Desktop Console</h1>
         <p style="margin:2px 0 0;font-size:11.5px;color:#6B665D;font-family:ui-monospace,Menlo,monospace;">AI Agent Firewall &amp; Action Approval · HHP v1.0</p>
