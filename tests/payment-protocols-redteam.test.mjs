@@ -534,3 +534,103 @@ test("x402 rejects payment payload with untrusted customer identity fields but i
   assert.equal(res.outcome, "EXECUTED");
   assert.equal(res.receipt.humanApproval.required, false);
 });
+
+// ---------------------------------------------------------------------------
+// x402 on Nano (XNO)
+// ---------------------------------------------------------------------------
+
+const XNO = 10n ** 30n; // raw per XNO
+const NANO_PAY_TO = `nano_1${"1".repeat(51)}hifc8npp`;
+const NANO_OTHER = `nano_3${"t".repeat(59)}`;
+const NANO_POLICY = Object.freeze({
+  network: "nano",
+  asset: "XNO",
+  decimals: undefined,
+  allowedPayTo: [NANO_PAY_TO],
+  perTxCap: String(5n * XNO),
+  sessionCap: String(8n * XNO),
+  dailyCap: String(20n * XNO),
+  autoApproveBelow: String(XNO),
+});
+
+function nanoChallenge(fx, nonce, amount, opts = {}) {
+  return fx.x402.challenge({
+    network: "nano",
+    asset: "XNO",
+    payTo: NANO_PAY_TO,
+    amount: String(amount),
+    nonce,
+    ...opts,
+  });
+}
+
+test("x402 on Nano executes a small XNO payment with exact raw accounting", () => {
+  const fx = createPaymentFixtures();
+  const adapter = fx.x402.adapter(NANO_POLICY);
+  const amount = XNO / 4n + 1n; // 0.25 XNO + 1 raw: must not lose the last raw
+  const challenge = nanoChallenge(fx, "x402-nonce-nano-0001", amount);
+  const res = adapter.authorize({
+    challenge,
+    payment: { to: NANO_PAY_TO, value: String(amount), nonce: challenge.nonce },
+    now: NOW_MS,
+  });
+  assert.equal(res.outcome, "EXECUTED");
+  assert.equal(res.receipt.amount, `0.25${"0".repeat(27)}1`);
+  assert.equal(res.receipt.amountAtomic, String(amount));
+  assert.equal(res.receipt.payTo, NANO_PAY_TO);
+  assert.equal(adapter.getSessionSpend(), amount);
+  assert.equal(adapter.authorize({ challenge, now: NOW_MS }).code, "NONCE_REPLAY");
+
+  const offByOneRaw = nanoChallenge(fx, "x402-nonce-nano-0002", amount);
+  assert.equal(
+    adapter.authorize({ challenge: offByOneRaw, payment: { value: String(amount - 1n) }, now: NOW_MS }).code,
+    "PAYMENT_VALUE_MISMATCH",
+  );
+});
+
+test("x402 on Nano asks for approval above the threshold and binds it to the challenge", () => {
+  const fx = createPaymentFixtures();
+  const adapter = fx.x402.adapter(NANO_POLICY);
+  const challenge = nanoChallenge(fx, "x402-nonce-nano-0003", 2n * XNO);
+  const pending = adapter.authorize({ challenge, now: NOW_MS });
+  assert.equal(pending.outcome, "APPROVAL_REQUIRED");
+  assert.equal(pending.approvalRequest.amountFormatted, `2.${"0".repeat(30)}`);
+
+  const approval = fx.x402.approval(challenge);
+  const swapped = nanoChallenge(fx, "x402-nonce-nano-0003", 2n * XNO + 1n);
+  assert.equal(adapter.authorize({ challenge: swapped, approval, now: NOW_MS }).code, "APPROVAL_BINDING_MISMATCH");
+  assert.equal(adapter.authorize({ challenge, approval, now: NOW_MS }).outcome, "EXECUTED");
+});
+
+test("x402 on Nano enforces recipient, per-transaction, session and amount limits", () => {
+  const fx = createPaymentFixtures();
+  const adapter = fx.x402.adapter({ ...NANO_POLICY, autoApproveBelow: String(5n * XNO) });
+  const code = (nonce, amount, opts) =>
+    adapter.authorize({ challenge: nanoChallenge(fx, nonce, amount, opts), now: NOW_MS }).code;
+
+  assert.equal(code("x402-nonce-nano-0010", XNO, { payTo: NANO_OTHER }), "PAY_TO_NOT_ALLOWED");
+  assert.equal(code("x402-nonce-nano-0011", XNO, { payTo: DEFAULT_PAY_TO }), "INVALID_PAY_TO");
+  assert.equal(code("x402-nonce-nano-0012", XNO, { payTo: NANO_PAY_TO.slice(0, -1) }), "INVALID_PAY_TO");
+  assert.equal(code("x402-nonce-nano-0013", 5n * XNO + 1n), "PER_TX_CAP_EXCEEDED");
+  assert.equal(code("x402-nonce-nano-0014", 2n ** 128n), "AMOUNT_OUT_OF_BOUNDS");
+  assert.equal(code("x402-nonce-nano-0015", "9".repeat(40)), "INVALID_AMOUNT");
+  assert.equal(code("x402-nonce-nano-0016", 5n * XNO), undefined);
+  assert.equal(code("x402-nonce-nano-0017", 3n * XNO + 1n), "SESSION_CAP_EXCEEDED");
+  assert.equal(code("x402-nonce-nano-0018", 3n * XNO), undefined);
+});
+
+test("x402 on Nano needs explicit caps and does not loosen the EVM rules", () => {
+  const fx = createPaymentFixtures();
+  for (const field of ["perTxCap", "sessionCap", "dailyCap"]) {
+    assert.throws(() => fx.x402.adapter({ ...NANO_POLICY, [field]: undefined }), new RegExp(`${field} must be set`));
+  }
+  assert.throws(() => fx.x402.adapter({ ...NANO_POLICY, allowedPayTo: [DEFAULT_PAY_TO] }), /allowedPayTo/);
+  assert.throws(() => fx.x402.adapter({ allowedPayTo: [NANO_PAY_TO] }), /allowedPayTo/);
+  assert.throws(() => fx.x402.adapter({ perTxCap: String(XNO) }), /perTxCap/);
+  assert.doesNotThrow(() => fx.x402.adapter({ ...NANO_POLICY, network: "nano:mainnet" }));
+
+  const evm = fx.x402.adapter();
+  const send = (nonce, opts) => evm.authorize({ challenge: fx.x402.challenge({ nonce, ...opts }), now: NOW_MS }).code;
+  assert.equal(send("x402-nonce-nano-0020", { payTo: NANO_PAY_TO }), "INVALID_PAY_TO");
+  assert.equal(send("x402-nonce-nano-0021", { amount: String(XNO) }), "INVALID_AMOUNT");
+});

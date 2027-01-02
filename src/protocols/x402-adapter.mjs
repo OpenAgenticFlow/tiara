@@ -24,6 +24,7 @@
 
 import {
   MAX_ATOMIC_AMOUNT,
+  MAX_NANO_RAW_AMOUNT,
   PAY_RECEIPT_SCHEMA,
   assertBindingFields,
   assertNonce,
@@ -43,7 +44,29 @@ export const X402_CHALLENGE_DIGEST_PROTOCOL = "X402-CHALLENGE-V1";
 
 const DEFAULT_MAX_VALIDITY_MS = 600_000;
 const DEFAULT_MAX_SKEW_MS = 300_000;
-const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+
+// Address format, unit size and amount ceiling per network family.
+const EVM_RULES = Object.freeze({
+  addressRe: /^0x[0-9a-fA-F]{40}$/,
+  addressHint: "0x-prefixed 20-byte address",
+  decimals: 6,
+  maxAtomic: MAX_ATOMIC_AMOUNT,
+  defaultCaps: Object.freeze({ perTxCap: "50000000", sessionCap: "100000000", dailyCap: "250000000" }),
+});
+const NANO_RULES = Object.freeze({
+  addressRe: /^nano_[13][13-9a-km-uw-z]{59}$/,
+  addressHint: "nano_ address",
+  decimals: 30,
+  maxAtomic: MAX_NANO_RAW_AMOUNT,
+  // The EVM defaults are dollar amounts in USDC units, so Nano caps must be set explicitly.
+  defaultCaps: null,
+});
+
+/** `nano` and `nano:<chain>` use Nano (XNO) rules; every other network keeps the EVM rules. */
+function networkRules(network) {
+  return network === "nano" || network.startsWith("nano:") ? NANO_RULES : EVM_RULES;
+}
+
 const REQUIRED_CHALLENGE_FIELDS = [
   "scheme",
   "network",
@@ -156,9 +179,9 @@ export function x402ApprovalBinding(challenge) {
   };
 }
 
-function policyAtomic(value, field, { allowZero = false } = {}) {
+function policyAtomic(value, field, { allowZero = false, maxAtomic = MAX_ATOMIC_AMOUNT } = {}) {
   try {
-    return parseAtomic(typeof value === "string" ? value : String(value), { field, allowZero });
+    return parseAtomic(typeof value === "string" ? value : String(value), { field, allowZero, maxAtomic });
   } catch (err) {
     throw new Error(`Invalid x402 policy ${field}: ${err.message}`);
   }
@@ -167,6 +190,7 @@ function policyAtomic(value, field, { allowZero = false } = {}) {
 export class X402Adapter {
   #trustedKeys;
   #policy;
+  #rules;
   #usedNonces = new Set();
   #sessionSpend = new Map();
   #dailySpend = new Map();
@@ -174,9 +198,20 @@ export class X402Adapter {
 
   constructor({ trustedKeys = {}, policy = {} } = {}) {
     this.#trustedKeys = trustedKeys;
+    const network = String(policy.network ?? "").toLowerCase();
+    const rules = networkRules(network);
+    const { maxAtomic } = rules;
+    this.#rules = rules;
+    const cap = (field) => {
+      const value = policy[field] ?? rules.defaultCaps?.[field];
+      if (value === undefined) {
+        throw new Error(`x402 policy ${field} must be set for network "${network}".`);
+      }
+      return policyAtomic(value, field, { maxAtomic });
+    };
     const allowedPayTo = Array.isArray(policy.allowedPayTo) ? policy.allowedPayTo : [];
     for (const addr of allowedPayTo) {
-      if (typeof addr !== "string" || !ADDRESS_RE.test(addr)) {
+      if (typeof addr !== "string" || !rules.addressRe.test(addr)) {
         throw new Error(`Invalid x402 policy allowedPayTo entry: ${String(addr)}`);
       }
     }
@@ -191,16 +226,17 @@ export class X402Adapter {
       : [];
     this.#policy = {
       scheme: String(policy.scheme ?? "exact").toLowerCase(),
-      network: String(policy.network ?? "").toLowerCase(),
+      network,
       asset: String(policy.asset ?? "").toLowerCase(),
-      decimals: Number.isSafeInteger(policy.decimals) ? policy.decimals : 6,
+      decimals: Number.isSafeInteger(policy.decimals) ? policy.decimals : rules.decimals,
       allowedPayTo: new Set(allowedPayTo.map((addr) => addr.toLowerCase())),
       allowedResourceOrigins: new Set(allowedOrigins),
-      perTxCap: policyAtomic(policy.perTxCap ?? "50000000", "perTxCap"),
-      sessionCap: policyAtomic(policy.sessionCap ?? "100000000", "sessionCap"),
-      dailyCap: policyAtomic(policy.dailyCap ?? "250000000", "dailyCap"),
+      perTxCap: cap("perTxCap"),
+      sessionCap: cap("sessionCap"),
+      dailyCap: cap("dailyCap"),
       autoApproveBelow: policyAtomic(policy.autoApproveBelow ?? "0", "autoApproveBelow", {
         allowZero: true,
+        maxAtomic,
       }),
       maxValidityMs: Number.isFinite(policy.maxValidityMs) ? policy.maxValidityMs : DEFAULT_MAX_VALIDITY_MS,
       maxSkewMs: Number.isFinite(policy.maxSkewMs) ? policy.maxSkewMs : DEFAULT_MAX_SKEW_MS,
@@ -248,6 +284,7 @@ export class X402Adapter {
 
   #authorize({ rawChallenge, sessionId, payment, approval, now }) {
     const policy = this.#policy;
+    const { addressRe, addressHint, maxAtomic } = this.#rules;
     const challenge = parseX402Challenge(rawChallenge);
 
     // ---- 1. Scheme / network / asset match --------------------------------
@@ -262,8 +299,8 @@ export class X402Adapter {
     }
 
     // ---- 2. Recipient pinning --------------------------------------------
-    if (!ADDRESS_RE.test(challenge.payTo)) {
-      reject("INVALID_PAY_TO", "payTo is not a valid 0x-prefixed 20-byte address.");
+    if (!addressRe.test(challenge.payTo)) {
+      reject("INVALID_PAY_TO", `payTo is not a valid ${addressHint}.`);
     }
     const payTo = challenge.payTo.toLowerCase();
     if (!policy.allowedPayTo.has(payTo)) {
@@ -291,7 +328,7 @@ export class X402Adapter {
     }
 
     // ---- 4. Amount + per-transaction cap ----------------------------------
-    const amount = parseAtomic(challenge.maxAmountRequired, { field: "maxAmountRequired" });
+    const amount = parseAtomic(challenge.maxAmountRequired, { field: "maxAmountRequired", maxAtomic });
     if (amount > policy.perTxCap) {
       reject("PER_TX_CAP_EXCEEDED", "Challenge amount exceeds the per-transaction cap.");
     }
@@ -333,7 +370,7 @@ export class X402Adapter {
         }
       }
       if (payment.value !== undefined) {
-        const value = parseAtomic(payment.value, { field: "payment.value" });
+        const value = parseAtomic(payment.value, { field: "payment.value", maxAtomic });
         if (value !== amount) {
           reject("PAYMENT_VALUE_MISMATCH", "payment.value does not match maxAmountRequired.");
         }
