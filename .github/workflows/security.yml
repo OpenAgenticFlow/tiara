@@ -58,6 +58,6 @@ jobs:
 
       - name: Attest SLSA Build Provenance (main branch)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: veto-rs/target/x86_64-unknown-linux-musl/release/veto-rs

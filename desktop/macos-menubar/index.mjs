@@ -137,8 +137,12 @@ ${argsXml}
 }
 
 export function computeSwiftSourceHash(swiftPath = MACOS_MENUBAR_SWIFT_PATH) {
-  const raw = fs.readFileSync(swiftPath);
-  return crypto.createHash("sha256").update(raw).digest("hex");
+  const hash = crypto.createHash("sha256");
+  hash.update(fs.readFileSync(swiftPath));
+  if (swiftPath === MACOS_MENUBAR_SWIFT_PATH && fs.existsSync(MACOS_MENUBAR_ICON_PNG_PATH)) {
+    hash.update(fs.readFileSync(MACOS_MENUBAR_ICON_PNG_PATH));
+  }
+  return hash.digest("hex");
 }
 
 export function isProcessAlive(pid) {

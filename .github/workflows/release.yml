@@ -56,7 +56,7 @@ jobs:
           rm -rf dist
 
       - name: Generate SLSA build provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: "veto-rs-*-${{ matrix.target }}.tar.gz"
 
@@ -109,7 +109,7 @@ jobs:
           node scripts/package-extension.mjs --tag "$TAG" --out "openveto-chrome-extension-${TAG}.zip"
 
       - name: Generate SLSA build provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: "openveto-chrome-extension-*.zip"
 
@@ -189,8 +189,13 @@ jobs:
           if [ -n "$NPM_TOKEN_INPUT" ]; then
             printf "//registry.npmjs.org/:_authToken=%s\n" "$NPM_TOKEN_INPUT" > "$HOME/.npmrc"
             chmod 600 "$HOME/.npmrc"
-            npm publish --provenance --access public
-            rm -f "$HOME/.npmrc"
+            if ! npm publish --provenance --access public; then
+              echo "NPM_TOKEN publish failed; falling back to pure OIDC Trusted Publishing..."
+              rm -f "$HOME/.npmrc"
+              npm publish --provenance --access public
+            else
+              rm -f "$HOME/.npmrc"
+            fi
           else
             npm publish --provenance --access public
           fi
@@ -319,13 +324,18 @@ jobs:
             cargo package --list --manifest-path veto-rs/Cargo.toml -p "$pkg"
           done
 
-      - name: Publish 5 crates in topological DAG order when CARGO_REGISTRY_TOKEN is configured
+      - name: Authenticate via crates.io Trusted Publishing (OIDC, optional)
+        id: crates_oidc
+        continue-on-error: true
+        uses: rust-lang/crates-io-auth-action@v1
+
+      - name: Publish 5 crates in topological DAG order when crates.io auth is configured
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates_oidc.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
         run: |
           set -euo pipefail
           if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
-            echo "::error::CARGO_REGISTRY_TOKEN secret not set."
+            echo "::error::Neither crates.io OIDC token nor CARGO_REGISTRY_TOKEN secret is available."
             exit 1
           fi
           publish_one() {
@@ -345,10 +355,10 @@ jobs:
               sleep "$wait_after"
             fi
           }
-          publish_one veto-guard     veto-rs/crates/veto-guard/Cargo.toml     20
-          publish_one veto-firewall  veto-rs/crates/veto-firewall/Cargo.toml  20
-          publish_one veto-mcp-proxy veto-rs/crates/veto-mcp-proxy/Cargo.toml 10
-          publish_one veto-sandbox   veto-rs/crates/veto-sandbox/Cargo.toml   10
+          publish_one veto-guard     veto-rs/crates/veto-guard/Cargo.toml     30
+          publish_one veto-firewall  veto-rs/crates/veto-firewall/Cargo.toml  30
+          publish_one veto-mcp-proxy veto-rs/crates/veto-mcp-proxy/Cargo.toml 15
+          publish_one veto-sandbox   veto-rs/crates/veto-sandbox/Cargo.toml   15
           publish_one veto-rs        veto-rs/Cargo.toml                        0
 
   publish-pypi:
@@ -422,7 +432,7 @@ jobs:
           fi
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
-          TARBALL="opentiara-${TAG}.tar.gz"
+          TARBALL="openveto-${TAG}.tar.gz"
           curl --fail --location --silent --show-error \
             -o "$TARBALL" "https://github.com/OpenAgenticFlow/openveto/archive/refs/tags/${TAG}.tar.gz"
           SHA="$(sha256sum "$TARBALL" | awk '{print $1}')"
@@ -441,5 +451,5 @@ jobs:
             exit 0
           fi
           git add Formula/openveto.rb Formula/veto-rs.rb
-          git commit -m "chore(formula): bump opentiara & veto-rs to ${TAG}"
+          git commit -m "chore(formula): bump openveto & veto-rs to ${TAG}"
           git push origin main

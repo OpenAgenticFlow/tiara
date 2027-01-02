@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -38,8 +39,19 @@ export function ensureMacOsIcns({
 } = {}) {
   if (platform !== "darwin") return null;
   const icnsPath = path.join(cacheDir, "opentiara.icns");
-  if (fs.existsSync(icnsPath)) return icnsPath;
-  if (!pngPath || !fs.existsSync(pngPath)) return null;
+  const icnsHashPath = `${icnsPath}.sha256`;
+  const hasPng = Boolean(pngPath && fs.existsSync(pngPath));
+  const pngSha = hasPng
+    ? crypto.createHash("sha256").update(fs.readFileSync(pngPath)).digest("hex")
+    : null;
+  if (fs.existsSync(icnsPath)) {
+    if (!hasPng) return icnsPath;
+    const cachedSha = fs.existsSync(icnsHashPath)
+      ? fs.readFileSync(icnsHashPath, "utf8").trim()
+      : "";
+    if (cachedSha === pngSha) return icnsPath;
+  }
+  if (!hasPng) return null;
 
   let tmpDir = null;
   try {
@@ -76,9 +88,10 @@ export function ensureMacOsIcns({
     });
     if (!rIcon || rIcon.status !== 0 || !fs.existsSync(icnsPath)) return null;
     try {
+      fs.writeFileSync(icnsHashPath, `${pngSha}\n`, { mode: 0o600 });
       fs.chmodSync(icnsPath, 0o644);
     } catch {
-      // ignore chmod errors
+      // ignore chmod/hash write errors
     }
     return icnsPath;
   } catch {
