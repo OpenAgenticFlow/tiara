@@ -78,6 +78,16 @@ const x = x402.authorize({ challenge, sessionId, payment, approval, now });
 // x.outcome: "EXECUTED" | "APPROVAL_REQUIRED" | "REJECTED"
 ```
 
+`network: "nano"` (or `"nano:<chain>"`) switches the x402 adapter to Nano (XNO)
+rules: `payTo` must be a `nano_` address, amounts are raw (1 XNO = 10^30 raw,
+`decimals` defaults to 30), and `perTxCap`, `sessionCap` and `dailyCap` must be
+set because the built-in caps are USDC amounts. The address check covers the
+format only, not the checksum; `allowedPayTo` still requires an exact match.
+
+```js
+const nano = createX402Adapter({ trustedKeys, policy: { scheme: "exact", network: "nano", asset: "XNO", allowedPayTo: ["nano_..."], perTxCap: "5" + "0".repeat(30), sessionCap: "1" + "0".repeat(31), dailyCap: "2" + "0".repeat(31), autoApproveBelow: "1" + "0".repeat(30) } });
+```
+
 All three adapters are **stateful per instance** (single-use nonces/tokens,
 cumulative spend, idempotency keys). Create a fresh instance per session/test.
 

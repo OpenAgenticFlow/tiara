@@ -257,6 +257,7 @@ export const CURRENCY_DECIMALS = Object.freeze({
 // Absurd-value ceilings that also catch 2^53+ overflow payloads.
 export const MAX_DECIMAL_MINOR = 10n ** 15n; // 10 trillion whole units at 2 decimals
 export const MAX_ATOMIC_AMOUNT = 10n ** 15n; // 1 billion USDC at 6 decimals
+export const MAX_NANO_RAW_AMOUNT = 2n ** 128n - 1n; // Nano (XNO) balances are 128-bit; 1 XNO = 10^30 raw
 
 /**
  * Parses a strict decimal amount string (e.g. "129.00") into BigInt minor units.
@@ -318,7 +319,8 @@ export function parseAtomic(
   if (typeof raw !== "string") {
     reject("INVALID_AMOUNT", `${field} must be an atomic-unit integer string, got ${typeof raw}.`);
   }
-  if (!/^(0|[1-9]\d{0,19})$/.test(raw)) {
+  const maxDigits = Math.max(20, maxAtomic.toString().length);
+  if (raw.length > maxDigits || !/^(0|[1-9]\d*)$/.test(raw)) {
     reject("INVALID_AMOUNT", `${field} is not a canonical atomic-unit integer string.`);
   }
   const value = BigInt(raw);
