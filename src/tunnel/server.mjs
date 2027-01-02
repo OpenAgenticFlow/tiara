@@ -168,7 +168,7 @@ export function createTiaraServer({
         ok: true,
         cdpConnected: Boolean(cdp?.connected),
         cdpTabs: (cdp?.tabs || []).map((t) => sanitizeCdpTabForLlm(t)),
-        activeHandoffs: activeHandoffQueue.listTickets().map((h) => ({
+        activeHandoffs: activeHandoffQueue.listTickets({ light: true }).map((h) => ({
           id: h.id,
           kind: h.kind,
           agent: h.agent,
@@ -899,8 +899,9 @@ export function createTiaraServer({
         };
 
         if (req.method === "GET" && pathname === "/api/status") {
-          const tickets = activeHandoffQueue.listTickets().map(sanitizeTicketForCaller);
-          if (url.searchParams.get("light") === "1") {
+          const isLight = url.searchParams.get("light") === "1";
+          const tickets = activeHandoffQueue.listTickets({ light: isLight }).map(sanitizeTicketForCaller);
+          if (isLight) {
             return sendJson(res, 200, {
               ok: true,
               runs: orchestrator.listRuns(),

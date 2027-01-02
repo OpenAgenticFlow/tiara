@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveRuntimePath } from "../core/paths.mjs";
+import { resolveRuntimePath, resolveRuntimePathCandidates } from "../core/paths.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -93,19 +93,31 @@ export function removeOwnRuntimeFile(runtimePath) {
   }
 }
 
-export async function probeRunningHub(runtimePath) {
+async function probeSingleRuntimeFile(runtimePath) {
   try {
     if (!fs.existsSync(runtimePath)) return null;
     const info = JSON.parse(fs.readFileSync(runtimePath, "utf8"));
     if (!info?.baseUrl || !info?.token) return null;
-    const res = await fetch(`${info.baseUrl}/api/status`, {
+    const res = await fetch(`${info.baseUrl}/api/status?light=1`, {
       headers: { Authorization: `Bearer ${info.token}` },
       signal: AbortSignal.timeout(1000),
     });
     if (!res.ok) return null;
-    return info;
+    return { ...info, runtimePath };
   } catch {
     return null;
   }
+}
+
+export async function probeRunningHub(runtimePath = DEFAULT_RUNTIME_PATH) {
+  const candidates =
+    !runtimePath || runtimePath === DEFAULT_RUNTIME_PATH
+      ? resolveRuntimePathCandidates()
+      : [runtimePath];
+  for (const candidate of candidates) {
+    const found = await probeSingleRuntimeFile(candidate);
+    if (found) return found;
+  }
+  return null;
 }
 

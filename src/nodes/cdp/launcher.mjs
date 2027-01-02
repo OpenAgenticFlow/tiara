@@ -156,6 +156,17 @@ export function discoverLocalChromeCdp({
   env = process.env,
   candidateDirs = null,
 } = {}) {
+  // Never probe the host machine's personal Chrome profile during automated tests
+  // or when explicitly disabled, preventing Chrome 136+ "Allow remote debugging?" dialogs.
+  if (
+    !Array.isArray(candidateDirs) &&
+    (env?.OPENVETO_NO_HOST_CHROME_DISCOVERY === "1" ||
+      env?.OPENTIARA_NO_HOST_CHROME_DISCOVERY === "1" ||
+      Boolean(env?.NODE_TEST_CONTEXT))
+  ) {
+    return null;
+  }
+
   const dirs = Array.isArray(candidateDirs)
     ? candidateDirs
     : getDefaultChromeProfileDirs({ platform, homeDir, env });

@@ -77,8 +77,30 @@ export class SpendingLedger {
 
   #appendEvent(ev) {
     this.#applyEvent(ev);
+    this.#pruneStaleReservations(Number(ev?.tsMs) || Date.now());
     if (!this.#filePath) return;
     appendJsonl(this.#filePath, ev);
+  }
+
+  #pruneStaleReservations(nowMs = Date.now()) {
+    if (this.#reservations.size <= 256) return 0;
+    const staleCutoff = nowMs - 2 * DEFAULT_WINDOW_MS;
+    let pruned = 0;
+    for (const [ticketId, rec] of this.#reservations.entries()) {
+      if (rec.status === "PENDING") continue;
+      if (
+        (rec.status === "RELEASED" || rec.status === "COMMITTED") &&
+        (rec.updatedAtMs || rec.createdAtMs) < staleCutoff
+      ) {
+        this.#reservations.delete(ticketId);
+        pruned += 1;
+      }
+    }
+    return pruned;
+  }
+
+  get reservationCount() {
+    return this.#reservations.size;
   }
 
   #ensureMerchant(merchantId) {

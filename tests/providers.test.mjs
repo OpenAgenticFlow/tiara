@@ -139,7 +139,7 @@ test(
     const handoffQueue = new HandoffQueue({
       vault,
       simulatorNode,
-      chromeCdpNode: new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:9222" }),
+      chromeCdpNode: new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:19222" }),
     });
 
     const ghOtp = await handoffQueue.requestBlindOtp({
@@ -291,7 +291,7 @@ test("createKeychainSecretResolver handles macOS lookup, whitespace preservation
 test("HandoffQueue blind_fill settles cleanly on Keychain success, missing/unconfigured, and DOM failure with zero leak", async () => {
   const vault = new BlindOtpVault();
   const simulatorNode = new SimulatorNode();
-  const chromeCdpNode = new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:9222" });
+  const chromeCdpNode = new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:19222" });
 
   // 1. Keychain success + MCP stdout zero-leak check
   const canarySecret = "K3ych4in_S3cr3t_!99";
@@ -401,7 +401,7 @@ test("HandoffQueue blind_fill settles cleanly on Keychain success, missing/uncon
   assert.equal(missingWait.code, "KEYCHAIN_ITEM_NOT_FOUND");
 
   // 4. DOM injection failure (DOM_ORIGIN_MISMATCH) settles wait() cleanly instead of hanging!
-  const fakeCdpNode = new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:9222" });
+  const fakeCdpNode = new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:19222" });
   fakeCdpNode.findTabByUrl = async () => ({
     wsUrl: "ws://127.0.0.1:9222/devtools/page/99",
     url: "https://portal.resident.example/login",

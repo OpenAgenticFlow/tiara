@@ -164,7 +164,39 @@ function parseAnchorInput(anchorInput) {
  * Detects truncation, head-hash rewrite, and invalid P-256 co-signatures.
  */
 export function verifyAuditAgainstAnchor(input, anchorInput, { publicKeySpki = null } = {}) {
-  const chainResult = verifyAuditChain(input);
+  // Read/parse disk JSONL at most once so chain verification and anchor lookup share the same array.
+  let loadedEntries = null;
+  if (typeof input === "string") {
+    if (!fs.existsSync(input)) {
+      loadedEntries = [];
+    } else {
+      const lines = fs
+        .readFileSync(input, "utf8")
+        .split(/\r?\n/)
+        .filter((l) => l.trim().length > 0);
+      loadedEntries = [];
+      for (let i = 0; i < lines.length; i += 1) {
+        try {
+          loadedEntries.push(JSON.parse(lines[i]));
+        } catch {
+          return {
+            valid: false,
+            code: "CHAIN_BROKEN",
+            count: lines.length,
+            brokenAtSeq: i + 1,
+            reason: `Malformed JSON at line ${i + 1}`,
+            anchoredSeq: null,
+            anchoredHash: null,
+            cosigned: false,
+          };
+        }
+      }
+    }
+  } else if (Array.isArray(input)) {
+    loadedEntries = input;
+  }
+
+  const chainResult = verifyAuditChain(loadedEntries ?? input);
   if (!chainResult.valid) {
     return { ...chainResult, code: "CHAIN_BROKEN", anchoredSeq: null, anchoredHash: null, cosigned: false };
   }
@@ -220,7 +252,7 @@ export function verifyAuditAgainstAnchor(input, anchorInput, { publicKeySpki = n
     };
   }
 
-  const entries = loadEntriesFromInput(input) || [];
+  const entries = loadedEntries || loadEntriesFromInput(input) || [];
   const anchoredEntry = entries.find((e) => e && e.seq === anchor.seq);
   if (!anchoredEntry) {
     return {
@@ -272,6 +304,7 @@ export class AuditLog {
   #filePath;
   #maxEntries;
   #entries = [];
+  #headOffset = 0;
   #seq = 0;
   #lastHash = GENESIS_HASH;
   #anchorSeq = 0;
@@ -279,8 +312,18 @@ export class AuditLog {
 
   constructor({ filePath = null, maxEntries = 2000 } = {}) {
     this.#filePath = filePath || null;
-    this.#maxEntries = maxEntries;
+    this.#maxEntries = Math.max(1, Number(maxEntries) || 2000);
     this.#loadExisting();
+  }
+
+  #activeCount() {
+    return this.#entries.length - this.#headOffset;
+  }
+
+  #compactEntries() {
+    if (this.#headOffset === 0) return;
+    this.#entries = this.#entries.slice(this.#headOffset);
+    this.#headOffset = 0;
   }
 
   #loadExisting() {
@@ -354,11 +397,17 @@ export class AuditLog {
     this.#seq = seq;
     this.#lastHash = hash;
     this.#entries.push(entry);
-    if (this.#entries.length > this.#maxEntries) {
-      const evicted = this.#entries.shift();
+    // O(1) amortized eviction via head-offset cursor (avoids O(N) Array.shift on every record)
+    if (this.#activeCount() > this.#maxEntries) {
+      const evicted = this.#entries[this.#headOffset];
+      this.#entries[this.#headOffset] = undefined;
+      this.#headOffset += 1;
       if (evicted) {
         this.#anchorSeq = evicted.seq;
         this.#anchorPrevHash = evicted.hash;
+      }
+      if (this.#headOffset >= 256 && this.#headOffset * 2 >= this.#entries.length) {
+        this.#compactEntries();
       }
     }
 
@@ -373,7 +422,7 @@ export class AuditLog {
     return {
       seq: this.#seq,
       headHash: this.#lastHash,
-      count: this.#entries.length,
+      count: this.#activeCount(),
       anchorSeq: this.#anchorSeq,
       anchorPrevHash: this.#anchorPrevHash,
     };
@@ -382,8 +431,10 @@ export class AuditLog {
   getEntryBySeq(seq) {
     const targetSeq = Number(seq);
     if (!Number.isInteger(targetSeq) || targetSeq < 1) return null;
-    const inMem = this.#entries.find((e) => e.seq === targetSeq);
-    if (inMem) return inMem;
+    for (let i = this.#headOffset; i < this.#entries.length; i += 1) {
+      const e = this.#entries[i];
+      if (e && e.seq === targetSeq) return e;
+    }
     if (this.#filePath && fs.existsSync(this.#filePath)) {
       try {
         const lines = fs
@@ -403,22 +454,28 @@ export class AuditLog {
 
   list({ limit = 100 } = {}) {
     const n = Math.max(1, Math.min(this.#maxEntries, Number(limit) || 100));
-    return this.#entries.slice(-n).reverse();
+    const start = Math.max(this.#headOffset, this.#entries.length - n);
+    const out = [];
+    for (let i = this.#entries.length - 1; i >= start; i -= 1) {
+      out.push(this.#entries[i]);
+    }
+    return out;
   }
 
   verify() {
-    return this.#filePath
-      ? verifyAuditChain(this.#filePath)
-      : verifyAuditChain(this.#entries, {
-          anchorSeq: this.#anchorSeq,
-          anchorPrevHash: this.#anchorPrevHash,
-        });
+    if (this.#filePath) return verifyAuditChain(this.#filePath);
+    this.#compactEntries();
+    return verifyAuditChain(this.#entries, {
+      anchorSeq: this.#anchorSeq,
+      anchorPrevHash: this.#anchorPrevHash,
+    });
   }
 
   exportJsonl() {
     if (this.#filePath && fs.existsSync(this.#filePath)) {
       return fs.readFileSync(this.#filePath, "utf8");
     }
+    this.#compactEntries();
     return this.#entries.map((e) => JSON.stringify(e)).join("\n") + (this.#entries.length ? "\n" : "");
   }
 }

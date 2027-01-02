@@ -28,7 +28,7 @@ export async function cmdValidate() {
 export async function cmdCdpTabs(cdpUrl, autoConnect = false) {
   const cdp = new ChromeCdpNode({ cdpUrl, autoConnect });
   try {
-    const result = await cdp.probe();
+    const result = await cdp.probe({ allowInteractiveWs: Boolean(autoConnect) });
     if (!result.connected) {
       console.log(`No Chrome CDP listener detected at ${result.cdpUrl}.`);
       console.log(

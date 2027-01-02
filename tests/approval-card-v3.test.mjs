@@ -129,7 +129,7 @@ test("agent SVG assets are served for the Pocket Inbox card and path traversal i
   const workflows = loadWorkflowsFromDir(WORKFLOWS_DIR);
   const vault = new BlindOtpVault();
   const simulatorNode = new SimulatorNode();
-  const chromeCdpNode = new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:9222" });
+  const chromeCdpNode = new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:19222" });
   const orchestrator = new TiaraOrchestrator({
     workflows,
     vault,

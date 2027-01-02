@@ -112,7 +112,7 @@ test("MCP stdio JSON-RPC 2.0 E2E enforces zero-leak blind OTP, takeover handback
       spySecret = payload;
     },
   });
-  const chromeCdpNode = new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:9222" });
+  const chromeCdpNode = new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:19222" });
   const orchestrator = new TiaraOrchestrator({
     workflows,
     vault,

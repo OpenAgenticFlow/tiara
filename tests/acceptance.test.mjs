@@ -117,7 +117,7 @@ test("Acceptance 1: End-to-end spawned MCP stdout + SSE + HTTP zero-leak check f
       injectedSecrets.push(payload);
     },
   });
-  const chromeCdpNode = new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:9222" });
+  const chromeCdpNode = new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:19222" });
   const orchestrator = new TiaraOrchestrator({
     workflows,
     vault,
@@ -409,7 +409,7 @@ test(
       const handoffQueue = new HandoffQueue({
         vault,
         simulatorNode,
-        chromeCdpNode: new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:9222" }),
+        chromeCdpNode: new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:19222" }),
         frameIntervalMs: 0,
       });
 
@@ -522,7 +522,7 @@ test("Acceptance 3: Channel auth (ntfy HMAC + replay) and zero-leak outbound ntf
   const workflows = loadWorkflowsFromDir(WORKFLOWS_DIR);
   const vault = new BlindOtpVault();
   const simulatorNode = new SimulatorNode();
-  const chromeCdpNode = new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:9222" });
+  const chromeCdpNode = new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:19222" });
   const orchestrator = new TiaraOrchestrator({
     workflows,
     vault,

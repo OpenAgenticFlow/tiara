@@ -16,7 +16,7 @@ Usage:
   openveto open     [--ticket <id>] [--view live|firewall|studio] [--hub-url http://127.0.0.1:7742] [--token <TOKEN>] [--no-open] [--json]
   openveto menubar  [start|stop|status|build|install|uninstall] [--rebuild] [--dry-run] [--json]
   openveto watch    [--hub-url http://127.0.0.1:7742] [--token <TOKEN>] [--no-color]
-  openveto demo     [firewall|redteam|onboarding] [--fast] [--json]
+  openveto demo     [firewall|attack-matrix|drift|real-pay|redteam|onboarding] [--fast] [--json]
   openveto setup    [--yes] [--dry-run] [--mode smart|strict|audit] [--demo|--skip-demo] [--no-service] [--no-menubar] [--no-open] [--mobile] [--json]
   openveto start    [--persistent-pair] [--launch-chrome] [--auto-connect] [--keep-awake] [--host 127.0.0.1] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel tailscale|cloudflare|cloudflare-named] [--tunnel-token <TOKEN>] [--public-url <HTTPS_URL>] [--imessage-otp] [--require-e2e] [--no-qr]
   openveto mcp      [--launch-chrome] [--auto-connect] [--port 7742] [--cdp-url http://127.0.0.1:9222] [--cdp-proxy-port 9223] [--tunnel tailscale|cloudflare] [--imessage-otp] [--require-e2e] [--ephemeral] [--no-qr]

@@ -26,6 +26,7 @@ import {
   parseX402Challenge,
   x402ApprovalBinding,
 } from "../../protocols/x402-adapter.mjs";
+import { runLiveAttackMatrix } from "../../protocols/live-attack-demo.mjs";
 import { BlindOtpVault } from "../../vault/index.mjs";
 import { SimulatorNode } from "../../nodes/index.mjs";
 import { DEFAULT_RUNTIME_PATH } from "../shared.mjs";
@@ -493,6 +494,22 @@ async function runRealPayDemo({ json = false } = {}) {
 
 export async function cmdDemo(opts) {
   const target = String(opts._[1] || "firewall").toLowerCase();
+  if (target === "attack-matrix" || target === "attacks") {
+    const report = await runLiveAttackMatrix();
+    if (opts.json) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log("OpenVeto — Live Multi-Protocol Payment Attack Matrix");
+      for (const s of report.scenarios) {
+        const badge = s.blocked && s.dsseVerified ? `VETOED (${s.statusCode} ${s.code})` : "FAILED";
+        console.log(`  • [${s.protocol}] ${s.attack}`);
+        console.log(`    Approved: ${s.approved}  |  Attempted: ${s.attempted}  ->  ${badge} (${s.latencyMs}ms, DSSE=${s.dsseVerified})`);
+      }
+      console.log(`Summary: ${report.blockedCount}/${report.totalScenarios} blocked, ${report.dsseVerifiedCount}/${report.totalScenarios} DSSE Ed25519 verified (keyId=${report.receiptKeyId})`);
+    }
+    if (!report.ok) process.exit(1);
+    return;
+  }
   if (target === "real-pay") {
     await runRealPayDemo({ json: Boolean(opts.json) });
     return;
@@ -516,7 +533,7 @@ export async function cmdDemo(opts) {
     return;
   }
   if (target !== "firewall" && target !== "onboarding") {
-    throw new Error(`Unknown demo "${target}". Available: firewall | drift | stage | redteam | onboarding`);
+    throw new Error(`Unknown demo "${target}". Available: firewall | attack-matrix | drift | real-pay | stage | redteam | onboarding`);
   }
   let runtime = null;
   try {

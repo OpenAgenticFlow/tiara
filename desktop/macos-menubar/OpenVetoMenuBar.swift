@@ -96,10 +96,20 @@ func parseRuntimeJSON(_ data: Data) -> RuntimeConfig? {
 
 func loadRuntimeConfig(from path: String) -> RuntimeConfig? {
     let url = URL(fileURLWithPath: path)
-    guard let data = try? Data(contentsOf: url) else {
-        return nil
+    if let data = try? Data(contentsOf: url), let parsed = parseRuntimeJSON(data) {
+        return parsed
     }
-    return parseRuntimeJSON(data)
+    let home = FileManager.default.homeDirectoryForCurrentUser.path
+    let defaultPaths = ["\(home)/.openveto/runtime.json", "\(home)/.opentiara/runtime.json"]
+    if defaultPaths.contains(path) {
+        for fallback in defaultPaths where fallback != path {
+            if let data = try? Data(contentsOf: URL(fileURLWithPath: fallback)),
+               let parsed = parseRuntimeJSON(data) {
+                return parsed
+            }
+        }
+    }
+    return nil
 }
 
 func parseStatusPayload(_ data: Data, hostLabel: String) -> HubSnapshot? {
@@ -196,12 +206,26 @@ func truncateText(_ text: String, maxLen: Int) -> String {
     return String(singleLine[..<idx]) + "…"
 }
 
+func resolveDefaultStateDir(home: String, env: [String: String]) -> String {
+    if let vetoHome = env["OPENVETO_HOME"], !vetoHome.isEmpty { return vetoHome }
+    if let legacyHome = env["OPENTIARA_HOME"], !legacyHome.isEmpty { return legacyHome }
+    let nextDir = "\(home)/.openveto"
+    let legacyDir = "\(home)/.opentiara"
+    let fm = FileManager.default
+    if !fm.fileExists(atPath: nextDir) && fm.fileExists(atPath: legacyDir) {
+        return legacyDir
+    }
+    return nextDir
+}
+
 func parseArgs(_ argv: [String]) -> CliOptions {
     let home = FileManager.default.homeDirectoryForCurrentUser.path
-    let envRuntime = ProcessInfo.processInfo.environment["OPENTIARA_RUNTIME_PATH"]
+    let env = ProcessInfo.processInfo.environment
+    let stateDir = resolveDefaultStateDir(home: home, env: env)
+    let envRuntime = env["OPENVETO_RUNTIME_PATH"] ?? env["OPENTIARA_RUNTIME_PATH"]
     var opts = CliOptions(
-        runtimePath: (envRuntime?.isEmpty == false ? envRuntime! : "\(home)/.opentiara/runtime.json"),
-        pidFilePath: "\(home)/.opentiara/menubar.pid",
+        runtimePath: (envRuntime?.isEmpty == false ? envRuntime! : "\(stateDir)/runtime.json"),
+        pidFilePath: "\(stateDir)/menubar.pid",
         cliPath: nil,
         nodePath: nil
     )
@@ -756,7 +780,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             _ = addDisabledInfo(
                 options.cliPath != nil && options.nodePath != nil
                     ? "Click \"Start OpenVeto Hub\" below"
-                    : "Run: npx -y opentiara start",
+                    : "Run: npx -y openveto start",
                 to: menu
             )
         }

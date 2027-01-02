@@ -32,6 +32,23 @@ export function resolveRuntimePath({ env = process.env, homeDir = os.homedir() }
   );
 }
 
+/**
+ * Returns deduplicated runtime.json candidates in priority order so CLI tools
+ * (`doctor`, `open`, `mcp`) never suffer `~/.openveto` vs `~/.opentiara` split-brain.
+ */
+export function resolveRuntimePathCandidates({ env = process.env, homeDir = os.homedir() } = {}) {
+  const candidates = [];
+  const primary = resolveRuntimePath({ env, homeDir });
+  candidates.push(primary);
+  if (!env.OPENVETO_RUNTIME_PATH && !env.OPENTIARA_RUNTIME_PATH && !env.OPENVETO_HOME && !env.OPENTIARA_HOME) {
+    for (const dirName of [".openveto", ".opentiara"]) {
+      const candidate = path.join(homeDir, dirName, "runtime.json");
+      if (!candidates.includes(candidate)) candidates.push(candidate);
+    }
+  }
+  return candidates;
+}
+
 /** Joins a relative file name onto the resolved state directory. */
 export function openvetoStatePath(fileName, options = {}) {
   return path.join(openvetoHome(options), fileName);

@@ -24,7 +24,7 @@ const WORKFLOWS_DIR = path.resolve(__dirname, "../workflows");
 function makeTestQueue(secretResolver = null) {
   const vault = new BlindOtpVault();
   const simulatorNode = new SimulatorNode();
-  const chromeCdpNode = new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:9222" });
+  const chromeCdpNode = new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:19222" });
   const handoffQueue = new HandoffQueue({
     vault,
     simulatorNode,

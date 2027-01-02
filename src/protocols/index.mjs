@@ -26,3 +26,21 @@ export {
   X402Adapter,
   createX402Adapter,
 } from "./x402-adapter.mjs";
+export {
+  STRIPE_PROTOCOL,
+  stripeCurrencyDecimals,
+  formatStripeMinor,
+  normalizeStripeCall,
+  verifyStripeExecution,
+} from "./stripe-adapter.mjs";
+export {
+  GOOGLE_PAY_PROTOCOL,
+  normalizeGooglePayRequest,
+  verifyGooglePayExecution,
+  verifyGooglePayAgainstAp2Cart,
+} from "./google-pay-adapter.mjs";
+export {
+  detectPaymentProtocolCall,
+  verifyPaymentProtocolBinding,
+} from "./interceptor.mjs";
+export { runLiveAttackMatrix } from "./live-attack-demo.mjs";

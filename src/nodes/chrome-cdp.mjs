@@ -41,8 +41,14 @@ export class ChromeCdpNode {
   #browserConn = null;
   #connectingUrl = null;
   #connectingPromise = null;
+  #deniedWsCooldownUntil = new Map();
 
-  constructor({ cdpUrl = "http://127.0.0.1:9222", autoConnect = false, discoverOptions = null } = {}) {
+  constructor({
+    cdpUrl = "http://127.0.0.1:9222",
+    autoConnect = false,
+    discoverOptions = null,
+    wsDenialCooldownMs = 600_000,
+  } = {}) {
     if (cdpUrl === "auto") {
       this.cdpUrl = "http://127.0.0.1:9222";
       this.autoConnect = true;
@@ -53,6 +59,33 @@ export class ChromeCdpNode {
     this.browserWsUrl = null;
     this.discoveredFrom = null;
     this.discoverOptions = discoverOptions;
+    this.wsDenialCooldownMs = Math.max(0, Number(wsDenialCooldownMs) || 600_000);
+  }
+
+  clearWsDenialCooldown(browserWsUrl = null) {
+    if (browserWsUrl) {
+      this.#deniedWsCooldownUntil.delete(browserWsUrl);
+    } else {
+      this.#deniedWsCooldownUntil.clear();
+    }
+  }
+
+  #isWsInDenialCooldown(browserWsUrl) {
+    const until = this.#deniedWsCooldownUntil.get(browserWsUrl);
+    if (!until) return false;
+    if (Date.now() >= until) {
+      this.#deniedWsCooldownUntil.delete(browserWsUrl);
+      return false;
+    }
+    return true;
+  }
+
+  #hasOpenBrowserConnection(browserWsUrl) {
+    return Boolean(
+      this.#browserConn &&
+        this.#browserConn.wsUrl === browserWsUrl &&
+        this.#browserConn.ws.readyState === WebSocket.OPEN,
+    );
   }
 
   close() {
@@ -264,7 +297,7 @@ export class ChromeCdpNode {
     }
   }
 
-  async probe() {
+  async probe({ allowInteractiveWs = false } = {}) {
     const direct = await this.#probeHttpJsonList(this.cdpUrl);
     if (direct) return direct;
 
@@ -277,6 +310,7 @@ export class ChromeCdpNode {
 
         const httpDiscovered = await this.#probeHttpJsonList(discovered.httpBaseUrl);
         if (httpDiscovered) {
+          this.#deniedWsCooldownUntil.delete(discovered.browserWsUrl);
           return {
             ...httpDiscovered,
             browserWsUrl: discovered.browserWsUrl,
@@ -284,19 +318,63 @@ export class ChromeCdpNode {
           };
         }
 
+        // Reuse an already-established browser WebSocket without triggering any new Chrome dialog.
+        const alreadyOpen = this.#hasOpenBrowserConnection(discovered.browserWsUrl);
+        if (!allowInteractiveWs && !alreadyOpen) {
+          return {
+            connected: false,
+            cdpUrl: discovered.httpBaseUrl,
+            tabs: [],
+            autoConnect: true,
+            passiveDevToolsPort: discovered.port,
+            interactiveAttachPending: true,
+          };
+        }
+
+        if (!alreadyOpen && this.#isWsInDenialCooldown(discovered.browserWsUrl)) {
+          return {
+            connected: false,
+            cdpUrl: discovered.httpBaseUrl,
+            tabs: [],
+            autoConnect: true,
+            passiveDevToolsPort: discovered.port,
+            cooldownActive: true,
+          };
+        }
+
         const wsDiscovered = await this.#probeBrowserWsTargets(
           discovered.browserWsUrl,
           discovered.httpBaseUrl,
         );
-        if (wsDiscovered) return wsDiscovered;
+        if (wsDiscovered) {
+          this.#deniedWsCooldownUntil.delete(discovered.browserWsUrl);
+          return wsDiscovered;
+        }
+
+        // Circuit breaker: user dismissed or Chrome timed out the "Allow remote debugging?"
+        // dialog — suppress re-prompting for wsDenialCooldownMs (default 10 minutes).
+        if (this.wsDenialCooldownMs > 0) {
+          this.#deniedWsCooldownUntil.set(
+            discovered.browserWsUrl,
+            Date.now() + this.wsDenialCooldownMs,
+          );
+        }
+        return {
+          connected: false,
+          cdpUrl: discovered.httpBaseUrl,
+          tabs: [],
+          autoConnect: true,
+          passiveDevToolsPort: discovered.port,
+          cooldownActive: this.wsDenialCooldownMs > 0,
+        };
       }
     }
 
     return { connected: false, cdpUrl: this.cdpUrl, tabs: [], autoConnect: this.autoConnect };
   }
 
-  async findTabByUrl(targetUrlOrOrigin = null) {
-    const result = await this.probe();
+  async findTabByUrl(targetUrlOrOrigin = null, { allowInteractiveWs = false } = {}) {
+    const result = await this.probe({ allowInteractiveWs });
     if (!result.connected || result.tabs.length === 0) return null;
 
     const candidates = result.tabs.filter(

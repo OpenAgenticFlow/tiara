@@ -67,7 +67,7 @@ export async function cmdDoctor(opts) {
   const cdp = new ChromeCdpNode({ cdpUrl, autoConnect: probeWs });
   let cdpProbe;
   try {
-    cdpProbe = await cdp.probe();
+    cdpProbe = await cdp.probe({ allowInteractiveWs: probeWs });
   } finally {
     cdp.close();
   }

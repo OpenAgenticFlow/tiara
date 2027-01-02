@@ -219,7 +219,14 @@ test("ChromeCdpNode autoConnect discovers DevToolsActivePort, queries Target.get
       discoverOptions: { candidateDirs: [tmpDir] },
     });
     try {
-      const probe = await node.probe();
+      // Passive probe MUST NOT open an interactive WebSocket upgrade (prevents Chrome 136+ popup storm)
+      const passiveProbe = await node.probe();
+      assert.equal(passiveProbe.connected, false);
+      assert.equal(passiveProbe.interactiveAttachPending, true);
+      assert.equal(server.getUpgradeCount(), 0);
+
+      // Explicit interactive probe opens the multiplexed browser WebSocket once
+      const probe = await node.probe({ allowInteractiveWs: true });
       assert.equal(probe.connected, true);
       assert.equal(probe.discoveryMode, "autoconnect");
       assert.equal(probe.tabs.length, 1);

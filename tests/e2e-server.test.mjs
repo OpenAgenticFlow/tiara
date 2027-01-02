@@ -46,7 +46,7 @@ test("E2E server enforces auth, blind OTP isolation (zero SSE/state leak), takeo
       spySecret = payload;
     },
   });
-  const chromeCdpNode = new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:9222" });
+  const chromeCdpNode = new ChromeCdpNode({ cdpUrl: "http://127.0.0.1:19222" });
   const orchestrator = new TiaraOrchestrator({
     workflows,
     vault,

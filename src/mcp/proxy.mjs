@@ -20,6 +20,10 @@ import {
 import { resolveMcpLockPath, verifyOrPinMcpTools } from "./lockfile.mjs";
 import { originMatchesRule } from "../core/origin.mjs";
 import {
+  detectPaymentProtocolCall,
+  verifyPaymentProtocolBinding,
+} from "../protocols/interceptor.mjs";
+import {
   MAX_LINE_BYTES,
   PROXY_ERROR_CODE,
   JSON_RPC_INVALID_REQUEST,
@@ -81,6 +85,20 @@ export function inspectMcpToolCall({ name = "", args = {}, policy = null, mcpSer
     };
   }
 
+  // 2.5 Multi-protocol payment call detection (Stripe, Google Pay v2, AP2, ACP, x402)
+  const paymentDetection = detectPaymentProtocolCall({ toolName, args: safeArgs });
+  if (paymentDetection.detected && paymentDetection.immediateBlock) {
+    return {
+      verdict: "deny",
+      code: paymentDetection.immediateBlock.code,
+      riskLevel: "critical",
+      origin: primaryOrigin,
+      matchedRule: paymentDetection.protocol,
+      reason: `[${paymentDetection.protocol}] ${paymentDetection.immediateBlock.reason}`,
+      paymentProtocol: paymentDetection,
+    };
+  }
+
   // 3. Check critical_origins match
   let matchedCriticalOrigin = "";
   if (policy && Array.isArray(policy.critical_origins) && policy.critical_origins.length > 0) {
@@ -90,6 +108,19 @@ export function inspectMcpToolCall({ name = "", args = {}, policy = null, mcpSer
         break;
       }
     }
+  }
+
+  // 3.5 Payment protocol calls always require cryptographically bound human approval
+  if (paymentDetection.detected) {
+    return {
+      verdict: "require_approval",
+      code: "OPENVETO_PAYMENT_PROTOCOL_APPROVAL_REQUIRED",
+      riskLevel: "critical",
+      origin: matchedCriticalOrigin || primaryOrigin,
+      matchedRule: paymentDetection.protocol,
+      reason: `${paymentDetection.summary} (${paymentDetection.protocol}) requires human approval.`,
+      paymentProtocol: paymentDetection,
+    };
   }
 
   // 3. Immutable P0 irreversible action guard (NFKC, zero-width/bidi & homoglyph safe)
@@ -327,6 +358,38 @@ export function createMcpActionProxy({
         message: msg,
       });
       if (result?.decision === "approved") {
+        // Pre-forward cryptographic re-verification for payment protocols (Stripe/Google Pay/AP2/ACP/x402)
+        const approvedBinding =
+          result?.approvedBinding || inspection.paymentProtocol?.binding || null;
+        if (approvedBinding && inspection.paymentProtocol?.detected) {
+          const liveArgs =
+            result?.executedArgs && typeof result.executedArgs === "object"
+              ? result.executedArgs
+              : toolArgs;
+          try {
+            verifyPaymentProtocolBinding({
+              approvedBinding,
+              toolName,
+              args: liveArgs,
+            });
+          } catch (protoErr) {
+            const protoCode = protoErr?.code || "PAYMENT_PROTOCOL_DRIFT";
+            logErr(`VETOED ${toolName} (${protoCode}): ${protoErr?.message || "binding drift"}`);
+            writeJsonRpcError(
+              clientOutput,
+              msg.id,
+              PROXY_ERROR_CODE,
+              `${protoCode}: ${protoErr?.message || "Payment protocol binding drifted after approval."}`,
+              {
+                code: protoCode,
+                statusCode: protoErr?.statusCode ?? 409,
+                protocol: approvedBinding.protocol,
+                origin: inspection.origin || undefined,
+              },
+            );
+            return;
+          }
+        }
         if (msg.id !== undefined && msg.id !== null) {
           pendingToolCalls.set(String(msg.id), { toolName });
         }

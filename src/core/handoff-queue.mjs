@@ -34,6 +34,10 @@ import {
   decodeDataUriBinary,
   normalizeOptionalOrigin,
 } from "./handoff/ticket-media.mjs";
+import {
+  cloneTicket,
+  compactTicketStore,
+} from "./handoff/ticket-compaction.mjs";
 
 /**
  * Layer 2 (tiara-core): Concurrent multi-agent Handoff Queue powering the
@@ -59,6 +63,8 @@ export class HandoffQueue extends EventTarget {
   #inFlightExecutions = new Set();
   #firewallEvents = [];
   #firewallBlockCount = 0;
+  #maxRetainedTickets;
+  #maxTerminalViewports;
   #approvalSecurity = {
     deviceKeyRegistry: null,
     requireDeviceSignature: false,
@@ -76,6 +82,8 @@ export class HandoffQueue extends EventTarget {
     policy = null,
     spendingLedger = null,
     frameIntervalMs = 400,
+    maxRetainedTickets = 512,
+    maxTerminalViewports = 16,
   }) {
     super();
     this.#vault = vault;
@@ -88,6 +96,8 @@ export class HandoffQueue extends EventTarget {
     this.#policy = policy || null;
     this.#spendingLedger = spendingLedger || new SpendingLedger({ filePath: null });
     this.#frameIntervalMs = frameIntervalMs;
+    this.#maxRetainedTickets = Math.max(16, Number(maxRetainedTickets) || 512);
+    this.#maxTerminalViewports = Math.max(0, Number(maxTerminalViewports) || 16);
   }
 
   getExtensionBridge() {
@@ -155,15 +165,29 @@ export class HandoffQueue extends EventTarget {
     return this.#auditLog;
   }
 
-  listTickets() {
+  listTickets({ light = false } = {}) {
     return Array.from(this.#tickets.values())
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((t) => structuredClone(t));
+      .map((t) => cloneTicket(t, { light }));
   }
 
-  getTicket(ticketId) {
+  getTicket(ticketId, { light = false } = {}) {
     const t = this.#tickets.get(ticketId);
-    return t ? structuredClone(t) : null;
+    return t ? cloneTicket(t, { light }) : null;
+  }
+
+  #compactTickets() {
+    compactTicketStore(this.#tickets, {
+      maxRetainedTickets: this.#maxRetainedTickets,
+      maxTerminalViewports: this.#maxTerminalViewports,
+      onEvict: (victim) => {
+        this.#controllers.delete(victim.id);
+        this.#domRecheckAttempts.delete(victim.id);
+        if (victim.idempotencyKey && this.#idempotencyIndex.get(victim.idempotencyKey) === victim.id) {
+          this.#idempotencyIndex.delete(victim.idempotencyKey);
+        }
+      },
+    });
   }
 
   async requestBlindOtp({
@@ -198,7 +222,7 @@ export class HandoffQueue extends EventTarget {
     }
 
     const ttlMs = Math.max(5, Math.min(600, Number(timeoutSec) || 120)) * 1000;
-    const tab = await this.#resolveTab(tabUrl || normalizedOrigin);
+    const tab = await this.#resolveTab(tabUrl || normalizedOrigin, { allowInteractiveWs: true });
     const ticketId = crypto.randomUUID();
 
     let resolveWait;
@@ -397,7 +421,7 @@ export class HandoffQueue extends EventTarget {
     }
 
     const ttlMs = Math.max(5, Math.min(600, Number(timeoutSec) || 120)) * 1000;
-    const tab = await this.#resolveTab(tabUrl || normalizedOrigin);
+    const tab = await this.#resolveTab(tabUrl || normalizedOrigin, { allowInteractiveWs: true });
     const ticketId = crypto.randomUUID();
 
     let resolveWait;
@@ -718,7 +742,7 @@ export class HandoffQueue extends EventTarget {
     }
 
     const ttlMs = Math.max(5, Math.min(300, Number(timeoutSec) || 60)) * 1000;
-    const tab = await this.#resolveTab(tabUrl || normalizedOrigin);
+    const tab = await this.#resolveTab(tabUrl || normalizedOrigin, { allowInteractiveWs: true });
     const ticketId = crypto.randomUUID();
     // Unbound (vault_ref, origin) pairs ALWAYS require PAUSED_FOR_HUMAN approval (`OT-SEC-2026-017`).
     const needsApproval =
@@ -1065,7 +1089,9 @@ export class HandoffQueue extends EventTarget {
     this.#sweepExpiredExecutionLeases();
     const ttlMs = Math.max(5, Math.min(900, Number(timeoutSec) || 300)) * 1000;
     const guardCheck = requiresHumanApproval(`${action} ${summary}`);
-    const tab = await this.#resolveTab(tabUrl || origin || null);
+    const tab = await this.#resolveTab(tabUrl || origin || null, {
+      allowInteractiveWs: Boolean(tabUrl),
+    });
     const ticketId = crypto.randomUUID();
 
     let resolveWait;
@@ -1482,7 +1508,7 @@ export class HandoffQueue extends EventTarget {
     }
 
     const ttlMs = Math.max(5, Math.min(600, Number(maxDurationSec) || 180)) * 1000;
-    const tab = await this.#resolveTab(tabUrl);
+    const tab = await this.#resolveTab(tabUrl, { allowInteractiveWs: true });
     const ticketId = crypto.randomUUID();
 
     let resolveWait;
@@ -2756,10 +2782,10 @@ export class HandoffQueue extends EventTarget {
     }
   }
 
-  async #resolveTab(targetUrl) {
+  async #resolveTab(targetUrl, { allowInteractiveWs = false } = {}) {
     if (this.#chromeCdpNode && typeof this.#chromeCdpNode.findTabByUrl === "function") {
       try {
-        const cdpTab = await this.#chromeCdpNode.findTabByUrl(targetUrl);
+        const cdpTab = await this.#chromeCdpNode.findTabByUrl(targetUrl, { allowInteractiveWs });
         if (cdpTab) return { ...cdpTab, transport: "cdp" };
       } catch {
         // fall through to Zero-CDP extension bridge
@@ -2925,6 +2951,9 @@ export class HandoffQueue extends EventTarget {
   }
 
   #emit(type, ticket) {
+    if (type === "update") {
+      this.#compactTickets();
+    }
     this.dispatchEvent(new CustomEvent(type, { detail: structuredClone(ticket) }));
   }
 }

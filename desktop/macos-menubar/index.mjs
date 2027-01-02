@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureMacOsIcns } from "../../channels/desktop-hitl/index.mjs";
+import { openvetoHome } from "../../src/core/paths.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
@@ -35,7 +36,7 @@ function readPackageVersion() {
 }
 
 export function getMacOsMenuBarPaths({ homeDir = os.homedir(), label = MACOS_MENUBAR_BUNDLE_ID } = {}) {
-  const stateDir = path.join(homeDir, ".opentiara");
+  const stateDir = openvetoHome({ homeDir });
   const appPath = path.join(stateDir, MACOS_MENUBAR_APP_NAME);
   const contentsDir = path.join(appPath, "Contents");
   const macOsDir = path.join(contentsDir, "MacOS");
